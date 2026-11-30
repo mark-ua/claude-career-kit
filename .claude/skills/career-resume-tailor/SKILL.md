@@ -185,12 +185,14 @@ name>"` to this vacancy's entry so job searches do not present it as new. If the
 entry is missing or its verdict is `unread: …`, set the verdict to `recommended` and
 `score` to the match score. Key a new entry `<board>:<job id>`; for a posting from
 anywhere else (a company site, pasted text) use `other:<company>-<role>` (lowercase,
-hyphens).
+hyphens). Then run `tracker.py sync` (`career-apply`, "Scripts"); a row it adds as
+`unknown` for the pack you have just built becomes `prepared`.
 
 ### 7. Mock interview - only when asked
 
 Read `references/mock-interview.md`. It covers both a prepared question/answer sheet
-(`interview.md`) and a live interactive session. If the request does not say which
+(`interview.md`) and a live interactive session. Read `progress.md` if the folder has one:
+it says what the company has told about the interview. If the request does not say which
 vacancy, list the folders in `career/applications/` and ask; if there are none, ask
 for the vacancy link and run steps 1-6 first.
 
@@ -238,6 +240,7 @@ well within Windows' 260-character limit.
 | `<First>_<Last>_<Role>_<Company>.pdf` | the resume to send (+ `.docx` on request) |
 | `cover-letter.md` | cover letter |
 | `prep.md` | study list + company and founder/CEO brief |
+| `audit.md`, `progress.md` | written by `career-apply`: the audit before a send, the answers after it |
 | `interview.md` | mock interview Q&A (on request) |
 | `interview-session-<date>.md` | a live mock interview with feedback (on request) |
 | `message.md`, `application.json`, `send-log.json` | what is sent and the send log (written by `career-apply`) |

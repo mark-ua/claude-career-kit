@@ -100,7 +100,9 @@ Finish by listing what each skill does and how to call it:
 
 When the user states a new fact or preference, apply the write protocol below. Do
 not edit any website from this skill: if the fact should also appear on LinkedIn or
-Indeed, say that it is recorded and offer to run `career-profile-upgrade` for it.
+Indeed, say that it is recorded and offer to run `career-profile-upgrade` for it. News
+about an application (an answer, an interview, a rejection) is not recorded here:
+`career-apply` keeps it in the tracker.
 
 ## Write protocol (used by every skill that changes these files)
 

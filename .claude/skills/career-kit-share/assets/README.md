@@ -16,7 +16,7 @@ English is the default.
 | `career-profile-upgrade` | Audits your LinkedIn and Indeed profiles for recruiter and ATS search, proposes changes, and applies the ones you approve in your own browser | "Check my LinkedIn" |
 | `career-job-hunt` | Searches LinkedIn, Indeed, DOU and Djinni for fresh vacancies and ranks them by fit. Each result has a link, score, stack, domain and risks | "Find fresh jobs for me" |
 | `career-resume-tailor` | From a vacancy link, builds an ATS-safe PDF resume, a cover letter, a study list and a brief on the company and its CEO. Runs a mock interview on request | "Tailor my resume to this job: <link>" |
-| `career-apply` | Runs the whole path: finds vacancies, prepares a pack for the ones you pick, shows exactly what would be sent, and after your yes sends the resume and letter through the company's own site, Gmail, LinkedIn, Indeed or Djinni (direct channels first), or hands you everything ready to send. Keeps a log and refuses repeats it knows about | "Find jobs and apply" |
+| `career-apply` | Runs the whole path: finds vacancies, prepares a pack for the ones you pick, shows exactly what would be sent, and after your yes sends the resume and letter through the company's own site, Gmail, LinkedIn, Indeed or Djinni (direct channels first), or hands you everything ready to send. Keeps a log and refuses repeats it knows about. Keeps one tracker of vacancies, applications and answers | "Find jobs and apply", "They replied, update the tracker" |
 | `career-profile-review` | Helps someone else. From their LinkedIn PDF it makes a personal update plan with ready-to-paste texts, plus an ATS-safe resume. It needs no access to their account | "Make an update plan and a resume from this LinkedIn PDF" |
 | `career-kit-share` | Packages a clean copy of the kit for a friend and checks that none of your personal data is in it | "Prepare a copy of the kit for a colleague" |
 
@@ -29,7 +29,7 @@ flowchart LR
     C --> D{You approve<br/>the exact package}
     D --> E[Script checks]
     E --> F[Send one]
-    F --> G[Log]
+    F --> G[Log and track]
     E -. refused .-> C
 ```
 
@@ -40,7 +40,11 @@ flowchart LR
 4. **You approve** the exact package: channel, recipient, text, file, form answers.
 5. **Send**, one at a time. A script refuses a package that changed after your yes, a
    known repeat, a resume that failed its checks, or your current employer.
-6. **Log.** What was sent, where and when.
+6. **Log and track.** What was sent, where and when. One file,
+   `career/applications/tracker.md`, then shows the vacancies that wait for your decision
+   and every application: its status, the latest news, the next step and the date it is
+   due. Show Claude an answer ("they replied, update the tracker") or edit the file
+   yourself.
 
 This is a tool for a few careful applications, not for mass applying. `career-apply` is
 new in 2.1.0 and should be treated as a beta: it was reviewed in several passes but has
@@ -60,8 +64,9 @@ your kit folder/
     ├── resume/                  your general resume
     ├── profiles/<platform>/     profile snapshots, change log, metrics
     ├── job-search/              search reports, saved postings, jobs already seen
+    ├── applications/tracker.md  vacancies to decide on, applications and their progress
     ├── applications/<date>_<company>_<role>/
-    │                            resume, letter, prep and send log for one job
+    │                            resume, letter, prep, send log and progress for one job
     └── reviews/<date>_<name>/   profile reviews you made for other people
 ```
 
@@ -99,6 +104,7 @@ experience: a skill you don't have goes on your study list, not into the resume.
    - "find fresh jobs for me" (or `/career-job-hunt`)
    - "tailor my resume to https://..." (or `/career-resume-tailor <link>`)
    - "apply to 1 and 3" after a search (or `/career-apply 1 3`)
+   - "where do my applications stand?" (or `/career-apply status`)
    - "run a mock interview for that job"
 
 To update the kit later, run `git pull` in the cloned folder, or download the ZIP
@@ -187,6 +193,12 @@ language.
 
 **How do I add a new fact about myself?** Tell Claude, for example "remember that I
 have experience with X" or "add certificate Y to my profiles".
+
+**Can I edit the tracker?** Yes. Claude and its script keep your text; notes belong in the
+Progress and Next step columns. Keep the three tables, their columns, the IDs and the
+English status values: the script finds the rows by them. Headings and notes can be in
+any language. To drop a vacancy set its status to `skipped` or `closed` instead of
+deleting the row.
 
 **How do I share the kit?** Send the GitHub link. Or say "prepare a copy of the kit"
 to get a zip without your data.

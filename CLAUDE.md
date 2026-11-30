@@ -30,6 +30,12 @@ private data lives in `career/`.
 - Nothing is published, sent or submitted without the user's explicit yes. Applications
   are sent only through `career-apply`, after the user has seen the exact package.
 
+## Tracker
+
+`career/applications/tracker.md` is the one list of vacancies, applications and their
+progress. When the user asks where things stand, or tells or shows news about an
+application, follow "Track" in `career-apply`. Keep what the user wrote in it.
+
 ## First run
 
 If `career/candidate.md` or `career/master-resume.json` is missing, offer to run

@@ -182,6 +182,12 @@ When a board shows no ID on the card and the card was not opened, key the entry
 `<board>:~<company>-<title>` (lowercase, hyphens) and replace it with the real ID the
 first time the vacancy is opened.
 
+When the entries are written, run `tracker.py sync` (`career-apply`, "Scripts"), also in an
+unattended run: vacancies that wait for a decision get a row in
+`career/applications/tracker.md`. Unattended, its `attention:` and `due:` lines or its
+refusal go into the run notes and the file is left alone. When the user turns a vacancy
+down, set its row to `skipped` with the reason.
+
 ### 7. Next steps
 
 Close with a two-line suggestion: which 1-3 vacancies are worth an application first

@@ -1,0 +1,553 @@
+#!/usr/bin/env python3
+"""Keeps career/applications/tracker.md in step with the send logs and the job search.
+It never sends anything and changes no other file.
+
+Usage (from the project root, with the kit's interpreter):
+    python tracker.py sync  [--project ROOT] [--days 7]   creates or updates tracker.md
+    python tracker.py check [--project ROOT] [--days 7]   the same report, writes nothing
+
+sync adds a row for every application folder and for every vacancy of the last --days days
+that seen.json lists as recommended or needs-checking, sets Status to what the send log
+says, refreshes the Application column and puts each row under the heading of its status.
+Everything else in the file stays as it is. Where a row says more than the records (for
+example "interview" without a recorded send) it is reported, never overwritten.
+Exit code 0 = fine, 1 = refused (sync) or out of date / needs attention (check).
+"""
+import argparse
+import codecs
+import datetime as dt
+import os
+import re
+import shutil
+import sys
+import time
+import unicodedata
+from collections import Counter
+from pathlib import Path
+from urllib.parse import quote
+
+sys.dont_write_bytecode = True                    # no __pycache__ inside the skill folders
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from outbox import (Broken, Lock, app_folders, job_ids, read_app, read_log, read_seen,  # noqa: E402
+                    same_job, title_key)
+
+TEMPLATE = Path(__file__).resolve().parents[1] / "assets" / "tracker.template.md"
+COLUMNS = 8                                       # ID Vacancy Fit Status Application Progress Next-step Due
+ID, VACANCY, FIT, STATUS, APPLICATION, PROGRESS, NEXT, DUE = range(COLUMNS)
+SECTION_OF = {
+    "found": "found", "unknown": "active", "prepared": "active", "approved": "active", "sending": "active",
+    "sent": "active", "failed": "active", "unconfirmed": "active", "handed-off": "active", "replied": "active",
+    "interview": "active", "test-task": "active", "offer": "active",
+    "rejected": "closed", "skipped": "closed", "closed": "closed"}
+ANSWERED = ("replied", "interview", "test-task", "offer", "rejected")
+AFTER_SENDING = ("sent", *ANSWERED)
+DROPPED = ("skipped", "closed")
+BEST_FIRST = ("sent", "unconfirmed", "sending", "handed-off", "approved", "prepared", "failed")
+MARKER = re.compile(r"\s*<!--\s*tracker:(active|found|closed)\s*-->\s*")
+SEPARATOR = re.compile(r":?-+:?")
+DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+FILES = r"(?:\d{4}-\d{2}-\d{2} )?(?:[a-z-]+ )?\[files\]\([^()\s|]*/\)"
+AUTO = re.compile(rf"{FILES}(?:; {FILES})*|applied(?: \d{{4}}-\d{{2}}-\d{{2}})?")     # an Application cell sync wrote
+EMPTY = ("", "-", "–", "—")
+
+
+def flat(text):
+    """One line without control, bidi and unpaired surrogate characters."""
+    text = "".join(" " if c.isspace() else c for c in str(text or "") if c.isspace() or unicodedata.category(c)[0] != "C")
+    return " ".join(text.split())
+
+
+def clean(text, limit=140):
+    """Text from a posting as one safe table cell."""
+    text = flat(text)
+    text = text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+    text = text.replace("\\", "&#92;").replace("<", "&lt;").replace("`", "'")
+    return re.sub(r"([|\[\]])", r"\\\1", text)
+
+
+def link(title, url):
+    url = re.sub(r"[\s|()<>`\\\[\]]", lambda m: quote(m.group(0)), flat(url))
+    return f"[{title}]({url})" if re.match(r"https?://\S", url, re.I) else title
+
+
+def row_id(text):
+    return re.sub(r"[`|\\*<>\[\]\s]+", "-", unicodedata.normalize("NFC", flat(text))).strip("-")
+
+
+def same_id(text):
+    return row_id(text).casefold()
+
+
+def cell_id(cell):
+    code = re.search(r"`([^`]+)`", cell)
+    return row_id(code.group(1) if code else cell.strip("*_~ "))
+
+
+def split_row(line):
+    """Cells of a table line, with or without the outer pipes; "\\|" is a literal pipe."""
+    text = line.strip()
+    text = text[1:] if text.startswith("|") else text
+    if text.endswith("|") and not text.endswith("\\|"):
+        text = text[:-1]
+    return [c.strip() for c in re.split(r"(?<!\\)\|", text)]
+
+
+def is_separator(line):
+    return "|" in line and all(SEPARATOR.fullmatch(c) for c in split_row(line))
+
+
+class Row:
+    def __init__(self, line, cells=None, stray=False):
+        self.line, self.cells, self.dirty, self.stray = line, cells or split_row(line), bool(cells), stray
+        self.ok = len(self.cells) == COLUMNS
+        self.id = cell_id(self.cells[ID])
+
+    @property
+    def status(self):
+        return re.sub(r"[\s_]+", "-", self.cells[STATUS].strip("*_`~ ").casefold()) if self.ok else ""
+
+    def put(self, column, value):
+        self.cells[column], self.dirty = value, True
+
+    def text(self, eol):
+        return "| " + " | ".join(self.cells) + " |" + eol if self.dirty else self.line
+
+
+class Tracker:
+    """tracker.md as lines. Under each of the three marked tables: rows, and the lines between
+    and after them (kept as they are) up to the next heading."""
+    def __init__(self, text):
+        self.eol = "\r" if text.split("\n", 1)[0].endswith("\r") else ""
+        self.lines = (text if text.endswith("\n") else text + self.eol + "\n").split("\n")
+        self.span, self.items = {}, {}
+        for number, line in enumerate(self.lines):
+            mark = MARKER.fullmatch(line)
+            if not mark:
+                continue
+            name, top = mark.group(1), number + 1
+            if name in self.span:
+                raise Broken(f"tracker.md has two tracker:{name} lines")
+            while top < len(self.lines) and not self.lines[top].strip():
+                top += 1
+            table = self.lines[top:top + 2]
+            if len(table) < 2 or not is_separator(table[1]) or {len(split_row(x)) for x in table} != {COLUMNS}:
+                raise Broken(f"tracker.md: no table with {COLUMNS} columns under the tracker:{name} line")
+            end = top + 2
+            while end < len(self.lines) and not self.lines[end].lstrip().startswith("#") and not MARKER.fullmatch(self.lines[end]):
+                end += 1
+            self.span[name], self.items[name] = (top + 2, end), self.parse(self.lines[top + 2:end])
+        missing = [n for n in ("active", "found", "closed") if n not in self.span]
+        if missing:
+            raise Broken("tracker.md is not in the kit's format (no line " +
+                         ", ".join(f"<!-- tracker:{n} -->" for n in missing) + "). Nothing was changed. With the "
+                         "user's yes rename it to tracker-old.md, run sync, then carry its notes over")
+
+    @staticmethod
+    def parse(lines):
+        items, table = [], True                   # still in the unbroken table?
+        for line in lines:
+            cells = split_row(line)
+            full = len(cells) == COLUMNS and not is_separator(line)
+            named = full and "`" in cells[ID]
+            if named or (table and line.strip().startswith("|")) or (full and Row(line).status in SECTION_OF):
+                items.append(Row(line, stray=not table))
+            else:
+                items, table = items + [line], False
+        return items
+
+    def rows(self):
+        return [x for items in self.items.values() for x in items if isinstance(x, Row)]
+
+    def elsewhere(self):
+        """IDs in the first cell of table lines that are not rows of the three tables."""
+        inside = {n for start, end in self.span.values() for n in range(start, end)}
+        lines = [x for n, x in enumerate(self.lines) if n not in inside]
+        lines += [x for items in self.items.values() for x in items if isinstance(x, str)]
+        return {same_id(cell_id(split_row(x)[ID])) for x in lines if "|" in x and "`" in split_row(x)[ID]}
+
+    def insert(self, row):
+        items = self.items[SECTION_OF[row.status]]
+        items.insert(next((n for n, x in enumerate(items) if isinstance(x, str)), len(items)), row)
+
+    def place(self):
+        """Move each row to the table of its status; returns the IDs that moved."""
+        moved = []
+        for name, items in self.items.items():
+            for row in [x for x in items if isinstance(x, Row)]:
+                if row.ok and SECTION_OF.get(row.status, name) != name:
+                    items.remove(row)
+                    self.insert(row)
+                    moved.append(row.id)
+        return moved
+
+    def text(self):
+        out, at = [], 0
+        for name, (start, end) in sorted(self.span.items(), key=lambda x: x[1]):
+            out += self.lines[at:start] + [x.text(self.eol) if isinstance(x, Row) else x for x in self.items[name]]
+            at = end
+        return "\n".join(out + self.lines[at:])
+
+
+class Jobs:
+    """Finds another entry for the same job without comparing every pair."""
+    def __init__(self):
+        self.known = {}
+
+    @staticmethod
+    def tokens(vacancy):
+        return job_ids(vacancy) | {"title " + title_key(vacancy.get("title"))}
+
+    def add(self, name, vacancy):
+        for token in self.tokens(vacancy):
+            self.known.setdefault(token, []).append((name, vacancy))
+
+    def find(self, name, vacancy):
+        return next((n for t in self.tokens(vacancy) for n, v in self.known.get(t, ())
+                     if n != name and same_job(vacancy, v)), None)
+
+
+def vacancy_of(key, entry):
+    return {"key": str(key), **{f: str(entry.get(f) or "") for f in ("title", "company", "url")}}
+
+
+def pack_of(entry):
+    return entry["pack"].strip().rstrip("/\\").casefold() if isinstance(entry.get("pack"), str) else ""
+
+
+def read_entries(root, problems):
+    """seen.json as {comparable ID: (key, entry)}."""
+    entries = {}
+    for key, entry in read_seen(root / "any").items():
+        if not isinstance(entry, dict):
+            continue
+        name = same_id(key)
+        if not name:
+            problems.append(f"seen.json: unusable key {key!r}")
+        elif name not in entries:
+            entries[name] = (key, entry)
+        else:
+            problems.append(f"seen.json: {key} and {entries[name][0]} count as one key")
+            if entry.get("applied") and not entries[name][1].get("applied"):
+                entries[name] = (key, entry)
+    return entries
+
+
+def collect(root):
+    """(records, entries, broken, problems): one record per vacancy that has an application
+    folder or was applied to; seen.json; the IDs whose folder cannot be read."""
+    problems, records, broken = [], {}, set()
+    entries = read_entries(root, problems)
+    by_pack = {pack_of(e): name for name, (_, e) in entries.items() if pack_of(e)}
+
+    def record(name, key, vacancy=None):
+        seen_key, entry = entries.get(name, (key, {}))
+        return records.setdefault(name, {
+            "id": row_id(key), "vacancy": vacancy or vacancy_of(seen_key, entry), "entry": entry, "logs": [],
+            "files": [], "folders": set(), "history": False, "sent_on": [], "open": []})
+
+    for folder in app_folders(root) if root.is_dir() else []:
+        linked, key = by_pack.get(folder.name.casefold(), ""), ""
+        try:
+            app = read_app(folder) if (folder / "application.json").exists() else None
+            vacancy = (app or {}).get("vacancy") or {}
+            key = vacancy.get("key") or ""
+            logged = app is not None or (folder / "send-log.json").exists()
+            log = read_log(folder)
+        except (Broken, OSError, RecursionError) as exc:
+            problems.append(f"{folder.name}: {exc}")
+            broken |= {same_id(key), linked, same_id(folder.name)} - {""}
+            continue
+        if not same_id(key):
+            vacancy, key = None, entries[linked][0] if linked else folder.name
+        if not same_id(key):
+            problems.append(f"{folder.name}: no usable vacancy.key")
+            continue
+        item = record(same_id(key), key, vacancy)
+        item["folders"].add(same_id(folder.name))
+        sent = [flat(h.get("at"))[:10] for h in log["history"] if h.get("status") == "sent"]
+        channel = flat((app or {}).get("channel"))
+        what = [sent[-1] if sent and log["status"] == "sent" and DATE.fullmatch(sent[-1]) else "",
+                channel if re.fullmatch(r"[a-z-]+", channel) else "", f"[files]({quote(folder.name)}/)"]
+        item["files"].append(" ".join(filter(None, what)))
+        if logged:
+            item["logs"].append(log["status"])
+            item["history"] |= bool(log["history"])
+            item["sent_on"] += sent
+            if log["status"] in ("sending", "unconfirmed"):
+                item["open"].append((log["status"], folder.name))
+    for name, (key, entry) in entries.items():
+        if entry.get("applied") or entry.get("outcome"):
+            record(name, key)
+    for name in broken:
+        records.pop(name, None)
+    for item in records.values():
+        applied, status = flat(item["entry"].get("applied")), next((s for s in BEST_FIRST if s in item["logs"]), None)
+        elsewhere = not item["sent_on"] or applied[:10] < min(item["sent_on"])
+        if applied and elsewhere and status not in ("sending", "unconfirmed"):
+            status = "sent"                       # not by the packages in these folders
+        elif applied and status != "sent":
+            problems.append(f"{item['id']}: seen.json says applied {applied}, the send log says {status}")
+        item["status"] = status
+        item["application"] = "; ".join(item["files"]) or (
+            ("applied " + applied[:10] if DATE.fullmatch(applied[:10]) else "applied") if applied else "-")
+    return records, entries, broken, problems
+
+
+def new_row(key, vacancy, entry, status, application="-", progress="-"):
+    title, company = clean(vacancy.get("title")) or clean(key), clean(vacancy.get("company"))
+    score = entry.get("score")
+    fit = str(score)[:6] if isinstance(score, (int, float)) and not isinstance(score, bool) else "-"
+    name = link(title, vacancy.get("url")) + (f" · {company}" if company else "")
+    return Row("", [f"`{row_id(key)}`", name, fit, status, application, progress, "-", "-"])
+
+
+def update_row(row, record):
+    """Bring one row in line with its record; returns (changes, problems)."""
+    says, is_, changes, problems = row.status, record["status"], [], []
+    outcome = record["entry"].get("outcome")
+    if says and says not in SECTION_OF:           # a typo, a translation, shifted columns: leave the row alone
+        return changes, problems
+    if row.cells[APPLICATION] != record["application"]:
+        if row.cells[APPLICATION] in EMPTY or AUTO.fullmatch(row.cells[APPLICATION]):
+            row.put(APPLICATION, record["application"])
+            changes.append(f"application: {row.id}")
+        elif record["files"]:
+            problems.append(f"{row.id}: Application was edited by hand and is not refreshed - move the text to Progress")
+    if is_ is None and says == "found" and record["files"]:
+        is_ = "prepared"                          # a pack was built for it, nothing is logged yet
+    if is_ is None:
+        if says in AFTER_SENDING and not outcome:
+            problems.append(f"{row.id}: {says}, but no send is recorded - ask the user, then record it (applied in seen.json)")
+    elif says == is_ or (is_ == "sent" and says in (*AFTER_SENDING, "closed")):
+        pass
+    elif outcome and says in ANSWERED and is_ in ("prepared", "approved", "failed"):
+        pass                                      # they wrote first, the pack comes later
+    elif says == "closed" and is_ == "unconfirmed":
+        pass                                      # the user gave up waiting; the repeat guard stays
+    elif ((says in AFTER_SENDING and not (says == "sent" and record["sent_on"]))
+          or (says in DROPPED and is_ in ("sent", "sending", "unconfirmed"))
+          or (says in ("sending", "unconfirmed", "handed-off") and is_ == "prepared" and not record["history"])):
+        problems.append(f"{row.id}: the tracker says {says}, the records say {is_} - ask the user, then correct the wrong one")
+    elif says not in DROPPED:
+        row.put(STATUS, is_)
+        changes.append(f"status: {row.id} {says or '(empty)'} -> {is_}")
+    return changes, problems
+
+
+def wanted(entry, since):
+    """A vacancy from the job search that still waits for the user's decision."""
+    return (entry.get("verdict") in ("recommended", "needs-checking") and not entry.get("applied")
+            and not entry.get("outcome") and str(entry.get("first_seen") or "") >= since)
+
+
+def number(entry):
+    score = entry.get("score")
+    return score if isinstance(score, (int, float)) else -1
+
+
+def rename_rows(tracker, records):
+    """A row that had only its folder's name as ID gets the vacancy's key."""
+    key_of = {f: name for name, r in records.items() for f in r["folders"] if f != name}
+    present, changes, problems = {same_id(r.id) for r in tracker.rows()}, [], []
+    for row in tracker.rows():
+        old = same_id(row.id)
+        new = key_of.get(old)
+        if not row.ok or old in records or not new:
+            continue
+        if new in present:
+            problems.append(f"{row.id}: the same application as {records[new]['id']} - move its notes there and delete this row")
+            continue
+        present.add(new)
+        changes.append(f"id: {row.id} -> {records[new]['id']}")
+        row.put(ID, f"`{records[new]['id']}`")
+        row.id = records[new]["id"]
+    return changes, problems
+
+
+def check_row(row, record, entry, jobs, vacancy, today):
+    """(problems, due) that depend on one row alone."""
+    if not row.ok:
+        return [f"{row.id or 'a row without an ID'}: {len(row.cells)} columns instead of {COLUMNS} - "
+                "write a | inside a cell as \\|"], []
+    problems, due, status = [], [], row.status
+    if status not in SECTION_OF:
+        problems.append(f"{row.id}: unknown status \"{row.cells[STATUS]}\"")
+    if not row.id:
+        problems.append(f"a row has no ID: {row.cells[VACANCY]}")
+    if row.stray:
+        problems.append(f"{row.id}: something above this row breaks the table (a blank line, a comment)")
+    if status == "unknown":
+        problems.append(f"{row.id}: no send log - ask the user whether it was sent")
+    if entry.get("outcome") and status not in (*ANSWERED, *DROPPED):
+        problems.append(f"{row.id}: seen.json has an outcome ({entry['outcome']}) - set the status that fits it")
+    elif status in ("found", "prepared", "approved") and str(entry.get("verdict")).startswith("excluded"):
+        problems.append(f"{row.id}: {status}, but seen.json says {entry['verdict']}")
+    twin = jobs.find(same_id(row.id), vacancy) if status == "found" and vacancy else None
+    if twin:
+        problems.append(f"{row.id}: the same job has an application as {twin}")
+    if record is None and (status in AFTER_SENDING or status in ("approved", "sending", "unconfirmed")):
+        problems.append(f"{row.id}: {status}, but no application is recorded - ask the user, then record it "
+                        "(applied in seen.json)")
+    if row.cells[DUE] not in EMPTY:
+        try:
+            if not DATE.fullmatch(row.cells[DUE]):
+                raise ValueError
+            day = dt.date.fromisoformat(row.cells[DUE])
+            if day <= today and SECTION_OF.get(status) != "closed":
+                due.append(f"{row.id}: {row.cells[NEXT]} ({day})")
+        except ValueError:
+            problems.append(f"{row.id}: Due must be YYYY-MM-DD or -, not \"{row.cells[DUE]}\"")
+    return problems, due
+
+
+def synchronise(tracker, root, days, today):
+    """Change the tracker in memory; returns (changes, problems, due, notes)."""
+    records, entries, broken, problems = collect(root)
+    changes, odd = rename_rows(tracker, records)
+    problems += odd
+    taken = Counter(same_id(r.id) for r in tracker.rows() if r.id)
+    problems += [f"{name}: {n} rows with this ID" for name, n in taken.items() if n > 1]
+    for row in tracker.rows():
+        name = same_id(row.id)
+        if row.ok and taken[name] == 1 and name in records:
+            done, odd = update_row(row, records[name])
+            changes, problems = changes + done, problems + odd
+
+    elsewhere = tracker.elsewhere() - set(taken)
+    sent_jobs, shown = Jobs(), Jobs()
+    for name, record in records.items():
+        shown.add(name, record["vacancy"])
+        if record["status"] in ("sent", "sending", "unconfirmed", "handed-off"):
+            sent_jobs.add(record["id"], record["vacancy"])
+    for name in taken:
+        if name in entries:
+            shown.add(name, vacancy_of(*entries[name]))
+    given_up = {same_id(r.id) for r in tracker.rows() if r.status == "closed"}
+    problems += [f"{folder}: {status} - look whether it went out; never resend before that"
+                 for name, record in records.items() for status, folder in record["open"]
+                 if not (status == "unconfirmed" and name in given_up)]
+    notes = []
+    packs = {r for record in records.values() for r in record["folders"]}
+    since = str(today - dt.timedelta(days=max(0, min(days, 36500))))
+    waiting = [(name, key, entry) for name, (key, entry) in entries.items()
+               if wanted(entry, since) and name not in records and name not in broken and pack_of(entry) not in packs]
+    for name, record in records.items():
+        if name in elsewhere:
+            problems.append(f"{record['id']}: its row is outside the three tables - move it back, it is not kept in step")
+        elif name not in taken:
+            outcome = record["entry"].get("outcome")
+            status = "replied" if outcome and record["status"] in (None, "sent") else record["status"] or "unknown"
+            tracker.insert(new_row(record["id"], record["vacancy"], record["entry"], status,
+                                   record["application"], clean(outcome, 300) or "-"))
+            changes.append(f"added: {record['id']} ({status})")
+            if outcome:
+                problems.append(f"{record['id']}: added as {status} - set the status that fits the outcome in seen.json")
+    for name, key, entry in sorted(waiting, key=lambda x: -number(x[2])):
+        if name in elsewhere:
+            problems.append(f"{row_id(key)}: its row is outside the three tables - move it back, it is not kept in step")
+        elif name in taken:
+            continue
+        elif shown.find(name, vacancy_of(key, entry)):
+            notes.append(f"{row_id(key)} gets no row - the same job as {shown.find(name, vacancy_of(key, entry))}")
+        else:
+            tracker.insert(new_row(key, vacancy_of(key, entry), entry, "found"))
+            shown.add(name, vacancy_of(key, entry))
+            changes.append(f"added: {row_id(key)} (found)")
+
+    due = []
+    for row in tracker.rows():
+        name = same_id(row.id)
+        key, entry = entries.get(name, ("", {}))
+        odd, late = check_row(row, {} if name in broken else records.get(name), entry, sent_jobs,
+                              vacancy_of(key, entry) if key else None, today)
+        problems, due = problems + odd, due + late
+    changes += [f"moved: {i}" for i in tracker.place()]
+    return changes, problems, due, notes
+
+
+def read_text(path):
+    data = path.read_bytes() if path.exists() else None
+    try:
+        text = (data or b"").decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise Broken("tracker.md is not UTF-8 - save it as UTF-8 and run again") from exc
+    if data is not None and not text.strip():
+        raise Broken("tracker.md is empty - restore it from a backup; delete it only if nothing was in it")
+    return data, text
+
+
+def write(path, before, text):
+    """Replace the file, unless somebody saved it in the meantime."""
+    if before is not None and not os.access(path, os.W_OK):
+        raise Broken("tracker.md is read-only")
+    data = (codecs.BOM_UTF8 if (before or b"").startswith(codecs.BOM_UTF8) else b"") + text.encode("utf-8")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_bytes(data)
+        if before is not None:
+            shutil.copymode(path, tmp)
+        for attempt in range(6):
+            if (path.read_bytes() if path.exists() else None) != before:
+                raise Broken("tracker.md was changed by somebody else just now - nothing was written; run again")
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:               # Windows: the file is open elsewhere for a moment
+                if attempt == 5:
+                    raise
+                time.sleep(0.3)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+class TrackerLock(Lock):
+    """Its own file, so that it is never in the way of a send."""
+    def __init__(self, root):
+        self.path = root / ".tracker.lock"
+
+    def __enter__(self):
+        try:
+            super().__enter__()
+        except SystemExit:
+            sys.exit(f"refused: another tracker sync is running (if not, delete {self.path})")
+
+
+def run(root, command, days, today):
+    path = (root / "tracker.md").resolve()
+    before, text = read_text(path)
+    tracker = Tracker(text if before is not None else TEMPLATE.read_text(encoding="utf-8"))
+    changes, problems, due, notes = synchronise(tracker, root, days, today)
+    if before is None:
+        changes.insert(0, "created: tracker.md")
+    if command == "sync" and changes:
+        write(path, before, tracker.text())
+    would = "" if command == "sync" else "to do by sync - "
+    for word, lines in ((would, changes), ("note: ", notes), ("attention: ", problems), ("due: ", due)):
+        for line in lines:
+            print(flat(word + line))
+    total = Counter(r.status for r in tracker.rows())
+    print("total: " + (", ".join(f"{s} {total[s]}" for s in SECTION_OF if total[s]) or "no rows"))
+    return 1 if command == "check" and (changes or problems) else 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("command", choices=("sync", "check"))
+    ap.add_argument("--project", default=".")
+    ap.add_argument("--days", type=int, default=7, help="how far back to look for found vacancies")
+    args = ap.parse_args()
+    root = Path(args.project).resolve() / "career" / "applications"
+    if not root.parent.is_dir():
+        sys.exit(f"error: {root.parent} not found - run from the project root or pass --project")
+    try:
+        if args.command == "check":
+            sys.exit(run(root, "check", args.days, dt.date.today()))
+        root.mkdir(exist_ok=True)
+        with TrackerLock(root):
+            sys.exit(run(root, "sync", args.days, dt.date.today()))
+    except (Broken, OSError, ValueError, RecursionError) as exc:
+        sys.exit(f"refused: {flat(exc)}")
+
+
+if __name__ == "__main__":
+    main()
