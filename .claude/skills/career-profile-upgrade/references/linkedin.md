@@ -151,6 +151,12 @@ announcing (a new certification or job often is).
 - Open to Work, seen on one's own profile: when it is on, a card with the chosen
   titles sits under the headline; when only the "Open to" button is there, it is off.
   Read this from the profile; do not open the dialog just to check.
+- Open to Work form (November 2026): "Open to" → "Open to work". Roles are one free text
+  (200 characters, visible only to the owner); only location and location type are shared.
+  Job alerts are on by default: switch them off unless the user wants them. The next page
+  preselects "Recruiters only". The last page offers a post: decline it unless asked.
+- Never batch typing and Save: read the field back first. Letters are lost in short
+  fields too.
 - Overlays occasionally fail to load; reload the page once before concluding
   something is wrong.
 - If a "premium" upsell or a security check appears, stop and tell the user.
