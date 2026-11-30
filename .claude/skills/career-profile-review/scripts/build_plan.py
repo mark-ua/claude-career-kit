@@ -55,7 +55,7 @@ for _stream in (sys.stdout, sys.stderr):          # Windows consoles are often c
 RESUME_SCRIPTS = Path(__file__).resolve().parents[2] / "career-resume-tailor" / "scripts"
 sys.path.insert(0, str(RESUME_SCRIPTS))
 try:                                              # same embedded fonts and text cleanup as the resume
-    from build_resume import clean, find_fonts
+    from build_resume import clean, find_fonts, missing_glyphs
 except ImportError:
     sys.exit(f"error: {RESUME_SCRIPTS / 'build_resume.py'} not found - career-profile-review needs the "
              "career-resume-tailor skill next to it")
@@ -65,7 +65,7 @@ FIELDS = {"text": "text", "subheading": "text", "where": "text", "now": "text", 
           "note": "text", "bullets": "items", "table": "rows"}
 INK, MUTED, RULE = "#1a1a1a", "#555555", "#bbbbbb"
 PASTE_BG, PASTE_EDGE, NOW_BG, HEAD_BG = "#eaf2fb", "#6b9bd1", "#f1f1f1", "#eeeeee"
-PLACEHOLDER = re.compile(r"\[[^\[\]\n]{1,80}\]")
+PLACEHOLDER = re.compile(r"\[[^\[\]\n]{1,200}\]")
 BOLD = re.compile(r"\*\*(.+?)\*\*")
 
 
@@ -176,18 +176,15 @@ def segments(text):
     return out
 
 
-def missing_glyphs(data, font_path):
-    """Characters the embedded font cannot draw (emoji, rare scripts): the PDF shows empty
-    boxes for them. The DOCX is not affected."""
-    from reportlab.pdfbase.ttfonts import TTFont
-    covered = TTFont("GlyphProbe", str(font_path)).face.charToGlyph
+def printed_texts(data):
+    """Every text the PDF prints."""
     texts = [data["title"], data["person"], data["subtitle"], data["footer"], *data["intro"]]
     for sec in data["sections"]:
         texts.append(sec["heading"])
         for b in sec["blocks"]:
             texts += [b.get("text") or "", b.get("label") or "", *(b.get("items") or []),
                       *(b.get("columns") or []), *(c for row in b.get("rows") or [] for c in row)]
-    return sorted({c for t in texts for c in t if not c.isspace() and ord(c) not in covered})
+    return texts + list({**LABELS, **data["meta"].get("labels", {})}.values())
 
 
 def count_label(block, labels):
@@ -485,7 +482,7 @@ def main():
         fail(f"a block does not fit on one page ({str(exc)[:120]}…) - split a very long table cell "
              "or text into several")
     print(f"pdf: {args.out_pdf} (font: {fonts[0]}, page: {size})")
-    missing = missing_glyphs(data, fonts[1])
+    missing = missing_glyphs(printed_texts(data), fonts[1])
     if missing:
         print(f"warning: the font has no glyph for {' '.join(missing)} - the PDF shows empty boxes "
               "there (the DOCX is fine); drop them from paste texts, keep them only in \"now\" quotes")

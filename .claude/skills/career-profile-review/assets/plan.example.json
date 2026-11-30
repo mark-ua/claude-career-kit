@@ -19,7 +19,7 @@
         {"type": "table", "columns": ["#", "Question", "What it affects"], "widths": [1, 9, 5],
          "rows": [
            ["1", "Which role do you want next: Senior Data Analyst or Analytics Engineer?", "Headline, Open to Work titles"],
-           ["2", "How many people used the sales dashboard every week?", "The [N] in Acme Retail, About"]
+           ["2", "How many people used the sales dashboard every week?", "The [N] in the headline"]
          ]}
       ]
     },

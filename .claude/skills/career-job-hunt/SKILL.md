@@ -73,10 +73,11 @@ Read `candidate.md`, the skills in `master-resume.json`, and
 ### 2. Search each board
 
 Read `references/sources.md` for the URL patterns, filters and quirks of each board.
-For every board and query: open the filtered search (newest first), confirm on the
-page that the filters really applied, read the result cards, and collect title,
-company, location line, date, the card's own link and the board's job ID (some boards
-cannot be opened from the ID alone, and some show no ID until a card is opened).
+For every board and query: open the filtered search (newest first where the board can
+sort by date), confirm on the page that the filters really applied, read the result
+cards, and collect title, company, location line, date, the card's own link and the
+board's job ID (some boards cannot be opened from the ID alone, and some show no ID until
+a card is opened).
 
 Pre-filter on the card alone. Skip a card that is in `seen.json` with any verdict
 except `unread` (those are retried while they are inside the freshness window).
@@ -127,7 +128,7 @@ Boards: ... · Window: last N days · Queries: N · Cards seen: N · Read in ful
 (same columns, with what to clarify; the numbers continue from the table above)
 
 ## Not read this run
-- [Title](url) - Company: over budget / blocked by a security check (will be retried)
+- [Title](url, if the board showed one) - Company: over budget / blocked by a security check (will be retried)
 
 ## Screened out
 - [Title](url) - Company: reason in a few words
@@ -170,11 +171,11 @@ One entry per card, keyed `<board>:<job id>` (`linkedin:…`, `indeed:…`, `dou
   security check, page error). **Never mark an unread card as anything else**: it
   must come back on the next run.
 
-Keep the other fields of an existing entry (`pack`, `applied`): they are written by
-`career-resume-tailor` and `career-apply`. Other runs write this file too, so read it
-again right before writing and change only your own entries. A card for the same role
-at the same company as an entry with `applied` is `excluded: already applied`, on any
-board.
+Keep the other fields of an existing entry (`pack`, `applied`, `outcome`): they are
+written by `career-resume-tailor` and `career-apply`. Other runs write this file too, so
+read it again right before writing and change only your own entries. A card for the same
+role at the same company as an entry with `applied` or `outcome` is
+`excluded: already applied`, on any board.
 
 `url` is the real link that was opened; leave it out rather than construct one.
 When a board shows no ID on the card and the card was not opened, key the entry
@@ -187,7 +188,8 @@ Close with a two-line suggestion: which 1-3 vacancies are worth an application f
 and that the user can answer with the numbers to apply to: `career-apply` prepares the
 resume, cover letter and prep for each, shows them, and sends them after a yes.
 `/career-resume-tailor <url>` only prepares the files. If the run revealed a recurring
-gap (the same missing skill in many must-haves), mention it once. In an unattended run nothing follows the report.
+gap (the same missing skill in many must-haves), mention it once. In an unattended run
+nothing follows the report.
 
 ## Budget
 

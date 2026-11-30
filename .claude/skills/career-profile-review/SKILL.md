@@ -1,6 +1,6 @@
 ---
 name: career-profile-review
-description: Help SOMEONE ELSE with their LinkedIn - from the profile they sent (a LinkedIn "Save to PDF" export, a resume, pasted text or screenshots), make two files the user can send them - a personal LinkedIn update plan with ready-to-paste texts (PDF to read, DOCX to copy from) and an ATS-safe resume built from the profile. Works offline; nothing on their account is touched. Use when the user wants to review or improve a friend's, colleague's or follower's profile, or make a resume for another person from their LinkedIn - "review this person's LinkedIn", "make an update plan and a resume from this PDF", "help my friend with her profile" - in any language. For the user's own profile use career-profile-upgrade; for a resume aimed at one vacancy use career-resume-tailor.
+description: Help SOMEONE ELSE with their LinkedIn - from the profile they sent (a LinkedIn "Save to PDF" export, a resume, pasted text or screenshots), make two files the user can send them - a personal LinkedIn update plan with ready-to-paste texts (PDF to read, DOCX to copy from) and an ATS-safe resume built from the profile. Needs no access to their account; nothing on it is touched. Use when the user wants to review or improve a friend's, colleague's or follower's profile, or make a resume for another person from their LinkedIn - "review this person's LinkedIn", "make an update plan and a resume from this PDF", "help my friend with her profile" - in any language. For the user's own profile use career-profile-upgrade; for a resume aimed at one vacancy use career-resume-tailor.
 argument-hint: "<path to their LinkedIn PDF, resume or folder> [target role] [plan language]"
 ---
 
@@ -24,10 +24,10 @@ their account, no password, no access to their profile.
   it. It goes into `career/reviews/<YYYY-MM-DD>_<first-last>/`, which is private,
   ignored by git and never exported. Never copy their facts into the user's own files
   (`candidate.md`, `master-resume.json`, `trends.md`) or into a skill.
-- **Offline.** Do not edit, log into, follow or message their account. Opening their
-  public profile in the user's Chrome is allowed only when the user says the person
-  agreed - read-only, that one profile (LinkedIn shows them who viewed it). The PDF
-  export is the better source.
+- **Hands off their account.** Do not edit, log into, follow or message their account.
+  Opening their public profile in the user's Chrome is allowed only when the user says
+  the person agreed - read-only, that one profile (LinkedIn shows them who viewed it).
+  The PDF export is the better source.
 - **Truth only.** Every line in a paste box and in the resume must come from what
   they sent. Unknown details become `[placeholders]` in the plan (the person fills
   them in or deletes the phrase) and questions in section 0 - never invented
@@ -105,7 +105,8 @@ Shape and block types: `assets/plan.example.json`; the full schema is at the top
 2. **Top card** - headline (now, then 1-2 variants; the most important words in the
    first 60-70 characters), and where relevant location, additional name, custom
    URL. Photo and banner: advice, or "check yourself" if you cannot see them.
-3. **Open to Work** - titles picked from LinkedIn's suggestions (up to 5),
+3. **Open to Work** - the target roles (one free text of up to 200 characters in the
+   form of November 2026; up to 5 titles from LinkedIn's suggestions in the older one),
    locations, work types, start date. Say plainly that the public frame is seen by
    everyone, including the current employer, and that "Recruiters only" is hidden
    from recruiters at the current company but not guaranteed.

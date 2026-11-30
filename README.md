@@ -12,12 +12,12 @@ English is the default.
 
 | Skill | What it does | Try saying |
 |---|---|---|
-| `career-setup` | Collects your facts from a resume, your LinkedIn or a short interview into a private `career/` folder. All the other skills read from it | "Set up the career kit for me" |
+| `career-setup` | Collects your facts from a resume, your LinkedIn or a short interview into a private `career/` folder. The skills for your own job search read from it | "Set up the career kit for me" |
 | `career-profile-upgrade` | Audits your LinkedIn and Indeed profiles for recruiter and ATS search, proposes changes, and applies the ones you approve in your own browser | "Check my LinkedIn" |
 | `career-job-hunt` | Searches LinkedIn, Indeed, DOU and Djinni for fresh vacancies and ranks them by fit. Each result has a link, score, stack, domain and risks | "Find fresh jobs for me" |
 | `career-resume-tailor` | From a vacancy link, builds an ATS-safe PDF resume, a cover letter, a study list and a brief on the company and its CEO. Runs a mock interview on request | "Tailor my resume to this job: <link>" |
-| `career-apply` | Runs the whole path: finds vacancies, prepares a pack for the ones you pick, shows exactly what would be sent, and after your yes sends the resume and letter through the company's own site, Gmail, LinkedIn or Indeed (direct channels first). Keeps a log and refuses repeats it knows about | "Find jobs and apply" |
-| `career-profile-review` | Helps someone else. From their LinkedIn PDF it makes a personal update plan with ready-to-paste texts, plus an ATS-safe resume. It works offline and never touches their account | "Make an update plan and a resume from this LinkedIn PDF" |
+| `career-apply` | Runs the whole path: finds vacancies, prepares a pack for the ones you pick, shows exactly what would be sent, and after your yes sends the resume and letter through the company's own site, Gmail, LinkedIn, Indeed or Djinni (direct channels first), or hands you everything ready to send. Keeps a log and refuses repeats it knows about | "Find jobs and apply" |
+| `career-profile-review` | Helps someone else. From their LinkedIn PDF it makes a personal update plan with ready-to-paste texts, plus an ATS-safe resume. It needs no access to their account | "Make an update plan and a resume from this LinkedIn PDF" |
 | `career-kit-share` | Packages a clean copy of the kit for a friend and checks that none of your personal data is in it | "Prepare a copy of the kit for a colleague" |
 
 ## The path of one application
@@ -43,9 +43,9 @@ flowchart LR
 6. **Log.** What was sent, where and when.
 
 This is a tool for a few careful applications, not for mass applying. `career-apply` is
-new in 2.1.0 and should be treated as a beta: it was reviewed in several passes and
-has had one real run. Sending through company sites, LinkedIn and Indeed and running on
-Windows have not been tested. Watch the first one closely.
+new in 2.1.0 and should be treated as a beta: it was reviewed in several passes but has
+had only a couple of real runs. Sending through company sites, LinkedIn, Indeed and
+Djinni and running on Windows have not been tested. Watch the first one closely.
 
 ## How it works
 
@@ -60,12 +60,15 @@ your kit folder/
     ├── resume/                  your general resume
     ├── profiles/<platform>/     profile snapshots, change log, metrics
     ├── job-search/              search reports, saved postings, jobs already seen
-    ├── applications/<date>_<company>_<role>/   resume, letter, prep and send log for one job
+    ├── applications/<date>_<company>_<role>/
+    │                            resume, letter, prep and send log for one job
     └── reviews/<date>_<name>/   profile reviews you made for other people
 ```
 
-Every skill reads the same two files. A tailored resume, a profile edit and a job
-score therefore all rest on the same facts.
+Every skill for your own job search reads the same two files, `candidate.md` and
+`master-resume.json`. A tailored resume, a profile edit and a job score therefore all
+rest on the same facts. (`career-profile-review` takes its facts only from what the
+other person sent.)
 
 Tailoring selects, orders and words what you have really done. It never invents
 experience: a skill you don't have goes on your study list, not into the resume.
@@ -74,8 +77,9 @@ experience: a skill you don't have goes on your study list, not into the resume.
 
 1. Install **Claude Code** (desktop app or CLI). For the browser skills, also install
    the [Claude in Chrome](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn)
-   extension in Google Chrome. In the CLI, connect Chrome by starting `claude --chrome`
-   or with the `/chrome` command ([setup guide](https://code.claude.com/docs/en/chrome)).
+   extension in Google Chrome or Microsoft Edge. In the CLI, connect the browser by
+   starting `claude --chrome` or with the `/chrome` command
+   ([setup guide](https://code.claude.com/docs/en/chrome)).
 2. Get the kit:
 
    ```bash
@@ -100,7 +104,7 @@ experience: a skill you don't have goes on your study list, not into the resume.
 To update the kit later, run `git pull` in the cloned folder, or download the ZIP
 again and unzip it over the old one. Neither touches your `career/` folder.
 
-**Coming from version 1.x?** In 2.0.0 four skills got the `career-` prefix. If you
+**Coming from version 1.x?** In version 2 four skills got the `career-` prefix. If you
 unzip over an old copy, delete the folders `profile-upgrade`, `resume-tailor`,
 `job-hunt` and `profile-review` from `.claude/skills/` so that you do not have each
 skill twice. `git pull` removes the old files for you.
@@ -111,13 +115,14 @@ skill twice. `git pull` removes the old files for you.
   account.
 - **[Claude in Chrome](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn)
   extension**, for `career-profile-upgrade`, `career-job-hunt`, sending with
-  `career-apply`, and `career-resume-tailor` when a posting is behind a login. It needs a paid Claude plan: if Claude Code is signed in with an
-  API key, the browser connection stays off. Claude works in your Chrome, in
+  `career-apply`, and `career-resume-tailor` when a posting is behind a login. It needs
+  a paid Claude plan: if Claude Code is signed in with an API key, the browser
+  connection stays off. It does not work from WSL. Claude works in your Chrome, in
   sessions you are already signed in to. It doesn't type passwords or pass "I am not
   a robot" checks; you do those.
-- **Python 3.10 or newer**, to build the PDF resumes and plans (`python3` on
-  macOS/Linux, `py -3` on Windows). Setup installs the dependencies after you agree.
-  On a Mac, the `python3` that comes with Apple's developer tools can be 3.9: install
+- **Python 3.10 or newer**, to build the PDF resumes and plans and to check them before
+  anything is sent (`python3` on macOS/Linux, `py -3` on Windows). Setup installs the
+  dependencies after you agree. On a Mac, the `python3` that comes with Apple's developer tools can be 3.9: install
   a current Python from python.org or Homebrew. On Windows, if `py` is not found, use
   `python`.
 - **On Linux**, one of these fonts: Liberation Sans, DejaVu Sans, Noto Sans or Arimo.
@@ -129,15 +134,16 @@ skill twice. `git pull` removes the old files for you.
   one page at a time, with no bulk actions. It is still automation, though, and an
   account restriction can't be ruled out, so using the browser skills is your
   decision. Some uses don't need your accounts on these sites at all:
-  `career-profile-review`, `career-resume-tailor` with a pasted posting (it still searches the
-  public web about the company), and `career-setup` from a resume file.
+  `career-profile-review`, `career-resume-tailor` with a pasted posting (both may
+  search the public web), and `career-setup` from a resume file.
 - **Your data is stored locally.** `career/` is in `.gitignore`. Claude reads these
   files while it works, so their content goes to Claude like the rest of the
   conversation. If the kit folder sits in iCloud Drive, OneDrive or Dropbox (including
   a synced "Documents" folder), that cloud gets a copy too. Keep the kit somewhere
   else if you don't want that.
 - **Nothing is published without your yes.** Before a profile edit, Claude shows the
-  before and after and waits for you. Afterwards it rereads the page to verify.
+  before and after and waits for you, unless you asked for one specific entry and gave
+  all its details. Afterwards it rereads the page to verify.
 - **Nothing is sent without your yes.** Only `career-apply` sends, and only after you
   have seen the recipient, the exact text, the files and the form answers. Only the
   resume and the letter go out; your prep notes stay with you. Forms that need an

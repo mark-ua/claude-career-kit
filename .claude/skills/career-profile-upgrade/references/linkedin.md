@@ -58,7 +58,8 @@ changelog.
   project where it was really used; outdated/irrelevant skills removed (keep
   well-endorsed ones unless the user agrees).
 - Location is set to a real, searchable city/region; industry is set.
-- Open to Work: configured with target titles (up to 5), work types (remote etc.),
+- Open to Work: configured with the target roles (a list of titles or one free text,
+  depending on the form LinkedIn shows - section 6), work types (remote etc.),
   locations, start date. For someone employed, "Recruiters only" visibility is the
   usual choice - confirm with the user, never switch on the public photo frame
   without asking. Tell them LinkedIn tries to hide this status from recruiters at
@@ -112,7 +113,8 @@ announcing (a new certification or job often is).
   form URLs exist (for example `/in/<slug>/edit/forms/certification/new/`) but
   change over time - if one does not open, use the "+" on the detail page or
   "Add profile section" on the profile.
-- Open to Work: the "Open to" button under the headline → "Finding a new job".
+- Open to Work: the "Open to" button under the headline → "Open to work" ("Finding a
+  new job" in the older form).
 - Analytics: `https://www.linkedin.com/analytics/profile-views/` and
   `/analytics/search-appearances/`, or the Analytics block on the profile.
 - Public profile & URL settings: `https://www.linkedin.com/public-profile/settings`.
@@ -141,20 +143,20 @@ announcing (a new certification or job often is).
   Newly added skills appear first on the skills page, which makes them easy to verify.
 - Lists that load while scrolling (skills, certifications) load the next chunk only
   on a real scroll of the page, not on a scripted one; each chunk is about ten items.
+  Keep loading until the spinner at the bottom is gone, and say in the snapshot if the
+  list may be incomplete - do not report a skill as missing from a partial list.
 - On the profile page the sections below Activity (experience, education,
   certifications, projects, skills) may not be rendered until they are scrolled into
   view. Read them from their detail pages instead.
 - Skill reordering and pinning are drag-or-menu actions on the skills detail page.
-- The skills detail page loads in chunks while scrolling. Keep loading until the
-  spinner at the bottom is gone, and say in the snapshot if the list may be
-  incomplete - do not report a skill as missing from a partial list.
 - Open to Work, seen on one's own profile: when it is on, a card with the chosen
   titles sits under the headline; when only the "Open to" button is there, it is off.
   Read this from the profile; do not open the dialog just to check.
 - Open to Work form (November 2026): "Open to" → "Open to work". Roles are one free text
-  (200 characters, visible only to the owner); only location and location type are shared.
-  Job alerts are on by default: switch them off unless the user wants them. The next page
-  preselects "Recruiters only". The last page offers a post: decline it unless asked.
+  (200 characters, visible only to the owner); only location and location type are
+  shared. An older form takes up to 5 titles picked from suggestions. Job alerts are on
+  by default: switch them off unless the user wants them. The next page preselects
+  "Recruiters only". The last page offers a post: decline it unless asked.
 - Never batch typing and Save: read the field back first. Letters are lost in short
   fields too.
 - Overlays occasionally fail to load; reload the page once before concluding

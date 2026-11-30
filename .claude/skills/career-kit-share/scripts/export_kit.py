@@ -61,6 +61,7 @@ PLATFORMS = {"linkedin.com", "github.com", "gitlab.com", "indeed.com", "djinni.c
              "behance.net", "dribbble.com", "medium.com", "t.me", "x.com", "twitter.com",
              "facebook.com", "instagram.com", "youtube.com", "stackoverflow.com", "upwork.com"}
 CREDENTIALS = re.compile(r"(ph\.?d\.?|mba|pmp|cpa|cfa|msc|bsc|jr\.?|sr\.?|ii|iii|iv|esq\.?)", re.I)
+LEGAL = re.compile(r"(inc|llc|ltd|gmbh|corp|corporation|co|limited|s\.?a|ag|b\.?v|plc|ab|oy|srl|тов)\.?", re.I)
 CONFUSABLE = str.maketrans("аеорсухіјѕ", "aeopcyxijs")   # Cyrillic letters that look Latin
 TERMS_HEADING = re.compile(r"^#{2,3}\s*(export[- ]check terms|private terms)\b.*$", re.I | re.M)
 DEFAULT_ROOT_FILES = {"README.md": "career-kit-share/assets/README.md"}
@@ -133,7 +134,7 @@ def contact_terms(text, link, phones):
         if len(digits) >= 7:
             phones.add(digits)
             if len(digits) >= 10:
-                phones.add(digits[-9:])           # national part: "+380 93…" vs "093…"
+                phones.add(digits[-9:])           # national part: "+44 20…" vs "020…"
     for url in (text.strip(), link.strip()):
         if url.startswith(("mailto:", "tel:")) or "@" in url or not URLISH.fullmatch(url):
             continue
@@ -146,12 +147,25 @@ def contact_terms(text, link, phones):
     return terms
 
 
+def company_terms(name):
+    """"Acme Ltd", "Acme, Inc." and "Acme (via Globex)" are also checked as "Acme" and "Globex"."""
+    terms = {name.strip()}
+    for inner in re.findall(r"\(\s*(?:via|through|for|formerly|ex)[\s:-]+([^()]+)\)", name, re.I):
+        terms.add(inner)
+    for part in re.split(r"[/|,;]", re.sub(r"\([^)]*\)", " ", name)):
+        words = part.split()
+        while words and LEGAL.fullmatch(words[-1]):
+            words.pop()
+        terms.add(" ".join(words))
+    return terms
+
+
 def entry_terms(entry):
     """One "Export check terms" line. Its bare parts are checked too - without (notes) and
     split at "," and ";" - so "Acme (NDA client)" and "Acme, Globex" also catch "Acme"."""
     entry = entry.split(" # ")[0].strip().strip("`").strip()
     plain = re.sub(r"\([^)]*\)", " ", entry)
-    return {entry, plain, *re.split(r"[,;]", plain)}
+    return {entry, plain, *(p for p in re.split(r"[,;]", plain) if not LEGAL.fullmatch(p.strip()))}
 
 
 def collect_terms(project, extra):
@@ -177,7 +191,7 @@ def collect_terms(project, extra):
                 terms |= contact_terms(str(c.get("text") or ""), str(c.get("link") or ""), phones)
         for job in data.get("experience") or []:
             if isinstance(job, dict):
-                terms.add(str(job.get("company") or ""))
+                terms |= company_terms(str(job.get("company") or ""))
         for ed in data.get("education") or []:
             if isinstance(ed, dict):
                 terms.add(str(ed.get("school") or "").split(",")[0])
@@ -213,15 +227,17 @@ def collect_terms(project, extra):
             bare = re.sub(r"^(https?://)?(www\.)?", "", token, flags=re.I).strip("/")
             if "/" in bare or not is_platform(bare):           # a profile page or a personal domain
                 terms.add(bare)
+            path = re.split(r"[?#]", bare)[0].strip("/").partition("/")[2]
+            if path and ("/" not in path or path.startswith("in/")):       # the handle alone
+                terms.add("/" + path)
 
     reviews = career / "reviews"                  # people helped with career-profile-review
     for folder in sorted(reviews.glob("*_*")) if reviews.is_dir() else []:
         if folder.is_dir():
             slug = folder.name.split("_", 1)[1]   # <date>_<first-last>
-            parts = [p for p in re.split(r"[-_]", slug) if p]
-            terms.add(slug)
-            if len(parts) > 1 and len(parts[-1]) >= 4:
-                terms.add(parts[-1])
+            parts = [p for p in re.split(r"[-_]", slug) if p and not p.isdigit()]   # "..._jane-doe-2"
+            terms.add("-".join(parts))
+            terms.update(p for p in parts[1:] if len(p) >= 4)
 
     terms = sorted({t for t in (t.strip().strip("`\"'").strip() for t in terms) if len(t) >= 2})
     return terms, sorted(phones), problems
@@ -304,7 +320,7 @@ def scan(files, terms, phones, allow):
             problems.append(f"not valid UTF-8 (cannot be scanned): {rel.as_posix()}")
             continue
         check(rel.as_posix(), text)
-        if src.suffix.lower() == ".json":         # "Acme" in a JSON file is "Acme" once loaded
+        if src.suffix.lower() == ".json":         # "\u0041cme" in a JSON file is "Acme" once loaded
             try:
                 check(rel.as_posix(), json.dumps(json.loads(text), ensure_ascii=False))
             except ValueError:
@@ -330,7 +346,7 @@ def within(path, folder):
     return any(same_place(p, folder) for p in (path, *path.parents))
 
 
-def check_target(target, project, skills_dir):
+def check_target(target, project, skills_dir, kit):
     """Refuse a folder where writing the kit would destroy the source, someone's skills or files."""
     if within(project, target):
         return "--to-dir must not be the project itself or a folder that contains it"
@@ -343,6 +359,10 @@ def check_target(target, project, skills_dir):
         return f"{managed} or its .claude folder is a symlink - not touching it"
     if within(managed, skills_dir):
         return f"{managed} is this project's own skills folder - not touching it"
+    owned = [managed / s for s in sorted(kit_skills(managed) | {str(s) for s in kit["skills"]})]
+    for path in [*owned, *(target / f for f in (*kit.get("root_files", DEFAULT_ROOT_FILES), ".gitignore"))]:
+        if path.is_symlink():
+            return f"{path} is a symlink - not touching it"
     if (managed / "career-kit-share" / "kit.json").is_file():
         return None                               # an earlier copy of the kit: update it
     if managed.exists():
@@ -434,7 +454,7 @@ def main():
 
     target = Path(args.to_dir).expanduser().resolve() if args.to_dir else None
     if target:
-        problem = check_target(target, project, skills_dir)
+        problem = check_target(target, project, skills_dir, kit)
         if problem:
             problems.append(problem)
 
@@ -451,6 +471,9 @@ def main():
           + (":\n  " + "\n  ".join(terms) if args.show_terms else " (--show-terms lists them)"))
     if args.allow:
         print("excluded from the check by --allow: " + "; ".join(args.allow))
+        allowed = {fold(a) for a in args.allow}
+        for where, term, _ in scan(files, [t for t in terms if fold(t) in allowed], [], [])[0]:
+            print(f"  allowed  {where}  [{term}]")
     if problems or hits:
         print(f"\nEXPORT BLOCKED - nothing was written ({len(hits)} leak hit(s), {len(problems)} problem(s)):\n")
         for where, term, excerpt in hits:

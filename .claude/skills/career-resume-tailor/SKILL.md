@@ -266,13 +266,13 @@ Install the dependencies once (ask the user before installing):
 Build:
 
 ```bash
-<py> .claude/skills/career-resume-tailor/scripts/build_resume.py <folder>/resume.json <folder>/<Name>_<Role>_<Company>.pdf
+<py> .claude/skills/career-resume-tailor/scripts/build_resume.py <folder>/resume.json <folder>/<First>_<Last>_<Role>_<Company>.pdf
 ```
 
 Check:
 
 ```bash
-<py> .claude/skills/career-resume-tailor/scripts/check_resume.py <folder>/<Name>_<Role>_<Company>.pdf --resume <folder>/resume.json --master career/master-resume.json --keywords <folder>/keywords.json --forbid <folder>/forbid.json --preview <folder>/preview
+<py> .claude/skills/career-resume-tailor/scripts/check_resume.py <folder>/<First>_<Last>_<Role>_<Company>.pdf --resume <folder>/resume.json --master career/master-resume.json --keywords <folder>/keywords.json --forbid <folder>/forbid.json --preview <folder>/preview
 ```
 
 - Quote any path that contains spaces. Python 3.10 or newer is required - check it

@@ -65,10 +65,11 @@ itself is written in English.
      Never allow a person's name or e-mail. An employer, school or client may be
      allowed only when its name is a word the kit itself needs (an employer called
      "LinkedIn", say); the GitHub handle a kit is published under may stay in the
-     README and LICENSE.
+     README and LICENSE. `--allow` covers every file: the script prints where the term
+     was found, so make sure that these are the only places.
 
 3. **Read-through.** The script lists the files changed since the last read-through
-   (all files the first time). Read each of them and compare the examples and
+   (the first time it says that every file is new). Read each of them and compare the examples and
    wording with `career/candidate.md`: no example may mirror the owner's own
    situation, preferences, exclusions, gaps, stack or employers - or the details of
    anyone whose profile was reviewed. Rewrite anything that does and rerun the

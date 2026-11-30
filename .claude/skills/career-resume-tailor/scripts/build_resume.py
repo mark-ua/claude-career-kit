@@ -59,6 +59,8 @@ FONT_FILES = [
     ("NotoSans", "NotoSans-Regular.ttf", "NotoSans-Bold.ttf"),
     ("DejaVuSans", "DejaVuSans.ttf", "DejaVuSans-Bold.ttf"),
 ]
+TEXT_KEYS = ("text", "link", "label", "items", "title", "company", "location", "dates", "intro", "name",
+             "description", "degree", "school", "issuer", "issued", "year")
 INK = "#1a1a1a"
 MUTED = "#444444"
 
@@ -96,6 +98,13 @@ def find_fonts(explicit):
     fail("no usable TrueType font found (looked for Arial, Liberation Sans, Arimo, Noto Sans, "
          "DejaVu Sans). Install one of them (Linux: the fonts-liberation or dejavu fonts package) "
          "or pass --font REGULAR.ttf BOLD.ttf")
+
+
+def missing_glyphs(texts, font_path):
+    """Characters the embedded font cannot draw (emoji, scripts it does not cover)."""
+    from reportlab.pdfbase.ttfonts import TTFont
+    covered = TTFont("GlyphProbe", str(font_path)).face.charToGlyph
+    return sorted({c for t in texts for c in t if not c.isspace() and ord(c) not in covered})
 
 
 # ---------------------------------------------------------------- input
@@ -141,6 +150,9 @@ def validate(data):
                     item[k] = str(v)
             if not any(isinstance(item.get(k), str) and item[k].strip() for k in keys):
                 fail(f'{where} needs ' + " or ".join(f'"{k}"' for k in keys) + " (text)")
+            for k in TEXT_KEYS:
+                if item.get(k) is not None and not isinstance(item[k], str):
+                    fail(f'{where}: "{k}" must be text')
             if "include" in item and not isinstance(item["include"], bool):
                 fail(f'{where}: "include" must be true or false (not text)')
             if "bullets" in item:
@@ -148,6 +160,7 @@ def validate(data):
                     item["bullets"] = []
                 if not isinstance(item["bullets"], list) or not all(isinstance(b, str) for b in item["bullets"]):
                     fail(f'{where}: "bullets" must be a list of texts')
+                item["bullets"] = [b for b in item["bullets"] if b.strip()]
             if section == "skills" and not isinstance(item.get("items"), str):
                 fail(f'{where} needs "items" (one text with comma-separated skills)')
     labels = data["meta"].get("labels") or {}
@@ -208,8 +221,10 @@ def sections(data):
     add("skills", [[("labeled", g["label"], g["items"]) for g in included(data["skills"])]])
     jobs = []
     for job in included(data["experience"]):
-        group = [("job", job["title"]),
-                 ("meta", join_meta(job.get("company"), job.get("location"), job.get("dates")))]
+        group = [("job", job["title"])]
+        meta = join_meta(job.get("company"), job.get("location"), job.get("dates"))
+        if meta:
+            group.append(("meta", meta))
         if job.get("intro"):
             group.append(("body", job["intro"]))
         if job.get("bullets"):
@@ -239,6 +254,17 @@ def sections(data):
     certs = [cert_line(c) for c in included(data["certifications"])]
     add("certifications", [[("bullets", certs)]] if certs else [])
     add("languages", [[("body", data["languages"])]] if data["languages"] else [])
+    return out
+
+
+def printed_texts(data):
+    """Every text the PDF prints."""
+    out = [data["name"], data["headline"], *(c["text"] for c in included(data["contact"]))]
+    for heading, groups in sections(data):
+        out.append(heading.upper())
+        for block in (b for group in groups for b in group):
+            for part in block[1:]:
+                out += part if isinstance(part, list) else [part]
     return out
 
 
@@ -407,6 +433,10 @@ def main():
     Path(args.out_pdf).resolve().parent.mkdir(parents=True, exist_ok=True)
     build_pdf(data, args.out_pdf, page_size, fonts)
     print(f"pdf: {args.out_pdf} (font: {fonts[0]}, page: {page_size})")
+    missing = missing_glyphs(printed_texts(data), fonts[1])
+    if missing:
+        print(f"warning: the font has no glyph for {' '.join(missing)} - the PDF cannot show these characters "
+              "and the checker will refuse it; drop them, or pass --font with a font that covers the language")
     if args.docx:
         Path(args.docx).resolve().parent.mkdir(parents=True, exist_ok=True)
         build_docx(data, args.docx, page_size)

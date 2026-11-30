@@ -52,8 +52,9 @@ runs, such as a scheduled job search, use it.
    - skills check: read the skills list back and ask which are strong, which are
      working-level, and which should **not** be claimed;
    - profile URLs: LinkedIn, Indeed, others;
-   - applications: the e-mail address to send from, and whether pay may be stated in
-     application forms;
+   - applications: the e-mail address to send from (never a work account), whether pay
+     may be stated in application forms, and standard form answers (notice period,
+     start date, sponsorship);
    - style preferences for how they like to be presented.
 6. **Fill "Export check terms"** in `candidate.md`, one bare term per line (a note
    goes after " # "): every confidential name from the disclosure rules, other
@@ -77,10 +78,10 @@ runs, such as a scheduled job search, use it.
      Command Line Tools is often 3.9 - too old; offer a current Python from python.org
      or Homebrew and create the venv with it. On Windows without the `py` launcher, use
      `python`. On Debian/Ubuntu `python3-venv` may need to be installed first.
-   - Claude in Chrome: required for `career-profile-upgrade`, `career-job-hunt` and sending with
-     `career-apply`, and used by
-     `career-resume-tailor` for postings behind a login. If the extension is not connected,
-     say which skills are affected and continue.
+   - Claude in Chrome: required for `career-profile-upgrade`, `career-job-hunt` and
+     sending with `career-apply`, and used by `career-resume-tailor` for postings behind
+     a login. If the extension is not connected, say which skills are affected and
+     continue.
 9. **Privacy notes - tell the user once:**
    - `career/` holds personal data. If the folder is ever put under git, `career/`
      must be in `.gitignore` (offer to add it).

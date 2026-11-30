@@ -28,12 +28,13 @@ MIN_GUTTER = 8                                    # points of empty space that c
 def split_columns(page):
     """Return [(name, cropped page), ...] - two columns when a gutter is found, else the page."""
     words = page.extract_words()
-    width = int(page.width)
+    x0, top, x1, bottom = page.bbox               # a page does not always start at (0, 0)
+    width = int(x1 - x0)
     if not words or width <= 0:
         return [("page", page)]
     covered = [False] * (width + 1)
     for w in words:
-        for x in range(max(0, int(w["x0"])), min(width, int(w["x1"])) + 1):
+        for x in range(max(0, int(w["x0"] - x0)), min(width, int(w["x1"] - x0)) + 1):
             covered[x] = True
     best, start = None, None
     for x in range(int(width * 0.15), int(width * 0.5) + 1):
@@ -44,12 +45,12 @@ def split_columns(page):
         if best is None or x - start > best[1] - best[0]:
             best = (start, x)
     if best and best[1] - best[0] >= MIN_GUTTER:
-        cut = (best[0] + best[1]) / 2
+        cut = x0 + (best[0] + best[1]) / 2
         left = [w for w in words if w["x1"] <= cut]
         right = [w for w in words if w["x0"] >= cut]
         if len(left) >= 3 and len(right) >= 3:
-            return [("left column", page.crop((0, 0, cut, page.height))),
-                    ("main column", page.crop((cut, 0, page.width, page.height)))]
+            return [("left column", page.crop((x0, top, cut, bottom))),
+                    ("main column", page.crop((cut, top, x1, bottom)))]
     return [("page", page)]
 
 

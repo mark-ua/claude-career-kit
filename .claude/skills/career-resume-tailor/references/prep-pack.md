@@ -20,6 +20,7 @@ Vacancy: <url> · Saved: <date> · Match: <score>/100 · Verdict: <apply / with 
 
 ## 3. Your stories for this role
 | Their requirement | Your story (STAR in one line) | Number to mention |
+|---|---|---|
 
 ## 4. Company in brief
 - What they do / for whom / business model

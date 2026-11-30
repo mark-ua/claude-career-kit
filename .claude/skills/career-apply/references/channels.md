@@ -14,10 +14,11 @@ that the domain is the company's) and take the first that is available:
 |---|---|
 | the same vacancy on the company's site, with a form that needs no account | `company-site` |
 | an address for applications in the posting or on the company's site (jobs@, careers@, hr@, a named recruiter) | `gmail` |
+| Djinni's on-site response, the user is signed in there | `djinni` (see "DOU and Djinni") |
 | LinkedIn "Easy Apply" | `linkedin-easy-apply` |
 | Indeed's own apply form | `indeed` |
 | LinkedIn, the poster is shown and can be messaged free of charge | `linkedin-message` |
-| anything else: an account is required, DOU or Djinni on-site response | `manual` (hand off) |
+| anything else: an account is required, DOU's on-site response | `manual` (hand off) |
 
 A general address (info@, support@, sales@) is not a channel for applications unless the
 company says so. Say at yes 2 when the company asks for its form but gets an e-mail:
@@ -146,7 +147,7 @@ question on the last page changes the package → new yes.
    jobs → Applied. Closing an unfinished form is blocked by a leave-page question: leave
    the tab to the user.
 
-## Manual (`manual`)
+## DOU and Djinni (`dou`, `djinni`)
 
 **DOU.** Its application rules (`https://dou.ua/applications-rules/`, November 2026)
 forbid automated application tools and giving others access to the profile to apply;
@@ -161,9 +162,10 @@ employers). With the user signed in by themselves: channel `djinni`, the steps o
 site". Not signed in, the form has no file field and takes an e-mail: do not use it; ask
 the user to sign in, or hand off.
 
-Any other board: look for its application rules before offering to use its form. A rule
-against automation → hand off.
+**Any other board** has no channel of its own: hand off.
+
+## Manual (`manual`)
 
 Prepare everything the same way, get the user's yes on the text, then hand off:
-`finish --status handed-off`. When the user reports that they sent it, run
+`finish --status handed-off --evidence "<why>"`. When the user reports that they sent it, run
 `finish --status sent --evidence "user reported"`.

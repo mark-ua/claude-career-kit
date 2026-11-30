@@ -49,7 +49,8 @@ old `/jobs/search/` address still opens but redirects and silently drops `locati
   - Remote filter: the "Remote" chip in the UI (it adds an `sc=` parameter that is
     not stable - click the chip rather than hard-coding it).
 - Job ID: `jk=<16 hex chars>` in card links; canonical link
-  `https://<cc>.indeed.com/viewjob?jk=<jk>`.
+  `https://<cc>.indeed.com/viewjob?jk=<jk>` - the card's link without its tracking part,
+  so this is the `url` to store even though the description is read in the side pane.
 - Read descriptions in the search page's side pane, the site's normal view: click
   the card (the URL gets `vjk=<jk>`), then read the pane's text.
 - A security check ("additional verification", Cloudflare) can appear on any page.
@@ -100,7 +101,6 @@ old `/jobs/search/` address still opens but redirects and silently drops `locati
   card older than the freshness window.
 - Job ID: the number in `/jobs/<id>-<slug>/`. A vacancy page does **not** open by ID
   alone (`/jobs/<id>/` returns 404) - take the full link from the card.
-- Observed category keys: `QA Automation` works as written; `QA` means "QA Manual".
 - Cards show salary range, experience, English level, company type (product /
   outsource / outstaff / agency), views and applications - capture salary and type.
 - Some details and salary filters may need the user's signed-in candidate account;

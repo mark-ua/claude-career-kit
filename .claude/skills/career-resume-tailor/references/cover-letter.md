@@ -34,8 +34,9 @@ Greeting: the hiring manager's or recruiter's name if the research found it, oth
   "synergy", or restating the resume line by line.
 - Do not state salary expectations unless the posting asks for them; if it does, use
   the figure from `candidate.md` or ask the user.
-- If the application is by e-mail, add a subject line:
-  `Application: <Role> - <First Last>`.
+- If the application is by e-mail, suggest a subject line in chat:
+  `Application: <Role> - <First Last>`. It does not go into the letter:
+  `career-apply` keeps it in `application.json`.
 
 ## Variants to offer when useful
 

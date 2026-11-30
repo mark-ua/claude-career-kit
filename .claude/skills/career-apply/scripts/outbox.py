@@ -32,6 +32,7 @@ Exit code 0 = fine, 1 = refused or problems found.
 import argparse
 import datetime as dt
 import hashlib
+import html
 import json
 import os
 import re
@@ -53,7 +54,7 @@ sys.dont_write_bytecode = True                    # no __pycache__ inside the sk
 CHECKER = Path(__file__).resolve().parents[2] / "career-resume-tailor" / "scripts" / "check_resume.py"
 sys.path.insert(0, str(CHECKER.parent))
 try:
-    from check_resume import bare_parts, found, norm, term_groups
+    from check_resume import LEGAL, bare_parts, forbidden, norm, term_groups
 except ImportError:
     sys.exit(f"error: {CHECKER} not found - career-apply needs the career-resume-tailor skill next to it")
 
@@ -71,14 +72,16 @@ APPROVAL_HOURS = 24
 FIELDS = {"vacancy", "channel", "from", "recipient", "subject", "message_file", "attachments",
           "form_answers", "repeat_reason"}
 EMAIL = re.compile(r"[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
-TRACKING = re.compile(r"utm_|trk|ref|src|source$|from$|tk$|lipi|alternatechannel|position$|pagenum", re.I)
-LEGAL = {"inc", "llc", "ltd", "gmbh", "corp", "corporation", "co", "limited", "the", "com", "sa", "ag", "bv",
-         "plc", "ab", "oy", "srl", "тов"}
+TRACKING = re.compile(r"utm_|gh_src$|trk|ref|src|source$|from$|tk$|lipi|alternatechannel|position$|pagenum", re.I)
+NOT_A_NAME = LEGAL | {"the", "com"}
 ANONYMOUS = {"", "confidential", "anonymous", "stealth", "stealthstartup", "undisclosed"}
-PRESENT = re.compile(r"present|current|now\b|today|ongoing|настоящ|сейчас|тепер|дотепер|до сьогодні", re.I)
+PRESENT = re.compile(r"present|présent|current|now\b|today|\bdate\b|ongoing|heute|aujourd|actual|настоящ|наст\."
+                     r"|сейчас|тепер|нині|сьогодн|[-–—+]\s*$", re.I)
+SINCE = re.compile(r"\s*(?:since|from|seit|depuis|desde|з|із|від|с|от)\s", re.I)
+YEAR = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
 PRIVATE_FILE = re.compile(r"(?:[a-z]+[-_ ])?(?:prep|interview|fit[-_ ]?analysis|keywords?|forbid|vacancy|study|brief"
                           r"|notes|cover[-_ ]?letter)(?:[-_ ]|$)", re.I)
-PLACEHOLDER = re.compile(r"\[[^\[\]\n]{1,40}\](?!\()|\{\{?[^{}\n]{1,40}\}\}?|<(?![^<>]*(?:@|://))[A-Za-z/][^<>\n]{0,40}>"
+PLACEHOLDER = re.compile(r"\[[^\[\]\n]{1,200}\](?!\()|\{\{?[^{}\n]{1,40}\}\}?|<(?![^<>]*(?:@|://))[A-Za-z/][^<>\n]{0,40}>"
                          r"|\bTODO\b|\bTBD\b|_{3,}")
 MARKDOWN = re.compile(r"^#{1,6}\s|^```|\*\*|\]\(|^subject\s*:", re.I | re.M)
 
@@ -182,7 +185,7 @@ def title_key(text):
 
 def company_key(name):
     words = re.sub(r"[\W_]+", " ", plain(name)).split()
-    return "".join(w for w in words if w not in LEGAL) or "".join(words)
+    return "".join(w for w in words if w not in NOT_A_NAME) or "".join(words)
 
 
 def alike(a, b):
@@ -294,10 +297,23 @@ def read_seen(folder):
     return seen
 
 
+def still_running(dates):
+    """"Jan 2022 – Present", "2022 –", "since 2022", or one year followed by anything that is
+    not an end date. When in doubt the job counts as running: the check then refuses."""
+    if PRESENT.search(dates):
+        return True
+    text = re.sub(r"\([^)]*\)", " ", dates).strip()
+    years = list(YEAR.finditer(text))
+    if len(years) != 1:
+        return False
+    rest = text[years[0].end():].strip(" .,")
+    return bool(SINCE.match(text)) or bool(rest and not re.search(r"[./'’]\d{2}$", rest))      # "2019 - 05/21"
+
+
 def current_employers(folder):
     master = read_json(folder.parent.parent / "master-resume.json")
     jobs = master.get("experience", []) if isinstance(master, dict) else []
-    names = {company_key(part) for j in jobs if isinstance(j, dict) and PRESENT.search(str(j.get("dates", "")))
+    names = {company_key(part) for j in jobs if isinstance(j, dict) and still_running(str(j.get("dates") or ""))
              for part in re.split(r"[/|]", re.sub(r"\([^)]*\)", " ", str(j.get("company", ""))))}
     return {n for n in names if n not in ANONYMOUS}
 
@@ -318,7 +334,8 @@ def docx_text(path):
                    if re.fullmatch(r"word/(document|header\d*|footer\d*)\.xml", n)]
     except (OSError, ValueError, zipfile.BadZipFile) as exc:
         raise Broken(f"{path.name} cannot be read as DOCX: {exc}") from exc
-    return re.sub(r"<[^>]+>", "", re.sub(r"</w:p>", "\n", "\n".join(xml)))
+    text = re.sub(r"<w:(?:br|tab)\b[^>]*>", " ", re.sub(r"</w:p>", "\n", "\n".join(xml)))
+    return html.unescape(re.sub(r"<[^>]+>", "", text))
 
 
 def check_pdf(folder, pdf):
@@ -362,7 +379,7 @@ def check(folder, app):
             problems.append('"from" must be the Gmail address the message is sent from')
         if not (app.get("subject") or "").strip():
             problems.append("subject is empty")
-        if EMAIL.fullmatch(address) and company_key(vacancy.get("company"))[:4] not in address.split("@")[1]:
+        if EMAIL.fullmatch(address) and company_key(vacancy.get("company"))[:4] not in address.split("@")[1].lower():
             notes.append(f"the domain of {address} does not look like {vacancy.get('company')} - "
                          "check where the address came from")
     if channel in ("company-site", "gmail", "linkedin-message", "dou", "djinni") and not recipient.get("source", "").strip():
@@ -386,6 +403,8 @@ def check(folder, app):
         answers = []
     for a in answers:
         answer = a.get("answer")
+        if not str(a.get("question") or "").strip():
+            problems.append(f"form_answers: no question for the answer {answer!r}")
         if answer is None or not str(answer).strip():
             problems.append(f"no answer for: {a.get('question')}")
         texts.append((f"answer to \"{a.get('question')}\"", str(answer)))
@@ -455,14 +474,14 @@ def check(folder, app):
             notes.append(f"{name}: only its words were checked - open it and look at it")
 
     for label, text in texts:
-        flat = norm(unicodedata.normalize("NFKC", "".join(c for c in text if unicodedata.category(c) != "Cf")))
+        flat = norm(text)
         compact = re.sub(r"[\W_]+", "", flat.casefold())
         for group, terms in groups.items():
             hits = []
             for entry in terms:
                 for part in bare_parts(entry):
-                    squeezed = re.sub(r"[\W_]+", "", part.casefold())
-                    if part not in hits and (found(part, flat, plural=False) or
+                    squeezed = re.sub(r"[\W_]+", "", norm(part).casefold())
+                    if part not in hits and (forbidden(part, flat) or
                                              (group == "disclosure" and len(squeezed) >= 5 and re.search(r"\w[\s-]+\w", part)
                                               and squeezed in compact)):
                         hits.append(part)
@@ -570,7 +589,8 @@ def run(args):
         if status in TAKEN:
             sys.exit(f"refused: status is {status} - it may already be with the employer; never resend")
         if status == "handed-off":
-            sys.exit("refused: handed off - ask the user; if they did not send it, finish --status failed first")
+            sys.exit("refused: handed off - ask the user; if they did not send it, first run "
+                     "finish --status failed --evidence <what they said>")
         if args.cmd == "begin" and status != "approved":
             sys.exit(f"refused: status is {status} - the user's yes to this package is needed first")
         problems, notes = check(folder, app)

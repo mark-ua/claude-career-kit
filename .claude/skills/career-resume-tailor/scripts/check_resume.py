@@ -16,9 +16,10 @@ Usage (run with the kit's venv interpreter):
         [--max-pages 2] [--preview DIR] [--no-email-ok] [--json]
 
 keywords.json: ["term", ...] or {"must": [...], "nice": [...]}. "A|B" lists true
-synonyms of the same thing ("CI/CD|continuous integration"), never two different tools.
+synonyms of the same thing ("SEO|search engine optimization"), never two different tools.
 forbid.json:   ["term", ...] (or an object of such lists) - any occurrence fails the
-               check. Write bare terms; an entry with a note ("Acme (NDA)", "X - not
+               check, English plurals, the PDF's metadata and link targets included.
+               Write bare terms; an entry with a note ("Acme (NDA)", "X - not
                claimable") or a list ("Acme, Globex") is also checked by its bare parts.
 --resume:      the JSON the PDF was built from (gives custom section labels and the
                experience list for the --master comparison). In a translated resume each
@@ -33,6 +34,7 @@ import argparse
 import json
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 for _stream in (sys.stdout, sys.stderr):          # Windows consoles are often cp1252/cp866
@@ -45,7 +47,10 @@ LABELS = {"summary": "Summary", "skills": "Skills", "experience": "Professional 
           "projects": "Projects", "education": "Education", "certifications": "Certifications",
           "languages": "Languages"}
 REQUIRED = ("skills", "experience")
-ALLOWED_SYMBOLS = set("•–—‘’“”…€£№·™®©°×§")
+LEGAL = {"inc", "llc", "ltd", "gmbh", "corp", "corporation", "co", "limited", "sa", "ag", "bv", "plc", "ab", "oy",
+         "srl", "тов"}
+ALLOWED_SYMBOLS = set("•–—‘’“”„«»¿¡…€£№·™®©°×§")
+PLACEHOLDER = re.compile(r"\[[^\[\]\n]{1,200}\]")
 TRANSLATE = str.maketrans({"–": "-", "—": "-", "‑": "-", "‐": "-",
                            "‘": "'", "’": "'", "“": '"', "”": '"', " ": " "})
 
@@ -75,18 +80,22 @@ def term_groups(value, path):
 
 def bare_parts(term):
     """A forbidden entry plus its bare parts: "Acme (NDA client)", "Acme - client" and
-    "Acme, Globex" are also checked as "Acme" and "Globex"."""
-    plain = re.sub(r"\([^)]*\)", " ", term.split(" # ")[0])
-    out = []
-    for part in (term, plain, *re.split(r"[,;]|\s+[-–—]\s+", plain)):
+    "Acme, Globex" are also checked as "Acme" and "Globex". What follows a dash is a note,
+    and "Inc." in "Acme, Inc." is not a term."""
+    plain = re.split(r"\s+[-–—]\s+", re.sub(r"\([^)]*\)", " ", term.split(" # ")[0]))[0]
+    out = [term.strip()] if term.strip() else []
+    for part in (plain, *re.split(r"[,;]", plain)):
         part = part.strip()
-        if part and part not in out:
+        if part and part not in out and re.sub(r"[\W_]+", "", part.casefold()) not in LEGAL:
             out.append(part)
     return out
 
 
 def norm(text):
-    """Unify dashes/quotes and collapse whitespace. Case is kept: short terms are case-sensitive."""
+    """Unify Unicode forms, dashes and quotes, drop invisible characters and collapse whitespace.
+    Case is kept: short terms are case-sensitive."""
+    text = unicodedata.normalize("NFKC", re.sub("[™®©℠]", " ", text))      # "Acme™" is not "AcmeTM"
+    text = "".join(c for c in text if unicodedata.category(c) != "Cf")
     return re.sub(r"\s+", " ", text.translate(TRANSLATE))
 
 
@@ -97,7 +106,8 @@ def term_regex(term, plural=True):
     - neighbours may not be letters, digits, "#" or "+", so "Java" does not match
       "JavaScript" and "C" does not match "C#" or "C++";
     - a term that starts with a symbol (".NET") may follow a word ("ASP.NET");
-    - terms of up to 3 letters/digits are case-sensitive ("Go" is not "go/no-go");
+    - terms of up to 3 letters/digits are case-sensitive ("Go" is not "go/no-go") and do not
+      touch "&" ("R" is not in "R&D");
     - an English plural ending is accepted ("design system" = "design systems").
     """
     term = norm(term).strip()
@@ -109,11 +119,19 @@ def term_regex(term, plural=True):
     ends_word = term[-1].isalnum() or term[-1] == "_"
     tail = (r"(?:e?s)?" if plural and term[-1].isalpha() else "") + (r"(?![\w#+])" if ends_word else "")
     short = len(re.sub(r"[\W_]", "", term)) <= 3
+    if short:
+        left, tail = r"(?<!&)" + left, tail + r"(?!&)"
     return re.compile(left + body + tail, 0 if short else re.I)
 
 
 def found(term, text, plural=True):
     return any((rx := term_regex(alt, plural)) and rx.search(text) for alt in term.split("|"))
+
+
+def forbidden(term, text):
+    """A forbidden term, also in its English plural ("REST API" in "REST APIs"). Terms of up to
+    3 letters/digits are found only as written."""
+    return found(term, text, plural=len(re.sub(r"[\W_]", "", term)) > 3)
 
 
 def odd_characters(text):
@@ -138,7 +156,7 @@ def unembedded_fonts(reader):
     return sorted(bad)
 
 
-def section_report(text, labels):
+def section_report(text, labels, required=REQUIRED):
     pos = {}
     for key, label in labels.items():
         m = re.search(rf"^[ \t]*{re.escape(label.upper())}[ \t]*$", text, re.M)   # a heading is a whole line
@@ -146,21 +164,29 @@ def section_report(text, labels):
             pos[key] = m.start()
     present = [k for k in labels if k in pos]
     in_order = all(pos[a] < pos[b] for a, b in zip(present, present[1:]))
-    return present, in_order, [labels[k] for k in REQUIRED if k not in pos]
+    return present, in_order, [labels[k] for k in required if k not in pos]
+
+
+def jobs(data):
+    items = data.get("experience") if isinstance(data, dict) else None
+    return [j for j in items or [] if isinstance(j, dict)]
+
+
+def job_key(job):
+    """Title, employer and dates as text: the builder prints 2015 and "2015" the same way."""
+    return tuple("" if job.get(k) is None else str(job[k]).strip() for k in ("title", "company", "dates"))
 
 
 def compare_with_master(resume, master):
     """Titles, employers and dates must come from the master file unchanged. A translated
     job is compared through its "original" (the master's title, company and dates)."""
-    known = {(j.get("title"), j.get("company"), j.get("dates"))
-             for j in master.get("experience", []) if isinstance(j, dict)}
+    known = {job_key(j) for j in jobs(master)}
     problems = []
-    for i, job in enumerate(resume.get("experience", []), 1):
+    for i, job in enumerate(jobs(resume), 1):
         if not job.get("include", True):
             continue
         src = job["original"] if isinstance(job.get("original"), dict) else job
-        key = (src.get("title"), src.get("company"), src.get("dates"))
-        if key not in known:
+        if job_key(src) not in known:
             problems.append(f'experience[{i}] "{src.get("title")}" at "{src.get("company")}" '
                             f'({src.get("dates")}) does not match any job in the master resume '
                             "(title, employer and dates must stay identical)")
@@ -188,14 +214,30 @@ def main():
     from pypdf import PdfReader
 
     pdf_path = Path(args.pdf)
+    if not pdf_path.is_file():
+        sys.exit(f"error: file not found: {pdf_path}")
+    if args.master and not args.resume:
+        sys.exit("error: --master needs --resume (the JSON the PDF was built from)")
     resume = load_json(args.resume) if args.resume else None
+    master = load_json(args.master) if args.master else None
+    for path, data in ((args.resume, resume), (args.master, master)):
+        if path and not isinstance(data, dict):
+            sys.exit(f"error: {path} must contain one JSON object")
     labels = {**LABELS, **(((resume or {}).get("meta") or {}).get("labels") or {})}
 
-    reader = PdfReader(pdf_path)
-    texts = {"pypdf": "\n".join(pg.extract_text() or "" for pg in reader.pages)}
-    with pdfplumber.open(pdf_path) as pdf:
-        texts["pdfplumber"] = "\n".join(pg.extract_text() or "" for pg in pdf.pages)
-        used_fonts = {c.get("fontname", "") for pg in pdf.pages for c in pg.chars}
+    # A first resume may have no jobs at all; dropping jobs the master file has is a mistake.
+    no_jobs = resume is not None and not any(j.get("include", True) for j in jobs(resume)) and not jobs(master)
+    required = [k for k in REQUIRED if not (k == "experience" and no_jobs)]
+
+    try:
+        reader = PdfReader(pdf_path)
+        texts = {"pypdf": "\n".join(pg.extract_text() or "" for pg in reader.pages)}
+        with pdfplumber.open(pdf_path) as pdf:
+            texts["pdfplumber"] = "\n".join(pg.extract_text() or "" for pg in pdf.pages)
+            used_fonts = {c.get("fontname", "") for pg in pdf.pages for c in pg.chars}
+            links = [str(h.get("uri") or "") for pg in pdf.pages for h in pg.hyperlinks]
+    except Exception as exc:                      # both parsers raise their own types for a damaged file
+        sys.exit(f"error: {pdf_path.name} cannot be read as a PDF ({type(exc).__name__}) - rebuild it")
 
     problems = []
     meta = {k.lstrip("/"): str(v) for k, v in (reader.metadata or {}).items()
@@ -215,7 +257,7 @@ def main():
                         "rebuild with a TrueType font")
 
     for name, text in texts.items():
-        present, in_order, missing = section_report(text, labels)
+        present, in_order, missing = section_report(text, labels, required)
         odd = odd_characters(text)
         unreadable = len(re.findall(r"\(cid:\d+\)", text)) + text.count("\x00") + text.count("�")
         report["parsers"][name] = {"chars": len(text), "sections": present,
@@ -241,7 +283,7 @@ def main():
     report["has_email"] = bool(re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", text))
     if not report["has_email"] and not args.no_email_ok:
         problems.append("no e-mail address found in the extracted text")
-    placeholders = sorted(set(re.findall(r"\[[^\[\]\n]{1,40}\]", text)))
+    placeholders = sorted(set(PLACEHOLDER.findall(text)))
     if placeholders:
         problems.append(f"unfilled placeholders {placeholders} - a resume must not contain [brackets]: "
                         "use a confirmed fact or drop the phrase")
@@ -250,17 +292,22 @@ def main():
 
     if args.forbid:
         entries = [t for words in term_groups(load_json(args.forbid), args.forbid).values() for t in words]
-        hits = []
-        for entry in entries:
-            hits += [p for p in bare_parts(entry) if p not in hits and found(p, text, plural=False)]
-        report["forbidden_found"] = hits
+        unseen = norm(" ; ".join([*meta.values(), *links]))        # goes out with the file too
+        hits, hidden = [], []
+        for part in (p for entry in entries for p in bare_parts(entry)):
+            if part not in hits and forbidden(part, text):
+                hits.append(part)
+            elif part not in hits + hidden and forbidden(part, unseen):
+                hidden.append(part)
+        report["forbidden_found"] = hits + hidden
         if hits:
             problems.append(f"forbidden terms present: {hits} - remove them (not claimable or confidential)")
+        if hidden:
+            problems.append(f"forbidden terms in the PDF's title, subject or link targets: {hidden} - change "
+                            "meta.target_role or the link")
 
     if args.master:
-        if not resume:
-            sys.exit("error: --master needs --resume (the JSON the PDF was built from)")
-        mismatches = compare_with_master(resume, load_json(args.master))
+        mismatches = compare_with_master(resume, master)
         report["master_mismatches"] = mismatches
         problems += mismatches
 
@@ -297,8 +344,8 @@ def main():
             print(f"[{name}] chars={r['chars']} sections_in_order={r['sections_in_order']} "
                   f"unreadable={r['unreadable_glyphs']} odd_chars={r['odd_chars']}")
         for group, r in report.get("keywords", {}).items():
-            print(f"keywords[{group}]: {r['covered']}/{r['total']} ({r['coverage_pct']}%)"
-                  f"  missing: {r['missing']}")
+            pct = "n/a" if r["coverage_pct"] is None else f"{r['coverage_pct']}%"
+            print(f"keywords[{group}]: {r['covered']}/{r['total']} ({pct})  missing: {r['missing']}")
         if "forbidden_found" in report:
             print(f"forbidden terms found: {report['forbidden_found']}")
         if report.get("previews"):
