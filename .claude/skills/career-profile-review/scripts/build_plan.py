@@ -52,13 +52,13 @@ for _stream in (sys.stdout, sys.stderr):          # Windows consoles are often c
     except (AttributeError, ValueError):
         pass
 
-RESUME_SCRIPTS = Path(__file__).resolve().parents[2] / "resume-tailor" / "scripts"
+RESUME_SCRIPTS = Path(__file__).resolve().parents[2] / "career-resume-tailor" / "scripts"
 sys.path.insert(0, str(RESUME_SCRIPTS))
 try:                                              # same embedded fonts and text cleanup as the resume
     from build_resume import clean, find_fonts
 except ImportError:
-    sys.exit(f"error: {RESUME_SCRIPTS / 'build_resume.py'} not found - profile-review needs the "
-             "resume-tailor skill next to it")
+    sys.exit(f"error: {RESUME_SCRIPTS / 'build_resume.py'} not found - career-profile-review needs the "
+             "career-resume-tailor skill next to it")
 
 LABELS = {"where": "Where", "now": "Now", "chars": "characters", "page": "Page"}
 FIELDS = {"text": "text", "subheading": "text", "where": "text", "now": "text", "paste": "text",

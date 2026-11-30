@@ -36,6 +36,11 @@
 - Domains to avoid (score lower):
 - Job boards to search (the kit has ready patterns for LinkedIn, Indeed, DOU, Djinni; others can be listed):
 
+## Applications
+- Send e-mails from (address; never a work account):
+- Pay in application forms (state the target / ask me each time):
+- Standard form answers (notice period, start date, sponsorship):
+
 ## Skills and claims
 - Strongest (lead with these):
 - Working level:
@@ -62,7 +67,7 @@
 -
 
 ## Profile state
-<!-- Updated by profile-upgrade after every run: date checked, what changed, open next steps. -->
+<!-- Updated by career-profile-upgrade after every run: date checked, what changed, open next steps. -->
 - LinkedIn last checked:
 - Indeed last checked:
 

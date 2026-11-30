@@ -4,10 +4,10 @@ Recruiting tools change every few months, so advice is split in two:
 
 - **This file** - principles that have held for years and are unlikely to flip.
 - **`career/trends.md`** - a dated, sourced note of what is current *right now*,
-  refreshed by web research at most once every 30 days. `profile-upgrade` and
-  `resume-tailor` both read it and either may refresh it with the procedure below;
-  `profile-review` reads only its general sections and never writes it (the file is
-  about the user's own search); `job-hunt` does not use it.
+  refreshed by web research at most once every 30 days. `career-profile-upgrade` and
+  `career-resume-tailor` both read it and either may refresh it with the procedure below;
+  `career-profile-review` reads only its general sections and never writes it (the file is
+  about the user's own search); `career-job-hunt` does not use it.
 
 ## Refreshing `career/trends.md`
 

@@ -1,0 +1,633 @@
+#!/usr/bin/env python3
+"""Guard and log for outgoing job applications. It never sends anything itself.
+
+Usage (from the project root, with the kit's venv interpreter):
+    python outbox.py check   FOLDER                   prints the problems, notes and package code
+    python outbox.py approve FOLDER --code CODE       after the user said yes to exactly that package
+    python outbox.py begin   FOLDER                   right before the final button; refuses if unsafe
+    python outbox.py finish  FOLDER --status sent|failed|unconfirmed|handed-off --evidence TEXT
+    python outbox.py list    [--project ROOT]
+
+FOLDER is career/applications/<date>_<company>_<role>. It holds application.json:
+{
+  "vacancy": {"key": "indeed:0123abcd", "title": "Product Designer",
+              "company": "Northwind", "url": "https://..."},   (url may be "" for an other:... key)
+  "channel": "company-site | gmail | linkedin-easy-apply | linkedin-message | indeed | dou | manual",
+  "from": "account the message is sent from (gmail: the address)",
+  "recipient": {"name": "", "address": "jobs@northwind.example", "source": "the posting"},
+  "subject": "Application: Product Designer - First Last",   (gmail)
+  "message_file": "message.md",                               (null if the form has no text field)
+  "attachments": ["First_Last_Designer_Northwind.pdf"],       (the resume, one file)
+  "form_answers": [{"question": "", "answer": ""}],
+  "repeat_reason": "the user's words"     (only when the user insists on a repeat or a follow-up)
+}
+Status, approval and history are kept in send-log.json, which only this script writes.
+
+Status: prepared -> approved -> sending -> sent | failed | unconfirmed | handed-off.
+forbid.json may be a list (every term blocks) or {"claim": [...], "disclosure": [...]}:
+"claim" terms block the resume and are notes elsewhere, because "I have not used X" is
+an honest sentence; every other term blocks everywhere.
+Exit code 0 = fine, 1 = refused or problems found.
+"""
+import argparse
+import datetime as dt
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import unicodedata
+import zipfile
+from pathlib import Path
+from urllib.parse import parse_qsl, urlsplit
+
+for _stream in (sys.stdout, sys.stderr):          # Windows consoles are often cp1252/cp866
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    except (AttributeError, ValueError):
+        pass
+
+sys.dont_write_bytecode = True                    # no __pycache__ inside the skill folders
+CHECKER = Path(__file__).resolve().parents[2] / "career-resume-tailor" / "scripts" / "check_resume.py"
+sys.path.insert(0, str(CHECKER.parent))
+try:
+    from check_resume import bare_parts, found, norm, term_groups
+except ImportError:
+    sys.exit(f"error: {CHECKER} not found - career-apply needs the career-resume-tailor skill next to it")
+
+CHANNELS = ("company-site", "gmail", "linkedin-easy-apply", "linkedin-message", "indeed", "dou", "manual")
+STATUSES = ("prepared", "approved", "sending", "sent", "failed", "unconfirmed", "handed-off")
+TAKEN = ("sending", "sent", "unconfirmed")        # may already be with the employer
+FINISH_FROM = {                                   # which results can be recorded from where
+    "prepared": ("handed-off", "sent"), "approved": ("handed-off", "sent"),
+    "sending": ("sent", "failed", "unconfirmed", "handed-off"),
+    "unconfirmed": ("sent", "failed"), "handed-off": ("sent", "failed"),
+    "failed": ("handed-off", "sent", "failed"), "sent": ("sent", "failed")}
+DAILY_LIMIT = 5                                   # LinkedIn and Indeed together: account risk
+LIMITED = ("linkedin-easy-apply", "linkedin-message", "indeed")
+APPROVAL_HOURS = 24
+FIELDS = {"vacancy", "channel", "from", "recipient", "subject", "message_file", "attachments",
+          "form_answers", "repeat_reason"}
+EMAIL = re.compile(r"[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+TRACKING = re.compile(r"utm_|trk|ref|src|source$|from$|tk$|lipi|alternatechannel|position$|pagenum", re.I)
+LEGAL = {"inc", "llc", "ltd", "gmbh", "corp", "corporation", "co", "limited", "the", "com", "sa", "ag", "bv",
+         "plc", "ab", "oy", "srl", "тов"}
+ANONYMOUS = {"", "confidential", "anonymous", "stealth", "stealthstartup", "undisclosed"}
+PRESENT = re.compile(r"present|current|now\b|today|ongoing|настоящ|сейчас|тепер|дотепер|до сьогодні", re.I)
+PRIVATE_FILE = re.compile(r"(?:[a-z]+[-_ ])?(?:prep|interview|fit[-_ ]?analysis|keywords?|forbid|vacancy|study|brief"
+                          r"|notes|cover[-_ ]?letter)(?:[-_ ]|$)", re.I)
+PLACEHOLDER = re.compile(r"\[[^\[\]\n]{1,40}\](?!\()|\{\{?[^{}\n]{1,40}\}\}?|<(?![^<>]*(?:@|://))[A-Za-z/][^<>\n]{0,40}>"
+                         r"|\bTODO\b|\bTBD\b|_{3,}")
+MARKDOWN = re.compile(r"^#{1,6}\s|^```|\*\*|\]\(|^subject\s*:", re.I | re.M)
+
+
+class Broken(Exception):
+    pass
+
+
+def read_json(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:          # UnicodeDecodeError is a ValueError
+        raise Broken(f"{path} cannot be read as UTF-8 JSON: {exc}") from exc
+
+
+def save(path, data):
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        for attempt in range(6):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:               # Windows: the file is open elsewhere for a moment
+                if attempt == 5:
+                    raise
+                time.sleep(0.3)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+class Lock:
+    """One outbox command that writes at a time."""
+    def __init__(self, root):
+        self.path = root / ".outbox.lock"
+
+    def __enter__(self):
+        try:
+            if time.time() - self.path.stat().st_mtime > 600:
+                self.path.unlink()                # left by a crashed run
+        except OSError:
+            pass
+        try:
+            os.close(os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        except FileExistsError:
+            sys.exit(f"refused: another outbox command is running (if not, delete {self.path})")
+
+    def __exit__(self, *_):
+        try:
+            self.path.unlink(missing_ok=True)
+        except OSError as exc:                    # the result is already recorded
+            print(f"note: delete {self.path} ({exc})")
+
+
+def read_app(folder):
+    app = read_json(folder / "application.json")
+    if not isinstance(app, dict):
+        raise Broken(f"{folder.name}/application.json must be an object")
+    for field in ("vacancy", "recipient"):
+        part = app.get(field, {})
+        if not isinstance(part, dict) or not all(isinstance(v, str) for v in part.values()):
+            raise Broken(f"{folder.name}/application.json: {field} must be an object of texts")
+    for field in ("channel", "from", "subject", "message_file", "repeat_reason"):
+        if app.get(field) is not None and not isinstance(app[field], str):
+            raise Broken(f"{folder.name}/application.json: {field} must be text")
+    if not all(isinstance(app.get(f) or [], list) for f in ("attachments", "form_answers")):
+        raise Broken(f"{folder.name}/application.json: attachments and form_answers must be lists")
+    if set(app) - FIELDS:
+        raise Broken(f"{folder.name}/application.json: unknown fields {sorted(set(app) - FIELDS)}")
+    return app
+
+
+def read_log(folder):
+    path = folder / "send-log.json"
+    if not path.exists():
+        return {"status": "prepared", "history": []}
+    log = read_json(path)
+    if (not isinstance(log, dict) or log.get("status") not in STATUSES
+            or not isinstance(log.get("history"), list)
+            or not all(isinstance(h, dict) for h in log["history"])):
+        raise Broken(f"{path} is damaged - do not send; tell the user")
+    return log
+
+
+def inside(folder, name):
+    """The file called `name` directly in the folder, or None."""
+    if not isinstance(name, str) or not name or Path(name).name != name or re.search(r"[\\:/]", name):
+        return None
+    path = folder / name
+    return path if path.is_file() and not path.is_symlink() else None
+
+
+def plain(text):
+    text = unicodedata.normalize("NFKC", str(text or "")).casefold()
+    return "".join(c for c in text if unicodedata.category(c) != "Cf")
+
+
+def title_key(text):
+    return " ".join(re.sub(r"[^\w#+]+", " ", re.sub(r"\([^)]*\)", " ", plain(text))).split())
+
+
+def company_key(name):
+    words = re.sub(r"[\W_]+", " ", plain(name)).split()
+    return "".join(w for w in words if w not in LEGAL) or "".join(words)
+
+
+def alike(a, b):
+    """The same company, or one name starts with the other ("Northwind", "Northwind Europe")."""
+    if a in ANONYMOUS or b in ANONYMOUS:
+        return False
+    return a == b or (min(len(a), len(b)) >= 3 and (a.startswith(b) or b.startswith(a)))
+
+
+def split_url(vacancy):
+    try:
+        return urlsplit(str(vacancy.get("url") or "").strip())
+    except ValueError:                            # not a usable link
+        return urlsplit("")
+
+
+def job_ids(vacancy):
+    """Identities of one job: the board's own ID from the link or key."""
+    ids = set()
+    key = plain(vacancy.get("key")).strip()
+    if key and ":~" not in key:
+        ids.add(key)
+    parts = split_url(vacancy)
+    host, query = parts.netloc.lower(), dict(parse_qsl(parts.query))
+    if re.search(r"(^|\.)linkedin\.com$", host):
+        m = re.search(r"/jobs/view/(?:[^/]*?-)?(\d{6,})/?$", parts.path)
+        job = m.group(1) if m else query.get("currentJobId")
+        ids |= {f"linkedin:{job}"} if job else set()
+    elif re.search(r"(^|\.)indeed\.", host):
+        job = query.get("vjk") or query.get("jk")
+        ids |= {f"indeed:{job.lower()}"} if job else set()
+    elif re.search(r"(^|\.)djinni\.co$", host):
+        m = re.search(r"/jobs/(\d+)(?:-|/|$)", parts.path)
+        ids |= {f"djinni:{m.group(1)}"} if m else set()
+    elif re.search(r"(^|\.)dou\.ua$", host):
+        m = re.search(r"/vacancies/(\d+)", parts.path)
+        ids |= {f"dou:{m.group(1)}"} if m else set()
+    return ids
+
+
+def generic_url(vacancy):
+    parts = split_url(vacancy)
+    if not parts.netloc:
+        return ""
+    query = sorted((k, v) for k, v in parse_qsl(parts.query) if not TRACKING.match(k))
+    return f"{re.sub(r'^www[.]', '', parts.netloc.lower())}{parts.path.rstrip('/')}?{query}#{parts.fragment}"
+
+
+def same_job(a, b):
+    if job_ids(a) & job_ids(b):
+        return True
+    if not title_key(a.get("title")) or title_key(a.get("title")) != title_key(b.get("title")):
+        return False
+    return (alike(company_key(a.get("company")), company_key(b.get("company")))
+            or bool(generic_url(a)) and generic_url(a) == generic_url(b))
+
+
+def app_folders(root):
+    return sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith("."))
+
+
+def duplicates(folder, vacancy, repeat):
+    problems, notes = [], []
+    hard = notes if repeat else problems
+    for path in app_folders(folder.parent):
+        if path == folder:
+            continue
+        if not (path / "application.json").exists() and not (path / "send-log.json").exists():
+            mine, slug = company_key(vacancy.get("company")), company_key(path.name)
+            if mine not in ANONYMOUS and len(mine) >= 3 and mine in slug:
+                notes.append(f"earlier folder for this company without a send log: {path.name} - ask the "
+                             "user whether an application was sent")
+            continue
+        try:
+            theirs, status = read_app(path).get("vacancy") or {}, read_log(path)["status"]
+        except Broken as exc:
+            problems.append(f"cannot tell whether this is a repeat: {exc}")
+            continue
+        if status not in (*TAKEN, "handed-off"):
+            continue
+        if same_job(vacancy, theirs):
+            (notes if status == "handed-off" else hard).append(
+                f"already applied to this job: {path.name} ({status})" if status != "handed-off" else
+                f"this job was handed off to the user: {path.name} - ask whether they sent it")
+        elif alike(company_key(vacancy.get("company")), company_key(theirs.get("company"))):
+            notes.append(f"another application to the same company: {path.name} ({status})")
+    try:
+        seen = read_seen(folder)
+    except Broken as exc:
+        problems.append(str(exc))
+        seen = {}
+    for key, entry in seen.items():
+        if not isinstance(entry, dict) or not (entry.get("applied") or entry.get("outcome")):
+            continue
+        theirs = {"key": key, **{k: str(entry.get(k) or "") for k in ("title", "company", "url")}}
+        text = f"seen.json {key}: applied {entry.get('applied', 'before')}, outcome: {entry.get('outcome', '-')}"
+        if same_job(vacancy, theirs):
+            hard.append(f"already applied to this job - {text}")
+        elif alike(company_key(vacancy.get("company")), company_key(theirs["company"])):
+            notes.append(f"same company - {text}")
+    return problems, notes
+
+
+def read_seen(folder):
+    path = folder.parent.parent / "job-search" / "seen.json"
+    seen = read_json(path) if path.exists() else {}
+    if not isinstance(seen, dict):
+        raise Broken(f"{path} must be an object")
+    return seen
+
+
+def current_employers(folder):
+    master = read_json(folder.parent.parent / "master-resume.json")
+    jobs = master.get("experience", []) if isinstance(master, dict) else []
+    names = {company_key(part) for j in jobs if isinstance(j, dict) and PRESENT.search(str(j.get("dates", "")))
+             for part in re.split(r"[/|]", re.sub(r"\([^)]*\)", " ", str(j.get("company", ""))))}
+    return {n for n in names if n not in ANONYMOUS}
+
+
+def is_employer(employer, text):
+    """A company name, or an address on the company's domain, that belongs to the employer."""
+    if "@" in text:
+        labels = [re.sub(r"[\W_]+", "", x) for x in plain(text).rsplit("@", 1)[1].split(".")]
+        return any(x == employer or (min(len(x), len(employer)) >= 5 and x.startswith(employer)) for x in labels)
+    words = re.sub(r"[\W_]+", " ", plain(text)).split()
+    return bool(words) and (alike(employer, company_key(text)) or words[0] == employer)
+
+
+def docx_text(path):
+    try:
+        with zipfile.ZipFile(path) as z:
+            xml = [z.read(n).decode("utf-8") for n in z.namelist()
+                   if re.fullmatch(r"word/(document|header\d*|footer\d*)\.xml", n)]
+    except (OSError, ValueError, zipfile.BadZipFile) as exc:
+        raise Broken(f"{path.name} cannot be read as DOCX: {exc}") from exc
+    return re.sub(r"<[^>]+>", "", re.sub(r"</w:p>", "\n", "\n".join(xml)))
+
+
+def check_pdf(folder, pdf):
+    """Run the resume checker now; an old result says nothing about this file."""
+    cmd = [sys.executable, "-B", str(CHECKER), str(pdf), "--resume", str(folder / "resume.json"), "--master",
+           str(folder.parent.parent / "master-resume.json"), "--forbid", str(folder / "forbid.json"), "--json"]
+    run = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    try:
+        return [f"{pdf.name}: {p}" for p in json.loads(run.stdout)["problems"]]
+    except (ValueError, KeyError, TypeError):
+        last = (run.stderr.strip() or "no output").splitlines()[-1]
+        return [f"{pdf.name}: the resume checker failed ({last}) - use the kit's venv interpreter"]
+
+
+def package_code(folder, app):
+    h = hashlib.sha256(json.dumps(app, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+    for name in [app.get("message_file"), *(app.get("attachments") or [])]:
+        path = inside(folder, name)
+        h.update(f"|{name}|".encode("utf-8"))
+        h.update(hashlib.sha256(path.read_bytes()).digest() if path else b"missing")
+    return h.hexdigest()[:12]
+
+
+def check(folder, app):
+    """Return (problems, notes). Problems block approval and sending; notes are shown to the user."""
+    problems, notes = [], []
+    vacancy, recipient = app.get("vacancy") or {}, app.get("recipient") or {}
+    channel = app.get("channel")
+    for field in ("title", "company", "key"):
+        if not vacancy.get(field, "").strip():
+            problems.append(f"vacancy.{field} is empty")
+    if not vacancy.get("url", "").strip() and not vacancy.get("key", "").startswith("other:"):
+        problems.append("vacancy.url is empty (allowed only for an other:... key; never make a link up)")
+    if channel not in CHANNELS:
+        problems.append(f"channel must be one of {', '.join(CHANNELS)}")
+    address, sender = recipient.get("address", ""), app.get("from") or ""
+    if channel == "gmail":
+        if not EMAIL.fullmatch(address):
+            problems.append("recipient.address must be exactly one plain e-mail address")
+        if not EMAIL.fullmatch(sender):
+            problems.append('"from" must be the Gmail address the message is sent from')
+        if not (app.get("subject") or "").strip():
+            problems.append("subject is empty")
+        if EMAIL.fullmatch(address) and company_key(vacancy.get("company"))[:4] not in address.split("@")[1]:
+            notes.append(f"the domain of {address} does not look like {vacancy.get('company')} - "
+                         "check where the address came from")
+    if channel in ("company-site", "gmail", "linkedin-message", "dou") and not recipient.get("source", "").strip():
+        problems.append("recipient.source is empty - say where the recipient was found")
+    if channel == "linkedin-message" and not recipient.get("name", "").strip():
+        problems.append("recipient.name is empty")
+
+    try:
+        for employer in current_employers(folder):
+            near = [vacancy.get("company"), recipient.get("name"), address, sender]
+            if any(is_employer(employer, n) for n in near if n):
+                problems.append(f"the current employer ({employer}) is the company, the recipient or the sender - "
+                                "stop and tell the user")
+    except Broken as exc:
+        problems.append(str(exc))
+
+    texts = [("subject", app.get("subject") or ""), ("recipient", " ".join(recipient.values()))]
+    answers = app.get("form_answers") or []
+    if not isinstance(answers, list) or not all(isinstance(a, dict) for a in answers):
+        problems.append("form_answers must be a list of {question, answer}")
+        answers = []
+    for a in answers:
+        answer = a.get("answer")
+        if answer is None or not str(answer).strip():
+            problems.append(f"no answer for: {a.get('question')}")
+        texts.append((f"answer to \"{a.get('question')}\"", str(answer)))
+
+    if app.get("message_file"):
+        path = inside(folder, app["message_file"])
+        if not path or path.name != "message.md":
+            problems.append("message_file must be message.md in this folder")
+        else:
+            try:
+                body = path.read_text(encoding="utf-8-sig")
+            except UnicodeDecodeError:
+                body = ""
+                problems.append("message.md is not UTF-8")
+            if not body.strip():
+                problems.append("message.md is empty")
+            elif company_key(vacancy.get("company")) not in company_key(body):
+                notes.append("message.md does not name the company - is it the right letter?")
+            if MARKDOWN.search(body):
+                problems.append("message.md has a heading, a Subject: line or Markdown marks that would be sent as text")
+            texts.append(("message.md", body))
+    elif channel in ("gmail", "linkedin-message"):
+        problems.append(f"{channel} needs message_file")
+
+    forbid = folder / "forbid.json"
+    groups = {}
+    if not forbid.is_file():
+        problems.append("forbid.json is missing - career-resume-tailor step 4 creates it")
+    else:
+        groups = term_groups(read_json(forbid), forbid)
+        if not any(groups.values()):
+            notes.append("forbid.json is empty - correct only if candidate.md lists nothing")
+        candidate = folder.parent.parent / "candidate.md"
+        if candidate.is_file() and candidate.stat().st_mtime > forbid.stat().st_mtime:
+            notes.append("candidate.md changed after forbid.json - regenerate it unless the change is unrelated")
+
+    files = app.get("attachments") or []
+    if not isinstance(files, list):
+        problems.append("attachments must be a list")
+        files = []
+    if len(files) > 1 or (not files and channel != "linkedin-message"):
+        problems.append("attachments must list the resume, exactly one file")
+    for name in files:
+        path = inside(folder, name)
+        if not path or path.suffix.lower() not in (".pdf", ".docx"):
+            problems.append(f"attachment must be a .pdf or .docx in this folder: {name}")
+            continue
+        if PRIVATE_FILE.match(path.stem):
+            problems.append(f"{name} looks like a private note, not a resume")
+        resume = folder / "resume.json"
+        if not resume.is_file():
+            problems.append("resume.json is missing - the attachment cannot be checked")
+            continue
+        if resume.stat().st_mtime > path.stat().st_mtime + 1:
+            problems.append(f"{name} is older than resume.json - rebuild it")
+        mine = company_key(vacancy.get("company"))
+        if mine not in ANONYMOUS and mine not in company_key(path.stem):
+            notes.append(f"{name} does not name {vacancy.get('company')} - is it the right resume?")
+        texts.append(("attachment name", path.stem.replace("_", " ")))
+        pdf = path.with_suffix(".pdf")
+        if not pdf.is_file():
+            problems.append(f"{name}: build the PDF of the same name too - the checker needs it")
+        elif forbid.is_file():
+            problems += check_pdf(folder, pdf)
+        if path.suffix.lower() == ".docx":
+            texts.append((name, docx_text(path)))
+            notes.append(f"{name}: only its words were checked - open it and look at it")
+
+    for label, text in texts:
+        flat = norm(unicodedata.normalize("NFKC", "".join(c for c in text if unicodedata.category(c) != "Cf")))
+        compact = re.sub(r"[\W_]+", "", flat.casefold())
+        for group, terms in groups.items():
+            hits = []
+            for entry in terms:
+                for part in bare_parts(entry):
+                    squeezed = re.sub(r"[\W_]+", "", part.casefold())
+                    if part not in hits and (found(part, flat, plural=False) or
+                                             (group == "disclosure" and len(squeezed) >= 5 and re.search(r"\w[\s-]+\w", part)
+                                              and squeezed in compact)):
+                        hits.append(part)
+            if hits and group == "claim" and not label.lower().endswith(".docx"):
+                notes.append(f"{label}: names {hits}, which must not be claimed - fine only as an honest "
+                             "\"no\" or as the vacancy's own title")
+            elif hits:
+                problems.append(f"{label}: forbidden terms present: {hits}")
+        marks = sorted({m.group(0) for m in PLACEHOLDER.finditer(flat)
+                        if not (label == "subject" and re.search(r"\d", m.group(0)))})
+        if marks and label not in ("attachment name", "recipient") and not label.lower().endswith(".docx"):
+            problems.append(f"{label}: unfilled placeholders or tags {marks}")
+        if re.search(r"\(\s*unconfirmed\s*\)", flat, re.I):
+            problems.append(f'{label}: contains "(unconfirmed)"')
+
+    dup_problems, dup_notes = duplicates(folder, vacancy, (app.get("repeat_reason") or "").strip())
+    return problems + dup_problems, notes + dup_notes
+
+
+def show(problems, notes):
+    for n in notes:
+        print(f"note: {n}")
+    print("OK" if not problems else "PROBLEMS:\n- " + "\n- ".join(problems))
+
+
+def record(folder, log, status, text="", **extra):
+    log["status"] = status
+    log["history"].append({"at": dt.datetime.now().isoformat(timespec="seconds"), "status": status,
+                           **({"evidence": text} if text else {}), **extra})
+    save(folder / "send-log.json", log)
+
+
+def mark_seen(folder, vacancy, sent):
+    path = folder.parent.parent / "job-search" / "seen.json"
+    seen = read_seen(folder)
+    entry = seen.get(vacancy["key"])
+    if not sent:                                  # only undo what this package wrote
+        if isinstance(entry, dict) and entry.get("pack") in (None, folder.name) and entry.pop("applied", None):
+            save(path, seen)
+        return
+    if not isinstance(entry, dict):
+        entry = {"title": vacancy["title"], "company": vacancy["company"],
+                 **({"url": vacancy["url"]} if vacancy.get("url") else {}),
+                 "first_seen": str(dt.date.today()), "verdict": "recommended"}
+    if str(entry.get("verdict", "unread")).startswith("unread"):
+        entry["verdict"] = "recommended"          # unread entries are searched again
+    entry.setdefault("applied", str(dt.date.today()))
+    entry.setdefault("pack", folder.name)
+    seen[vacancy["key"]] = entry
+    path.parent.mkdir(parents=True, exist_ok=True)
+    save(path, seen)
+
+
+def list_all(root):
+    if not root.parent.is_dir():
+        sys.exit(f"error: {root.parent} not found - run from the project root or pass --project")
+    if not root.is_dir() or not app_folders(root):
+        return print("no applications yet")
+    for folder in app_folders(root):
+        try:
+            app = read_app(folder) if (folder / "application.json").exists() else None
+            log = read_log(folder)
+        except Broken as exc:
+            print(f"{folder.name} | BROKEN: {exc}")
+            continue
+        if app is None:
+            print(f"{folder.name} | no send log - not sent through this kit; ask the user")
+            continue
+        v, last = app.get("vacancy") or {}, (log["history"] or [{}])[-1]
+        print(" | ".join(str(x) for x in (folder.name, log["status"], v.get("title"), v.get("company"), v.get("key"),
+                                          app.get("channel"), last.get("at", "-"), last.get("evidence", ""))))
+
+
+def run(args):
+    folder = Path(args.folder).expanduser().resolve()
+    if folder.parent.name.lower() != "applications" or not folder.is_dir():
+        sys.exit(f"error: {folder} is not a folder inside career/applications")
+    if args.cmd == "check":
+        app, log = read_app(folder), read_log(folder)
+        problems, notes = check(folder, app)
+        if log["status"] != "prepared":
+            notes.insert(0, f"status is {log['status']}")
+        show(problems, notes)
+        if not problems:
+            print(f"code: {package_code(folder, app)}")
+        sys.exit(1 if problems else 0)
+
+    with Lock(folder.parent):
+        app, log = read_app(folder), read_log(folder)
+        status = log["status"]
+        if args.cmd == "finish":
+            if args.status not in FINISH_FROM[status]:
+                sys.exit(f"refused: status is {status}; {args.status} is not possible from there")
+            record(folder, log, args.status, args.evidence)
+            print(f"recorded: {args.status}")
+            if args.status in ("sent", "failed"):
+                try:
+                    if args.status == "sent" or not (app.get("repeat_reason") or "").strip():
+                        mark_seen(folder, app.get("vacancy") or {}, args.status == "sent")
+                except (Broken, OSError, KeyError) as exc:
+                    sys.exit(f"{args.status} IS recorded, but seen.json was not updated ({exc}). Do not send "
+                             "again; fix seen.json and run the same finish command once more")
+            return
+
+        if status in TAKEN:
+            sys.exit(f"refused: status is {status} - it may already be with the employer; never resend")
+        if status == "handed-off":
+            sys.exit("refused: handed off - ask the user; if they did not send it, finish --status failed first")
+        if args.cmd == "begin" and status != "approved":
+            sys.exit(f"refused: status is {status} - the user's yes to this package is needed first")
+        problems, notes = check(folder, app)
+        code = package_code(folder, app)
+        if problems:
+            show(problems, notes)
+            sys.exit("refused: fix the problems, show the package again and ask again")
+        if args.cmd == "approve":
+            if args.code != code:
+                sys.exit("refused: the package is not the one that was shown (code differs) - run check, "
+                         "show it again and ask again")
+            log["approval"] = {"at": dt.datetime.now().isoformat(timespec="seconds"), "code": code}
+            record(folder, log, "approved")
+            return print(f"approved: {code}")
+
+        approval = log.get("approval") or {}
+        if app.get("channel") == "manual":
+            sys.exit("refused: channel is manual - hand off instead of sending")
+        if approval.get("code") != code:
+            sys.exit("refused: the package changed after the user's yes - show it again and ask again")
+        age = dt.datetime.now() - dt.datetime.fromisoformat(approval["at"])
+        if not dt.timedelta(0) <= age < dt.timedelta(hours=APPROVAL_HOURS):
+            sys.exit("refused: the yes is older than a day - ask again")
+        today, started = str(dt.date.today()), 0
+        for path in app_folders(folder.parent):
+            other = read_log(path)
+            if other["status"] == "sending":
+                sys.exit(f"refused: {path.name} is still in sending - finish it first")
+            started += sum(h.get("status") == "sending" and h.get("channel") in LIMITED
+                           and str(h.get("at", "")).startswith(today) for h in other["history"])
+        if app["channel"] in LIMITED and started >= DAILY_LIMIT:
+            sys.exit(f"refused: {DAILY_LIMIT} LinkedIn / Indeed applications were already started today - use the "
+                     "company's site or e-mail, or continue tomorrow")
+        record(folder, log, "sending", channel=app["channel"])
+        for n in notes:
+            print(f"note: {n}")
+        print("OK - press the final button once")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("check", "approve", "begin", "finish"):
+        p = sub.add_parser(name)
+        p.add_argument("folder")
+        if name == "approve":
+            p.add_argument("--code", required=True, help="the code that check printed for the package shown")
+        if name == "finish":
+            p.add_argument("--status", required=True, choices=STATUSES[3:])
+            p.add_argument("--evidence", required=True, help="what was seen on the site, without quotation marks")
+    sub.add_parser("list").add_argument("--project", default=".")
+    args = ap.parse_args()
+    try:
+        list_all(Path(args.project).resolve() / "career" / "applications") if args.cmd == "list" else run(args)
+    except (Broken, OSError) as exc:
+        sys.exit(f"refused: {exc}")
+
+
+if __name__ == "__main__":
+    main()

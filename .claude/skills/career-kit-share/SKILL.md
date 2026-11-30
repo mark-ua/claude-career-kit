@@ -1,6 +1,6 @@
 ---
 name: career-kit-share
-description: Prepare a clean, shareable copy of the career skills kit (career-setup, profile-upgrade, resume-tailor, job-hunt, profile-review) - as a zip for colleagues or friends, or written into a folder such as a git checkout for publishing - with the owner's personal data left out and a leak check run first. Use whenever the user asks to share, export, copy, package or publish the career/job-search skills - "prepare a copy of the kit for a colleague", "export the career kit", "update the GitHub copy of the kit" - in any language.
+description: Prepare a clean, shareable copy of the career skills kit (career-setup, career-profile-upgrade, career-resume-tailor, career-job-hunt, career-apply, career-profile-review) - as a zip for colleagues or friends, or written into a folder such as a git checkout for publishing - with the owner's personal data left out and a leak check run first. Use whenever the user asks to share, export, copy, package or publish the career/job-search skills - "prepare a copy of the kit for a colleague", "export the career kit", "update the GitHub copy of the kit" - in any language.
 ---
 
 # Share the career kit
@@ -11,7 +11,7 @@ owner lives in `career/`. Sharing is a copy of the skills plus the kit's root fi
 slipped into a skill file:
 
 - the **script** catches known identifiers (name, e-mail, phone, handles, profile
-  URLs, employers, schools, the names of people reviewed with `profile-review`, and
+  URLs, employers, schools, the names of people reviewed with `career-profile-review`, and
   the "Export check terms" list in `career/candidate.md`);
 - a **read-through** catches what no word list can: a personal fact rewritten as an
   "example" (a preference, a situation, a gap that is recognisably the owner's).
@@ -40,7 +40,7 @@ itself is written in English.
      to get a zip as well.
    - `--project <root>` (default: current directory)
    - `--extra-term "<text>"` (repeatable) - extra terms for this run. The names of
-     people reviewed with `profile-review` are taken from `career/reviews/`
+     people reviewed with `career-profile-review` are taken from `career/reviews/`
      automatically; use this for anyone else.
    - `--allow "<term>"` (repeatable) - skip one term, see step 2
    - `--allow-empty-terms` - only when `career/` holds no personal data yet

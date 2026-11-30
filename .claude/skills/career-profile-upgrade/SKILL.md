@@ -1,6 +1,6 @@
 ---
-name: profile-upgrade
-description: Audit, optimize and update the user's LinkedIn and Indeed profiles in their own Chrome (Claude in Chrome extension) so the profile ranks high in recruiter and ATS searches and converts views into messages - and add new facts (a certification, job, skill, project, course) to the profiles on request. Use this whenever the user wants to check, improve, refresh or "upgrade" their own LinkedIn or Indeed profile, raise visibility for recruiters/HR, or asks to put something on their profile - "check my LinkedIn", "update my Indeed profile", "add this certificate to my page", "optimize my profile" - in any language. For someone else's profile use profile-review.
+name: career-profile-upgrade
+description: Audit, optimize and update the user's LinkedIn and Indeed profiles in their own Chrome (Claude in Chrome extension) so the profile ranks high in recruiter and ATS searches and converts views into messages - and add new facts (a certification, job, skill, project, course) to the profiles on request. Use this whenever the user wants to check, improve, refresh or "upgrade" their own LinkedIn or Indeed profile, raise visibility for recruiters/HR, or asks to put something on their profile - "check my LinkedIn", "update my Indeed profile", "add this certificate to my page", "optimize my profile" - in any language. For someone else's profile use career-profile-review.
 argument-hint: "[linkedin|indeed|all] [profile URL] [what to add or change]"
 ---
 
@@ -159,7 +159,7 @@ For each approved item follow "Applying edits". Afterwards:
    changelog so the next run picks it up.
 7. **Ripple check - propose only:** further skills to add, a headline or About
    mention if the fact is significant, pinned/top skills, and the resume file
-   uploaded to Indeed (rebuild it with `/resume-tailor base`).
+   uploaded to Indeed (rebuild it with `/career-resume-tailor base`).
 
 ## Applying edits
 

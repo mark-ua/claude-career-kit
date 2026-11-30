@@ -1,5 +1,5 @@
 ---
-name: resume-tailor
+name: career-resume-tailor
 description: Build a job-specific application pack from a vacancy link - a tailored, concise, ATS-safe resume (PDF), a cover letter, a study/review list, and a brief on the company and its founder/CEO - and, on request, run a mock interview with questions and model answers. Also builds the general (base) resume. Use this whenever the user shares a job posting URL or text and wants a resume/CV adapted to it, a cover letter, interview preparation or a demo interview - "tailor my CV to this job", "prepare an application for this vacancy", "get me ready for the interview", "run a mock interview", "update my general resume" - in any language.
 argument-hint: "<vacancy URL or pasted text> | base | mock interview [for <company>]"
 ---
@@ -38,8 +38,8 @@ Three entry points:
   master file - background checks compare them with LinkedIn. Change emphasis, not
   history. The checker compares them (`--master`).
 - **Nothing is submitted.** This skill prepares files. It does not fill or send
-  application forms, messages or e-mails. If the user asks to apply, tell them the
-  pack is ready and that sending is their step.
+  application forms, messages or e-mails. If the user asks to apply or send, continue
+  with `career-apply` when the pack is ready; it has its own approval step.
 - **Language.** Talk to the user in the language they write in (English when it is
   unclear); `fit-analysis.md` and `prep.md` are written in that language too.
   Resumes and cover letters are written in English unless the posting is in another
@@ -57,7 +57,7 @@ Get the full text: title, company, location and eligibility, employment type, sa
 responsibilities, requirements (must-have vs nice-to-have), stack, process hints, the
 posting date, and who posted it. Sources, in this order:
 
-1. a snapshot saved by `job-hunt` in `career/job-search/vacancies/` for the same job
+1. a snapshot saved by `career-job-hunt` in `career/job-search/vacancies/` for the same job
    (match by job ID or URL) - use it and note its date. If its first line says
    "EXCERPT", it is incomplete: get the full text from the sources below;
 2. a plain web fetch of the link - only if it returns the posting word for word. A
@@ -67,7 +67,7 @@ posting date, and who posted it. Sources, in this order:
 3. the user's Chrome through the Claude in Chrome extension (load the
    `chrome-browser` skill first if available) for boards that need a login or block
    fetches. For Indeed, read the posting in the search page's side pane as described
-   in `.claude/skills/job-hunt/references/sources.md`. If a security check or CAPTCHA
+   in `.claude/skills/career-job-hunt/references/sources.md`. If a security check or CAPTCHA
    appears, do not try to pass it or get around it - ask the user;
 4. if none of these works, ask the user to paste the posting text.
 
@@ -121,8 +121,8 @@ Then derive:
   thing (an abbreviation and its full form); two different tools are two keywords.
   Keep only real, searchable terms - not soft filler like "team player".
 - **Match score** (0-100) using the rubric in
-  `.claude/skills/job-hunt/references/scoring.md`, so the number means the same as
-  in job searches. If `job-hunt` already scored this vacancy (see
+  `.claude/skills/career-job-hunt/references/scoring.md`, so the number means the same as
+  in job searches. If `career-job-hunt` already scored this vacancy (see
   `career/job-search/seen.json`), start from that score and explain any difference.
   Give a clear recommendation: apply / apply with caveats / probably skip. Tell the
   user plainly if it is a long shot.
@@ -137,7 +137,7 @@ Read `references/resume-rules.md` and follow it. If `career/trends.md` exists an
 less than 30 days old, apply its "ATS and AI screening" notes where they are newer
 than the rules file; if it is missing or stale and web search is available, refresh
 it first with the procedure in
-`.claude/skills/profile-upgrade/references/trends-baseline.md`.
+`.claude/skills/career-profile-upgrade/references/trends-baseline.md`.
 
 In short:
 
@@ -154,9 +154,9 @@ In short:
 - length: 1 page up to ~7 years of experience, otherwise 2 pages at most; if the
   user asks for one page, cut to one page.
 
-Write `forbid.json` in the application folder: a JSON list of every term from
-"Do not claim" and from "Disclosure rules → must not be named" in `candidate.md` -
-bare terms, one name or tool per entry, without notes (`["Kubernetes", "Acme Bank"]`).
+Write `forbid.json` in the application folder: every term from "Do not claim" and from
+"Disclosure rules → must not be named" in `candidate.md` - bare terms, one name or tool
+per entry, without notes (`{"claim": ["Kubernetes"], "disclosure": ["Acme Bank"]}`).
 
 Build and check (see "Scripts"). Iterate until the checker reports no problems and
 the PDF preview looks clean. Then do a **truth pass**: reread every line of the final
@@ -171,7 +171,8 @@ raise the percentage.
 
 Read `references/cover-letter.md`. Save as `cover-letter.md` (plain text that can be
 pasted into a form or an e-mail), 180-260 words. Check it against `forbid.json` by
-reading - the same terms must not appear.
+reading: "disclosure" terms must not appear, "claim" terms only as an honest "I have
+not used X".
 
 ### 6. Preparation pack
 
@@ -195,7 +196,7 @@ for the vacancy link and run steps 1-6 first.
 
 ## Base resume
 
-`/resume-tailor base` builds the general resume - for uploading to job boards or
+`/career-resume-tailor base` builds the general resume - for uploading to job boards or
 sending when there is no specific vacancy.
 
 - Start from `career/master-resume.json`; aim it at the first target title in
@@ -204,7 +205,7 @@ sending when there is no specific vacancy.
 - Output: `career/resume/resume.json`, `career/resume/forbid.json` and
   `career/resume/<First>_<Last>_<Target-Role>_Resume.pdf`.
 - Show the result to the user. Uploading it anywhere (for example replacing the file
-  on Indeed) is done by `profile-upgrade`, after the user's yes.
+  on Indeed) is done by `career-profile-upgrade`, after the user's yes.
 
 ## Other languages
 
@@ -239,6 +240,7 @@ well within Windows' 260-character limit.
 | `prep.md` | study list + company and founder/CEO brief |
 | `interview.md` | mock interview Q&A (on request) |
 | `interview-session-<date>.md` | a live mock interview with feedback (on request) |
+| `message.md`, `application.json`, `send-log.json` | what is sent and the send log (written by `career-apply`) |
 | `preview/`, `<resume>.extracted.txt` | PNG pages and the text an ATS reads, written by the checker |
 
 Finish with a short chat summary: match score and recommendation, the 3-5 biggest
@@ -258,19 +260,19 @@ All commands run from the project root (the folder that contains `.claude/`).
 Install the dependencies once (ask the user before installing):
 
 ```bash
-<py> -m pip install --prefer-binary -r .claude/skills/resume-tailor/scripts/requirements.txt
+<py> -m pip install --prefer-binary -r .claude/skills/career-resume-tailor/scripts/requirements.txt
 ```
 
 Build:
 
 ```bash
-<py> .claude/skills/resume-tailor/scripts/build_resume.py <folder>/resume.json <folder>/<Name>_<Role>_<Company>.pdf
+<py> .claude/skills/career-resume-tailor/scripts/build_resume.py <folder>/resume.json <folder>/<Name>_<Role>_<Company>.pdf
 ```
 
 Check:
 
 ```bash
-<py> .claude/skills/resume-tailor/scripts/check_resume.py <folder>/<Name>_<Role>_<Company>.pdf --resume <folder>/resume.json --master career/master-resume.json --keywords <folder>/keywords.json --forbid <folder>/forbid.json --preview <folder>/preview
+<py> .claude/skills/career-resume-tailor/scripts/check_resume.py <folder>/<Name>_<Role>_<Company>.pdf --resume <folder>/resume.json --master career/master-resume.json --keywords <folder>/keywords.json --forbid <folder>/forbid.json --preview <folder>/preview
 ```
 
 - Quote any path that contains spaces. Python 3.10 or newer is required - check it

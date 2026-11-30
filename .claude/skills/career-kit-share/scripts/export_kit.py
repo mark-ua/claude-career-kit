@@ -3,7 +3,7 @@
 
 The script is a safety net, not a guarantee: it catches the owner's known identifiers
 (name, e-mail, phone, handles, profile URLs and domains, employers, schools, the names
-of people reviewed with profile-review, and the "Export check terms" list in
+of people reviewed with career-profile-review, and the "Export check terms" list in
 career/candidate.md). It cannot recognise a personal fact that was paraphrased into an
 "example" - that needs the read-through described in SKILL.md.
 
@@ -214,7 +214,7 @@ def collect_terms(project, extra):
             if "/" in bare or not is_platform(bare):           # a profile page or a personal domain
                 terms.add(bare)
 
-    reviews = career / "reviews"                  # people helped with profile-review
+    reviews = career / "reviews"                  # people helped with career-profile-review
     for folder in sorted(reviews.glob("*_*")) if reviews.is_dir() else []:
         if folder.is_dir():
             slug = folder.name.split("_", 1)[1]   # <date>_<first-last>

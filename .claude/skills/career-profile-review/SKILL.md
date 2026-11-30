@@ -1,6 +1,6 @@
 ---
-name: profile-review
-description: Help SOMEONE ELSE with their LinkedIn - from the profile they sent (a LinkedIn "Save to PDF" export, a resume, pasted text or screenshots), make two files the user can send them - a personal LinkedIn update plan with ready-to-paste texts (PDF to read, DOCX to copy from) and an ATS-safe resume built from the profile. Works offline; nothing on their account is touched. Use when the user wants to review or improve a friend's, colleague's or follower's profile, or make a resume for another person from their LinkedIn - "review this person's LinkedIn", "make an update plan and a resume from this PDF", "help my friend with her profile" - in any language. For the user's own profile use profile-upgrade; for a resume aimed at one vacancy use resume-tailor.
+name: career-profile-review
+description: Help SOMEONE ELSE with their LinkedIn - from the profile they sent (a LinkedIn "Save to PDF" export, a resume, pasted text or screenshots), make two files the user can send them - a personal LinkedIn update plan with ready-to-paste texts (PDF to read, DOCX to copy from) and an ATS-safe resume built from the profile. Works offline; nothing on their account is touched. Use when the user wants to review or improve a friend's, colleague's or follower's profile, or make a resume for another person from their LinkedIn - "review this person's LinkedIn", "make an update plan and a resume from this PDF", "help my friend with her profile" - in any language. For the user's own profile use career-profile-upgrade; for a resume aimed at one vacancy use career-resume-tailor.
 argument-hint: "<path to their LinkedIn PDF, resume or folder> [target role] [plan language]"
 ---
 
@@ -53,7 +53,7 @@ their account, no password, no access to their profile.
 2. Extract the text of a PDF (the venv and `<py>` are described in "Scripts"):
 
    ```bash
-   <py> .claude/skills/profile-review/scripts/extract_pdf.py <folder>/source/<file>.pdf <folder>/profile.md
+   <py> .claude/skills/career-profile-review/scripts/extract_pdf.py <folder>/source/<file>.pdf <folder>/profile.md
    ```
 
    Read `profile.md` and check that every position, the education and the
@@ -82,9 +82,9 @@ This file is the truth source for both the plan and the resume.
 
 ### 3. Audit
 
-- Read `.claude/skills/profile-upgrade/references/linkedin.md` (how recruiters
+- Read `.claude/skills/career-profile-upgrade/references/linkedin.md` (how recruiters
   search, field limits, the audit checklist),
-  `.claude/skills/profile-upgrade/references/trends-baseline.md`, and the general
+  `.claude/skills/career-profile-upgrade/references/trends-baseline.md`, and the general
   LinkedIn and ATS sections of `career/trends.md` if it is less than 30 days old.
   That file is about the user's own search: do not refresh or edit it from here.
   If web search is available, check what is current for the person's field and
@@ -140,7 +140,7 @@ Writing rules:
 ### 5. The resume
 
 - Copy `profile.json` to `resume.json`, aim it at the target role and follow
-  `.claude/skills/resume-tailor/references/resume-rules.md`: headline, 3-4 line
+  `.claude/skills/career-resume-tailor/references/resume-rules.md`: headline, 3-4 line
   summary, grouped skills, the most relevant bullets first, older roles short.
 - **No placeholders in a resume.** Where a number is unknown, write the bullet
   without it. The checker fails on any `[bracket]` left in the PDF.
@@ -199,13 +199,13 @@ underscores only in names:
 All commands run from the project root. `<py>` is the kit's interpreter
 (`career/.venv/bin/python` on macOS/Linux, `career/.venv/Scripts/python.exe` on
 Windows); if the venv does not exist yet, set it up as described in
-`.claude/skills/resume-tailor/SKILL.md` → "Scripts". Quote paths with spaces.
+`.claude/skills/career-resume-tailor/SKILL.md` → "Scripts". Quote paths with spaces.
 
 ```bash
-<py> .claude/skills/profile-review/scripts/extract_pdf.py <folder>/source/<file>.pdf <folder>/profile.md
-<py> .claude/skills/profile-review/scripts/build_plan.py <folder>/plan.json <folder>/<First>_<Last>_LinkedIn_update_plan.pdf --docx <folder>/<First>_<Last>_LinkedIn_update_plan.docx --preview <folder>/preview
-<py> .claude/skills/resume-tailor/scripts/build_resume.py <folder>/resume.json <folder>/<First>_<Last>_<Role>_Resume.pdf
-<py> .claude/skills/resume-tailor/scripts/check_resume.py <folder>/<First>_<Last>_<Role>_Resume.pdf --resume <folder>/resume.json --master <folder>/profile.json --forbid <folder>/forbid.json --preview <folder>/preview
+<py> .claude/skills/career-profile-review/scripts/extract_pdf.py <folder>/source/<file>.pdf <folder>/profile.md
+<py> .claude/skills/career-profile-review/scripts/build_plan.py <folder>/plan.json <folder>/<First>_<Last>_LinkedIn_update_plan.pdf --docx <folder>/<First>_<Last>_LinkedIn_update_plan.docx --preview <folder>/preview
+<py> .claude/skills/career-resume-tailor/scripts/build_resume.py <folder>/resume.json <folder>/<First>_<Last>_<Role>_Resume.pdf
+<py> .claude/skills/career-resume-tailor/scripts/check_resume.py <folder>/<First>_<Last>_<Role>_Resume.pdf --resume <folder>/resume.json --master <folder>/profile.json --forbid <folder>/forbid.json --preview <folder>/preview
 ```
 
 `build_plan.py` prints every paste block with its character count and the list of

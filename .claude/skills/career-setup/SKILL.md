@@ -1,6 +1,6 @@
 ---
 name: career-setup
-description: First-time setup and maintenance of the career kit's personal data - creates and updates career/candidate.md and career/master-resume.json (the single source of truth that the profile-upgrade, resume-tailor and job-hunt skills read). Use it when those files are missing, when a new person starts using the kit ("set up the career kit for me"), or when the user tells a new fact or preference about themselves without asking to change any website ("remember that I have experience with X", "I got a new certificate", "update my job search preferences") - in any language.
+description: First-time setup and maintenance of the career kit's personal data - creates and updates career/candidate.md and career/master-resume.json (the single source of truth that the career-profile-upgrade, career-resume-tailor, career-job-hunt and career-apply skills read). Use it when those files are missing, when a new person starts using the kit ("set up the career kit for me"), or when the user tells a new fact or preference about themselves without asking to change any website ("remember that I have experience with X", "I got a new certificate", "update my job search preferences") - in any language.
 ---
 
 # Career setup
@@ -52,6 +52,8 @@ runs, such as a scheduled job search, use it.
    - skills check: read the skills list back and ask which are strong, which are
      working-level, and which should **not** be claimed;
    - profile URLs: LinkedIn, Indeed, others;
+   - applications: the e-mail address to send from, and whether pay may be stated in
+     application forms;
    - style preferences for how they like to be presented.
 6. **Fill "Export check terms"** in `candidate.md`, one bare term per line (a note
    goes after " # "): every confidential name from the disclosure rules, other
@@ -70,13 +72,14 @@ runs, such as a scheduled job search, use it.
      | create | `python3 -m venv career/.venv` | `py -3 -m venv career/.venv` |
      | interpreter `<py>` | `career/.venv/bin/python` | `career/.venv/Scripts/python.exe` |
 
-     then `<py> -m pip install --prefer-binary -r .claude/skills/resume-tailor/scripts/requirements.txt`.
+     then `<py> -m pip install --prefer-binary -r .claude/skills/career-resume-tailor/scripts/requirements.txt`.
      Check the version before creating the venv. On macOS the `python3` from Apple's
      Command Line Tools is often 3.9 - too old; offer a current Python from python.org
      or Homebrew and create the venv with it. On Windows without the `py` launcher, use
      `python`. On Debian/Ubuntu `python3-venv` may need to be installed first.
-   - Claude in Chrome: required for `profile-upgrade` and `job-hunt`, and used by
-     `resume-tailor` for postings behind a login. If the extension is not connected,
+   - Claude in Chrome: required for `career-profile-upgrade`, `career-job-hunt` and sending with
+     `career-apply`, and used by
+     `career-resume-tailor` for postings behind a login. If the extension is not connected,
      say which skills are affected and continue.
 9. **Privacy notes - tell the user once:**
    - `career/` holds personal data. If the folder is ever put under git, `career/`
@@ -89,14 +92,14 @@ runs, such as a scheduled job search, use it.
      restriction cannot be ruled out.
 
 Finish by listing what each skill does and how to call it:
-`/profile-upgrade`, `/resume-tailor <vacancy url>`, `/job-hunt`, `/profile-review`
-(for someone else's profile), `/career-kit-share`.
+`/career-profile-upgrade`, `/career-resume-tailor <vacancy url>`, `/career-job-hunt`,
+`/career-apply`, `/career-profile-review` (for someone else's profile), `/career-kit-share`.
 
 ## Updating
 
 When the user states a new fact or preference, apply the write protocol below. Do
 not edit any website from this skill: if the fact should also appear on LinkedIn or
-Indeed, say that it is recorded and offer to run `profile-upgrade` for it.
+Indeed, say that it is recorded and offer to run `career-profile-upgrade` for it.
 
 ## Write protocol (used by every skill that changes these files)
 

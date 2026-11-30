@@ -74,7 +74,7 @@ changelog.
 - **Skill:** name (choose the suggestion), optionally years of experience.
 - **Education, language (with level), link, additional information.**
 - After a significant change, the uploaded resume **file** is outdated too: offer to
-  rebuild the general resume with `/resume-tailor base` (it applies the disclosure
+  rebuild the general resume with `/career-resume-tailor base` (it applies the disclosure
   rules and the length limit and writes to `career/resume/`), show it to the user,
   and replace the file on Indeed only after their yes.
 

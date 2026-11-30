@@ -1,5 +1,5 @@
 ---
-name: job-hunt
+name: career-job-hunt
 description: Search LinkedIn, Indeed, DOU and Djinni for fresh vacancies that fit the user's skills and preferences, using their own Chrome (Claude in Chrome extension), and return a ranked list with links, a fit score, the stack and the main domain of each role. Use this whenever the user wants to find or check new jobs/vacancies for themselves - "find jobs for me", "look for fresh vacancies that fit me", "anything new on Djinni/DOU/LinkedIn?", "job search" - in any language, even if they name only one of the boards.
 argument-hint: "[boards: linkedin indeed dou djinni] [days: 7] [extra keywords or filters]"
 ---
@@ -22,8 +22,9 @@ result - say so rather than padding the list with weak ones.
 - **Read-only.** Search and read. Do not apply, click "Easy Apply" or "Apply" (on DOU
   and Djinni the button reads "Відгукнутись"), save jobs, message recruiters, or
   change any account setting. If the user wants to apply, that is a separate,
-  explicit request. On cookie and consent banners choose the most private option
-  (reject what is not essential); new terms are for the user to accept.
+  explicit request, handled by `career-apply`. On cookie and consent banners choose
+  the most private option (reject what is not essential); new terms are for the user
+  to accept.
 - **Their browser.** Use Claude in Chrome (load the `chrome-browser` skill first if
   available), in a new tab, with the accounts that are already signed in. If the
   extension is not connected, say so; offer to run only the boards that are public
@@ -107,7 +108,7 @@ For every vacancy that is recommended or needs checking, save the posting text t
 `career/job-search/vacancies/<board>-<job id>.md` (title, company, URL, date read,
 then the full description). If only part of the text could be read, the first line of
 the file says "EXCERPT" so that nobody tailors a resume from an incomplete posting.
-Postings disappear, and `resume-tailor` starts from this file instead of opening the
+Postings disappear, and `career-resume-tailor` starts from this file instead of opening the
 page again.
 
 Save the report to `career/job-search/<YYYY-MM-DD>.md` (add `-2`, `-3` for more runs
@@ -123,7 +124,7 @@ Boards: ... · Window: last N days · Queries: N · Cards seen: N · Read in ful
 | 1 | [Title](url) | Name (type, country) | 86 · strong | 5-8 key technologies | main domain | remote, contract, eligible countries | range or "not stated" | one line each | board · 2d |
 
 ## Needs checking (eligibility or key detail unclear)
-(same columns, with what to clarify)
+(same columns, with what to clarify; the numbers continue from the table above)
 
 ## Not read this run
 - [Title](url) - Company: over budget / blocked by a security check (will be retried)
@@ -138,6 +139,8 @@ Boards: ... · Window: last N days · Queries: N · Cards seen: N · Read in ful
 
 Rules for the table:
 
+- Every row has its own number, unique within the report: the user picks vacancies by
+  number, and `career-apply` finds the row by it.
 - Sort by fit, highest first. Show full rows for scores ≥ 55; weaker ones go to
   "Screened out" with the reason.
 - **Stack** = the technologies the posting actually requires, not a copy of the
@@ -167,6 +170,12 @@ One entry per card, keyed `<board>:<job id>` (`linkedin:…`, `indeed:…`, `dou
   security check, page error). **Never mark an unread card as anything else**: it
   must come back on the next run.
 
+Keep the other fields of an existing entry (`pack`, `applied`): they are written by
+`career-resume-tailor` and `career-apply`. Other runs write this file too, so read it
+again right before writing and change only your own entries. A card for the same role
+at the same company as an entry with `applied` is `excluded: already applied`, on any
+board.
+
 `url` is the real link that was opened; leave it out rather than construct one.
 When a board shows no ID on the card and the card was not opened, key the entry
 `<board>:~<company>-<title>` (lowercase, hyphens) and replace it with the real ID the
@@ -175,9 +184,10 @@ first time the vacancy is opened.
 ### 7. Next steps
 
 Close with a two-line suggestion: which 1-3 vacancies are worth an application first
-and that `/resume-tailor <url>` will prepare the resume, cover letter and prep for
-any of them. If the run revealed a recurring gap (the same missing skill in many
-must-haves), mention it once.
+and that the user can answer with the numbers to apply to: `career-apply` prepares the
+resume, cover letter and prep for each, shows them, and sends them after a yes.
+`/career-resume-tailor <url>` only prepares the files. If the run revealed a recurring
+gap (the same missing skill in many must-haves), mention it once. In an unattended run nothing follows the report.
 
 ## Budget
 
