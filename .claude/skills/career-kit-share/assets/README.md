@@ -43,10 +43,9 @@ flowchart LR
 6. **Log.** What was sent, where and when.
 
 This is a tool for a few careful applications, not for mass applying. `career-apply` is
-new in 2.1.0 and should be treated as a beta: its checks are tested and it has had one
-real run (the published e-mail address refused the mail, so the application went through
-the job board's form). The LinkedIn and Indeed forms were looked through up to the resume
-step but nothing was sent there; Windows has not been tried. Watch the first one closely.
+new in 2.1.0 and should be treated as a beta: it was reviewed in several passes and
+has had one real run. Sending through company sites, LinkedIn and Indeed and running on
+Windows have not been tested. Watch the first one closely.
 
 ## How it works
 

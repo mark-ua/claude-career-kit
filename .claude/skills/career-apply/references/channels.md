@@ -148,13 +148,18 @@ question on the last page changes the package → new yes.
 
 ## Manual (`manual`)
 
-**DOU.** Its application rules (`https://dou.ua/applications-rules/`, read 2026-11-30)
+**DOU.** Its application rules (`https://dou.ua/applications-rules/`, November 2026)
 forbid automated application tools and giving others access to the profile to apply;
 the stated penalty is a blocked profile. So the default is that the user presses Apply.
 Only when the user has been told this and still asks for it: channel `dou`, one
 application, the steps of "Company site" with the same yeses. Read the vacancy page first:
 the Apply button may be inactive, for example until private messages are enabled in the
 DOU profile. Name the setting and change it only on the user's yes.
+
+**Djinni.** Its terms page had no rule about this in November 2026 (it speaks to
+employers). With the user signed in by themselves: channel `djinni`, the steps of "Company
+site". Not signed in, the form has no file field and takes an e-mail: do not use it; ask
+the user to sign in, or hand off.
 
 Any other board: look for its application rules before offering to use its form. A rule
 against automation → hand off.

@@ -12,7 +12,7 @@ FOLDER is career/applications/<date>_<company>_<role>. It holds application.json
 {
   "vacancy": {"key": "indeed:0123abcd", "title": "Product Designer",
               "company": "Northwind", "url": "https://..."},   (url may be "" for an other:... key)
-  "channel": "company-site | gmail | linkedin-easy-apply | linkedin-message | indeed | dou | manual",
+  "channel": "company-site | gmail | linkedin-easy-apply | linkedin-message | indeed | dou | djinni | manual",
   "from": "account the message is sent from (gmail: the address)",
   "recipient": {"name": "", "address": "jobs@northwind.example", "source": "the posting"},
   "subject": "Application: Product Designer - First Last",   (gmail)
@@ -57,7 +57,7 @@ try:
 except ImportError:
     sys.exit(f"error: {CHECKER} not found - career-apply needs the career-resume-tailor skill next to it")
 
-CHANNELS = ("company-site", "gmail", "linkedin-easy-apply", "linkedin-message", "indeed", "dou", "manual")
+CHANNELS = ("company-site", "gmail", "linkedin-easy-apply", "linkedin-message", "indeed", "dou", "djinni", "manual")
 STATUSES = ("prepared", "approved", "sending", "sent", "failed", "unconfirmed", "handed-off")
 TAKEN = ("sending", "sent", "unconfirmed")        # may already be with the employer
 FINISH_FROM = {                                   # which results can be recorded from where
@@ -365,7 +365,7 @@ def check(folder, app):
         if EMAIL.fullmatch(address) and company_key(vacancy.get("company"))[:4] not in address.split("@")[1]:
             notes.append(f"the domain of {address} does not look like {vacancy.get('company')} - "
                          "check where the address came from")
-    if channel in ("company-site", "gmail", "linkedin-message", "dou") and not recipient.get("source", "").strip():
+    if channel in ("company-site", "gmail", "linkedin-message", "dou", "djinni") and not recipient.get("source", "").strip():
         problems.append("recipient.source is empty - say where the recipient was found")
     if channel == "linkedin-message" and not recipient.get("name", "").strip():
         problems.append("recipient.name is empty")
