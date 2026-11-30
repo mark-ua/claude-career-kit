@@ -1,6 +1,6 @@
 ---
 name: career-job-hunt
-description: Search LinkedIn, Indeed, DOU and Djinni for fresh vacancies that fit the user's skills and preferences, using their own Chrome (Claude in Chrome extension), and return a ranked list with links, a fit score, the stack and the main domain of each role. Use this whenever the user wants to find or check new jobs/vacancies for themselves - "find jobs for me", "look for fresh vacancies that fit me", "anything new on Djinni/DOU/LinkedIn?", "job search" - in any language, even if they name only one of the boards.
+description: Search LinkedIn, Indeed, DOU and Djinni for fresh vacancies that fit the user's skills and preferences, using their own Chrome (Claude in Chrome extension), and return a ranked list with links, a fit score, the stack and the main domain of each role. Leaves out what the user already applied to or turned down and says where they dealt with a company before. Use this whenever the user wants to find or check new jobs/vacancies for themselves - "find jobs for me", "look for fresh vacancies that fit me", "anything new on Djinni/DOU/LinkedIn?", "job search" - in any language, even if they name only one of the boards.
 argument-hint: "[boards: linkedin indeed dou djinni] [days: 7] [extra keywords or filters]"
 ---
 
@@ -61,8 +61,17 @@ From the request, otherwise defaults:
 
 ### 1. Load context
 
-Read `candidate.md`, the skills in `master-resume.json`, and
-`career/job-search/seen.json` (create `{}` if missing). From them build:
+Read `candidate.md` and the skills in `master-resume.json`. Create
+`career/job-search/seen.json` with `{}` if it is missing; it grows large, so it is asked
+through the script below and not read whole.
+
+Run the history script (see "History"): `history.py list` prints where the user already
+applied (date, channel, address), what was rejected, what they turned down and why, what
+waits in the tracker, and what closed too early. Read the reasons: they say what the user
+does not want. An `attention:` line means that the history is incomplete - continue, and
+quote it in the run notes.
+
+From all this build:
 
 - 4-8 **queries** (standard title variants + 1-2 skill-based or niche ones);
 - the **hard filters** (location/eligibility, work format, employment types,
@@ -79,16 +88,17 @@ cards, and collect title, company, location line, date, the card's own link and 
 board's job ID (some boards cannot be opened from the ID alone, and some show no ID until
 a card is opened).
 
-Pre-filter on the card alone. Skip a card that is in `seen.json` with any verdict
-except `unread` (those are retried while they are inside the freshness window).
-Exclude a card that is clearly outside the field, clearly ineligible by location, or
-older than the window, and record it in `seen.json` so it is not re-read.
+Pre-filter on the card alone. Write the cards of a board to a JSON file outside the
+project (a scratch or temp folder) and run `history.py match` on it; act on each line as
+the table in "History" says. Then exclude a card that is clearly outside the field, clearly
+ineligible by location, or older than the window, and record it in `seen.json` so it is
+not re-read.
 
 ### 3. Read the promising ones
 
-Check `seen.json` once more by job ID, then open the description of each card that
-survives the pre-filter (up to the budget) and read the whole posting, not a keyword
-excerpt - requirements hide in the parts a filter drops. Extract: responsibilities,
+Open the description of each card that survives the pre-filter (up to the budget; if the
+card had no job ID, run `history.py match` again with the real one) and read the whole
+posting, not a keyword excerpt - requirements hide in the parts a filter drops. Extract: responsibilities,
 must-have and nice-to-have requirements, stack, domain/industry, seniority,
 employment type, location and eligibility wording
 (countries, time zones, work authorization, "EU only", "US only"), language
@@ -102,6 +112,18 @@ If the same job appears on several boards, keep one entry and list the other lin
 Read `references/scoring.md`. Apply hard filters first, then score 0-100 and label.
 Eligibility that cannot be confirmed from the text is flagged "needs checking" - it
 is not guessed in either direction.
+
+Use the history, without turning one case into a rule:
+
+- a trait that the user gave as the reason for turning down another vacancy (the industry,
+  frequent travel, a required skill) is named under "risks", with the vacancy
+  it comes from;
+- when the same reason stands behind two or more turned-down vacancies, the score is
+  capped at 69, and the run notes suggest adding the reason to `candidate.md`. Only what
+  `candidate.md` says excludes;
+- another role at a company the user is in contact with is scored as usual; the row says
+  where, when and how that contact stands, so that two applications do not cross. After a
+  rejection say what the company gave as the reason.
 
 ### 5. Save and report
 
@@ -130,10 +152,14 @@ Boards: ... · Window: last N days · Queries: N · Cards seen: N · Read in ful
 ## Not read this run
 - [Title](url, if the board showed one) - Company: over budget / blocked by a security check (will be retried)
 
+## Already handled
+- [Title](url) - Company: applied <date> via <channel> / rejected <date> / turned down: <reason>
+
 ## Screened out
 - [Title](url) - Company: reason in a few words
 
 ## Run notes
+- waiting for the user's decision in the tracker: N (the oldest, the strongest)
 - per board: what worked, what was blocked, queries with zero results
 - patterns worth knowing (for example a requirement that keeps appearing in must-haves)
 ```
@@ -150,7 +176,10 @@ Rules for the table:
   gamedev, ...), plus "outsourcing" when the employer is a services company.
 - Every row has a working direct link. No link, no row.
 - "Why it fits · risks" is concrete: the two strongest matches and the main gap or
-  doubt.
+  doubt. Earlier contact with the company comes first: "in contact: applied <date> via
+  <channel> for <role>".
+- "Already handled" lists only postings that turned up in this run and were left out
+  because of the history, so that the user can correct it.
 
 ### 6. Update `seen.json`
 
@@ -166,16 +195,17 @@ One entry per card, keyed `<board>:<job id>` (`linkedin:…`, `indeed:…`, `dou
 
 - `recommended` - shown in the Recommended table (`score` set);
 - `needs-checking` - shown in Needs checking (`score` set);
-- `excluded: <short reason in English>` - filtered out or scored below 55;
+- `excluded: <short reason in English>` - filtered out or scored below 55; for cards left
+  out by the history `excluded: already applied`, `excluded: rejected before` or
+  `excluded: turned down - <reason>`;
 - `unread: <reason>` - seen on a card but the description was not read (over budget,
   security check, page error). **Never mark an unread card as anything else**: it
   must come back on the next run.
 
 Keep the other fields of an existing entry (`pack`, `applied`, `outcome`): they are
 written by `career-resume-tailor` and `career-apply`. Other runs write this file too, so
-read it again right before writing and change only your own entries. A card for the same
-role at the same company as an entry with `applied` or `outcome` is
-`excluded: already applied`, on any board.
+read it again right before writing and change only your own entries (a script that loads,
+updates and saves the file in one go, not a rewrite from memory).
 
 `url` is the real link that was opened; leave it out rather than construct one.
 When a board shows no ID on the card and the card was not opened, key the entry
@@ -196,6 +226,59 @@ resume, cover letter and prep for each, shows them, and sends them after a yes.
 `/career-resume-tailor <url>` only prepares the files. If the run revealed a recurring
 gap (the same missing skill in many must-haves), mention it once. In an unattended run
 nothing follows the report.
+
+## History
+
+`history.py` belongs to `career-apply` and only reads: the tracker, the send logs and
+`seen.json`. Run it from the project root with the kit's interpreter (`<py>`, see
+`career-apply`, "Scripts"; `python3` works too, it needs no packages):
+
+```bash
+<py> .claude/skills/career-apply/scripts/history.py list
+<py> .claude/skills/career-apply/scripts/history.py match --file cards.json
+<py> .claude/skills/career-apply/scripts/history.py match --title "Product Designer" --company "Northwind"
+```
+
+`cards.json` is a list of `{"key", "title", "company", "url"}`; `key` is the `seen.json`
+key. Each output line starts with what to do:
+
+| Line | Meaning | Do |
+|---|---|---|
+| `skip` | this posting is known: in `seen.json` or in the tracker | nothing |
+| `retry` | `unread` so far | read it while it is inside the freshness window |
+| `applied` | same job, already applied to or handed off (another board or a new ID) | `excluded: already applied`, "Already handled" |
+| `rejected` | same job, ended with a rejection | `excluded: rejected before`, "Already handled" |
+| `declined` | the user turned the same job down | exclude with the recorded reason, "Already handled"; if the posting now clearly removes that reason (it was the travel, and now there is none), "Needs checking" with the old reason quoted |
+| `tracked` | the same job is in the tracker under another ID | do not list it again; add the link to that row's report line or the run notes |
+| `seen` | the same job was read on another board | its verdict holds unless the card shows a difference that matters; `recommended` or `needs-checking`: add the second link only |
+| `reopened` | the job had closed before the user applied, and now it is back (same or new ID) | read it and list it, marked "open again" |
+| `new` | nothing known | go on |
+
+A card without a company (feeds, hidden employers) is matched by its ID only: run `match`
+again when the posting shows the company, always so after "company unknown, the same title".
+
+"same title" means equal title and alike company, not the same ID. Big companies reuse
+titles, and different companies can have nearly the same name: compare the company in the
+line with the card, and when the jobs or the companies are clearly different treat the
+card as `new` and say so in the run notes.
+
+## Scheduled run
+
+A scheduled task only starts this skill; it holds no copy of the user's data, so that
+`candidate.md`, the tracker and the logs stay the only source. Its prompt needs no more
+than: work in the kit's folder, run `career-job-hunt` unattended for the boards in
+`candidate.md` with a window of 2-3 days, send nothing. In such a run:
+
+- nobody can answer: no questions, no waiting. A sign-in page, CAPTCHA or security check
+  ends that board for this run; say which page the user has to open;
+- search, read, `seen.json`, the report and `tracker.py sync` - nothing else is written or
+  sent, no form is opened, nothing in the tracker is edited by hand;
+- another session may be using the browser or writing the same files: work in an own tab,
+  close it at the end, and if a file changed in between read it again;
+- the report's second line starts with "Scheduled run"; if today's report of a scheduled
+  run exists already, stop;
+- the last message is short: counts, the top 1-3 new vacancies with links and earlier
+  contact, due dates and `attention:` lines, boards that were blocked.
 
 ## Budget
 

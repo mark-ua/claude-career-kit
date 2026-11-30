@@ -14,7 +14,7 @@ English is the default.
 |---|---|---|
 | `career-setup` | Collects your facts from a resume, your LinkedIn or a short interview into a private `career/` folder. The skills for your own job search read from it | "Set up the career kit for me" |
 | `career-profile-upgrade` | Audits your LinkedIn and Indeed profiles for recruiter and ATS search, proposes changes, and applies the ones you approve in your own browser | "Check my LinkedIn" |
-| `career-job-hunt` | Searches LinkedIn, Indeed, DOU and Djinni for fresh vacancies and ranks them by fit. Each result has a link, score, stack, domain and risks | "Find fresh jobs for me" |
+| `career-job-hunt` | Searches LinkedIn, Indeed, DOU and Djinni for fresh vacancies and ranks them by fit. Each result has a link, score, stack, domain and risks. Leaves out what you already applied to or turned down | "Find fresh jobs for me" |
 | `career-resume-tailor` | From a vacancy link, builds an ATS-safe PDF resume, a cover letter, a study list and a brief on the company and its CEO. Runs a mock interview on request | "Tailor my resume to this job: <link>" |
 | `career-apply` | Runs the whole path: finds vacancies, prepares a pack for the ones you pick, shows exactly what would be sent, and after your yes sends the resume and letter through the company's own site, Gmail, LinkedIn, Indeed or Djinni (direct channels first), or hands you everything ready to send. Keeps a log and refuses repeats it knows about. Keeps one tracker of vacancies, applications and answers | "Find jobs and apply", "They replied, update the tracker" |
 | `career-profile-review` | Helps someone else. From their LinkedIn PDF it makes a personal update plan with ready-to-paste texts, plus an ATS-safe resume. It needs no access to their account | "Make an update plan and a resume from this LinkedIn PDF" |
@@ -193,6 +193,15 @@ language.
 
 **How do I add a new fact about myself?** Tell Claude, for example "remember that I
 have experience with X" or "add certificate Y to my profiles".
+
+**Does it remember what I skipped?** Yes. A search leaves out the jobs you applied to, were
+rejected for or turned down, on any board, and says where you were in contact with a
+company before. Turn a vacancy down with a reason ("skip 3, too much travel"): the
+reason is used when the next vacancies are scored.
+
+**Can the search run every day?** Yes. Ask Claude to schedule it ("run the job search every
+weekday morning"). A scheduled run searches, writes the report and adds new vacancies to
+the tracker; it never sends anything. It needs the Claude app and Chrome to be open.
 
 **Can I edit the tracker?** Yes. Claude and its script keep your text; notes belong in the
 Progress and Next step columns. Keep the three tables, their columns, the IDs and the

@@ -104,8 +104,9 @@ prepare. Recommend up to 3; do not choose for the user.
    that a number from an older list cannot point at the wrong job. The report is the
    one the user is looking at, which need not be the newest file. If more than one
    report is possible, or the rows have no numbers, ask for titles or links.
-2. Run `outbox.py list` and look at `applied`, `outcome` and `pack` in
-   `career/job-search/seen.json`. If the vacancy, or the same role at the same company
+2. Run `outbox.py list`, and `history.py match` with the vacancy's key, title, company and
+   url. Tell the user about `declined`, `rejected` and earlier contact with the company
+   before preparing anything. If the vacancy, or the same role at the same company
    on another board, was already sent, say when and how, and drop it. If the user
    insists, write their words into `repeat_reason` in `application.json`. "No send log"
    → ask the user whether it was sent; if it was, write `"applied": "<date>"` into the
@@ -319,7 +320,13 @@ interpreter: `career/.venv/bin/python` on macOS / Linux,
 <py> .claude/skills/career-apply/scripts/outbox.py list
 <py> .claude/skills/career-apply/scripts/tracker.py sync
 <py> .claude/skills/career-apply/scripts/tracker.py check
+<py> .claude/skills/career-apply/scripts/history.py list
+<py> .claude/skills/career-apply/scripts/history.py match --title "<title>" --company "<company>" --key <key> --url <url>
 ```
+
+`history.py` writes nothing: it answers where the user applied, what was rejected, what
+they turned down and why, for a company or a vacancy. `career-job-hunt` ("History")
+explains its answers. "Where did I apply?", "did we skip this one?" are answered from it.
 
 `check` also reruns the resume checker on the attached file. `approve` is run only after
 the user's yes 2 in this conversation and is valid for a day. Never write or delete
