@@ -40,6 +40,44 @@ old `/jobs/search/` address still opens but redirects and silently drops `locati
 - "Reposted" means an older vacancy - keep it but say so.
 - Do not use Easy Apply, Save, or follow buttons.
 
+### Posts of the user's connections (a second LinkedIn source, after Jobs)
+
+Recruiters often announce a vacancy only in a post. Keep the connections filter on: an
+unfiltered post search is too broad.
+
+- Search: `https://www.linkedin.com/search/results/content/?keywords=<q>&datePosted=%22past-week%22&sortBy=%22date_posted%22&postedBy=%5B%22first%22%5D`
+  - `postedBy=["first"]` = 1st-degree connections, `datePosted`: `past-24h`, `past-week`,
+    `past-month`. Check that the chips read Posts, Latest, Past week, 1st connections.
+  - `<q>`: "hiring" plus the main job title, for example `hiring Product Designer`. One
+    query, a second one ("<title> vacancy") only when the first returned nothing new:
+    these pages count against the budget.
+  - Window: 7 days on every run, the first run 30; posts already read are removed by
+    `seen.json`. When the run has its own shorter window, this one still applies to posts.
+  - Write the query in English; try another language only when the English query is empty.
+- The list loads a few posts at a time: scroll to the bottom with a script and wait, two or
+  three times, until no new posts appear, then read the whole page with the page-text tool.
+  Read only `main`: the chat overlay is private, do not read, quote or save it.
+- A post counts when its author hires or passes on a vacancy that Jobs does not list (a
+  vacancy that Jobs lists is taken from there). Leave out people who look for work and
+  course adverts.
+- The author's headline is the employer or the agency, not always the hiring company: take
+  the company from the post. "Anonymous" when it is not named.
+- Link: the post's own permalink. Cards have no link, but the post's data holds its ID. Run
+  this after the scroll; it prints each author and ID (`share`, `activity` or `ugcPost`):
+
+  ```js
+  (()=>{const id=e=>{const k=Object.keys(e).find(k=>k.startsWith('__reactProps'));if(!k)return'';const seen=new WeakSet();let s='';try{s=JSON.stringify(e[k],(_,v)=>{if(v&&typeof v==='object'){if(seen.has(v)||v instanceof Node)return;seen.add(v)}return v})||''}catch(x){}return(s.match(/(?:share|activity|ugcPost):\d{15,}/)||[''])[0]};const out=[];document.querySelectorAll('main button[aria-label^="Open control menu for post by"]').forEach(b=>{const who=b.getAttribute('aria-label').slice(30);let c=b,f='';for(let i=0;i<14&&c&&c.tagName!=='MAIN'&&!f;i++,c=c.parentElement){if((c.innerText||'').length<200)continue;for(const e of [c,...c.querySelectorAll('*')]){f=id(e);if(f)break}}out.push(who+' -> '+(f||'none'))});return out.join('\n')})()
+  ```
+
+  Open `https://www.linkedin.com/feed/update/urn:li:share:<id>/` once for each post that may
+  be recommended (`urn:li:activity:` / `urn:li:ugcPost:` for the other kinds) and check that
+  the author and the text are the right ones. "none" or a wrong post: no row in the tables,
+  the author and title go to the run notes so that the user can find the post.
+- Key in `seen.json`: `linkedin:<id of the post>`. Job IDs are shorter, so they never mix.
+- Report source: "LinkedIn post, <author> (1st-degree), <age>". Never like, comment,
+  repost, connect or message from here. The way to apply is usually a message to the author:
+  `career-apply`.
+
 ## Indeed (session optional; country sites differ)
 
 - Search: `https://<cc>.indeed.com/jobs?q=<q>&l=<location or Remote>&fromage=7&sort=date`

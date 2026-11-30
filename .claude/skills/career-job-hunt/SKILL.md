@@ -88,6 +88,10 @@ cards, and collect title, company, location line, date, the card's own link and 
 board's job ID (some boards cannot be opened from the ID alone, and some show no ID until
 a card is opened).
 
+On LinkedIn search the posts of the user's connections as well as Jobs, in every run
+(`references/sources.md`, "Posts of the user's connections"), unless `candidate.md` says
+not to.
+
 Pre-filter on the card alone. Write the cards of a board to a JSON file outside the
 project (a scratch or temp folder) and run `history.py match` on it; act on each line as
 the table in "History" says. Then exclude a card that is clearly outside the field, clearly
@@ -211,6 +215,7 @@ updates and saves the file in one go, not a rewrite from memory).
 When a board shows no ID on the card and the card was not opened, key the entry
 `<board>:~<company>-<title>` (lowercase, hyphens) and replace it with the real ID the
 first time the vacancy is opened.
+A LinkedIn post is keyed `linkedin:<id of the post>`.
 
 When the entries are written, run `tracker.py sync` (`career-apply`, "Scripts"), also in an
 unattended run: vacancies that wait for a decision get a row in
@@ -267,7 +272,8 @@ card as `new` and say so in the run notes.
 A scheduled task only starts this skill; it holds no copy of the user's data, so that
 `candidate.md`, the tracker and the logs stay the only source. Its prompt needs no more
 than: work in the kit's folder, run `career-job-hunt` unattended for the boards in
-`candidate.md` with a window of 2-3 days, send nothing. In such a run:
+`candidate.md` with a window of 2-3 days (posts: 7, see `references/sources.md`), send
+nothing. In such a run:
 
 - nobody can answer: no questions, no waiting. A sign-in page, CAPTCHA or security check
   ends that board for this run; say which page the user has to open;
@@ -283,9 +289,9 @@ than: work in the kit's folder, run `career-job-hunt` unattended for the boards 
 ## Budget
 
 Per run, across all boards together: at most 20 search-result pages and about 25 full
-descriptions; on LinkedIn at most 2 location scopes. Spend the page budget on the
-queries and boards that produced results last time (see the previous run notes),
-then prioritize descriptions by card title and company. Everything that survived the
+descriptions; on LinkedIn at most 2 location scopes and 2 pages of posts. Spend the page
+budget on the queries and boards that produced results last time (see the previous run
+notes), then prioritize descriptions by card title and company. Everything that survived the
 pre-filter but was not read goes under "Not read this run" and into `seen.json` as
 `unread: budget`. A scheduled search runs at most once a day.
 
