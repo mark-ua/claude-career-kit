@@ -82,6 +82,9 @@ draft remains. Attachments over 25 MB are not accepted; a resume should be far b
 
 ## LinkedIn Easy Apply (`linkedin-easy-apply`)
 
+Limits for LinkedIn in `candidate.md`, with a usage log if it names one, apply to every
+step below and to LinkedIn messages.
+
 1. Open `https://www.linkedin.com/jobs/view/<id>/`. An "Applied" mark → stop. "Apply"
    with an external arrow leaves LinkedIn → `company-site`.
 2. After the user agreed to open the form (stage 4), press Easy Apply and go through

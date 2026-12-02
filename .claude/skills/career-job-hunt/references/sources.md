@@ -17,6 +17,9 @@ Checked live in November 2026: job search runs on a new page with "AI search". T
 old `/jobs/search/` address still opens but redirects and silently drops `location`,
 `f_WT` and `sortBy`.
 
+- Pace: one page at a time. When `candidate.md` sets pauses for LinkedIn, wait them
+  before every click and scroll (the script scrolls below included) and between page
+  loads, with the browser's wait action; a random pause gets a new length each time.
 - Search: `https://www.linkedin.com/jobs/search-results/?keywords=<q>&geoId=<geo>&f_TPR=r604800`
   - `geoId`: the location. Ukraine `102264497`, EMEA `91000007`. For any other place
     choose it in the location dropdown next to the result count and copy the `geoId`

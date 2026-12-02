@@ -200,7 +200,9 @@ company before. Turn a vacancy down with a reason ("skip 3, too much travel"): t
 reason is used when the next vacancies are scored.
 
 **Can the search run every day?** Yes. Ask Claude to schedule it ("run the job search every
-weekday morning"). A scheduled run searches, writes the report and adds new vacancies to
+weekday morning"). It can also run several times a day, and a site with stricter limits
+can be kept to one of those runs: tell Claude how often, and it notes this in
+`career/candidate.md`. A scheduled run searches, writes the report and adds new vacancies to
 the tracker; it never sends anything. It needs the Claude app and Chrome to be open.
 
 **Can I edit the tracker?** Yes. Claude and its script keep your text; notes belong in the

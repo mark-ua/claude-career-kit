@@ -281,19 +281,29 @@ nothing. In such a run:
   sent, no form is opened, nothing in the tracker is edited by hand;
 - another session may be using the browser or writing the same files: work in an own tab,
   close it at the end, and if a file changed in between read it again;
-- the report's second line starts with "Scheduled run"; if today's report of a scheduled
-  run exists already, stop;
+- the report's second line starts with "Scheduled run" (in the report's language);
+- how often: as many scheduled runs a day as `candidate.md` sets, once when it says
+  nothing. When today already has that many scheduled reports, stop. A site that
+  `candidate.md` allows fewer runs a day is searched only by the first scheduled run of the
+  day that reaches it (its usage log or today's reports show whether one did). A later run
+  of the same day may narrow the window to "since the earlier run" for the boards that run
+  covered, and keeps the full window for a board it could not reach;
 - the last message is short: counts, the top 1-3 new vacancies with links and earlier
   contact, due dates and `attention:` lines, boards that were blocked.
 
 ## Budget
 
 Per run, across all boards together: at most 20 search-result pages and about 25 full
-descriptions; on LinkedIn at most 2 location scopes and 2 pages of posts. Spend the page
+descriptions; on LinkedIn at most 2 location scopes and 2 pages of posts. When
+`candidate.md` sets lower limits, pauses between actions or a usage log for a site, they
+apply (also to other sessions of the same day): read the log before opening the site, write
+to it after, and wait the pauses between browser calls with the browser's own wait action,
+drawing each random pause anew. Spend the page
 budget on the queries and boards that produced results last time (see the previous run
 notes), then prioritize descriptions by card title and company. Everything that survived the
 pre-filter but was not read goes under "Not read this run" and into `seen.json` as
-`unread: budget`. A scheduled search runs at most once a day.
+`unread: budget`. The budget is per run; how many scheduled runs a day: see
+"Scheduled run".
 
 ## References
 

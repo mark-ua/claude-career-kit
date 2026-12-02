@@ -50,7 +50,8 @@ an "add" request ask once where it should go.
   already signed in. If the extension is not connected, say so and do not switch to
   another browser silently; in "add" mode still record the fact locally (step B3)
   and tell the user the profiles were not touched.
-- **Account risk - tell the user once, on the first run.** LinkedIn's rules prohibit
+- **Account risk - tell the user once, on the first run.** Limits for LinkedIn in
+  `candidate.md` apply, with a usage log if it names one. LinkedIn's rules prohibit
   third-party software and extensions that automate activity on the site, and Indeed
   has similar terms. Editing one's own profile through an assistant is low-volume,
   but it is still automation and an account restriction cannot be ruled out. Keep the
