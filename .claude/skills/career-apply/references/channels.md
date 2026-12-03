@@ -45,7 +45,8 @@ One vacancy, one channel.
    signed in: never send from a work or school account. A different account → stop and
    ask the user to switch.
 2. Search Sent for the recipient's address: an earlier application to the same role
-   means stop and ask.
+   means stop and ask - unless this package is a message on top of that application
+   (see "Follow-up by e-mail" below).
 3. Compose. Fill To, Subject, body; leave Cc and Bcc empty. Attach the PDF. Never put
    personal data or text in a URL (`?to=...&body=...`): type it into the fields.
 4. Read back From, To (autocomplete may have replaced the address), subject, body and
@@ -65,6 +66,18 @@ One vacancy, one channel.
 Gmail saves a draft as soon as text is typed. If the message is not sent, say that a
 draft remains. Attachments over 25 MB are not accepted; a resume should be far below
 1 MB.
+
+### Follow-up by e-mail
+
+A follow-up or another message on top of an application answers the application's own
+e-mail, so the thread stays together. Steps 1, 4, 5 and 6 above apply; instead of step 2
+and 3: find that e-mail in Sent (the recipient and subject from the application's
+`application.json`), open it, press Reply (not Reply all, not Forward), keep the subject
+Gmail fills in ("Re: ..."; the package's `subject` is that text), check that To is the
+same single address, type the body and attach the resume. The earlier e-mail is shown
+quoted under the reply: leave it, and say at yes 2 that it goes along quoted. If the
+earlier e-mail cannot be found in Sent, stop and ask; do not start a new thread on your
+own.
 
 ## Company site (`company-site`)
 

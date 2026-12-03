@@ -1,6 +1,6 @@
 ---
 name: career-apply
-description: Run the whole application workflow - find vacancies (career-job-hunt), let the user pick, build a tailored pack for each pick (career-resume-tailor), show exactly what would be sent, and after the user's yes send the resume and cover letter to HR through the company's own site, Gmail, LinkedIn (Easy Apply or a message), Indeed or Djinni in their own Chrome (Claude in Chrome extension) or hand everything over ready to send, then log it. Keeps one local tracker of vacancies, applications and progress. Use whenever the user wants to apply or send an application, or to record or see how applications are going - "find jobs and apply", "apply to 1, 3 and 5", "send my resume to this vacancy", "send the pack to HR", "what have I applied to?", "they replied", "update the tracker" - in any language. To only search use career-job-hunt; to only prepare files use career-resume-tailor.
+description: Run the whole application workflow - find vacancies (career-job-hunt), let the user pick, build a tailored pack for each pick (career-resume-tailor), show exactly what would be sent, and after the user's yes send the resume and cover letter to HR through the company's own site, Gmail, LinkedIn (Easy Apply or a message), Indeed or Djinni in their own Chrome (Claude in Chrome extension) or hand everything over ready to send, then log it. Keeps one local tracker of vacancies, applications and progress, and offers follow-ups for applications without an answer and thank-you notes after interviews. Use whenever the user wants to apply or send an application, or to record or see how applications are going - "find jobs and apply", "apply to 1, 3 and 5", "send my resume to this vacancy", "send the pack to HR", "what have I applied to?", "they replied", "write a follow-up", "update the tracker" - in any language. To only search use career-job-hunt; to only prepare files use career-resume-tailor.
 argument-hint: "[numbers from the last report | vacancy URLs | application folder] | status | news about an application"
 ---
 
@@ -20,7 +20,9 @@ Entry points - start at the stage the request names, skip nothing after it:
 - **an application folder / "send the pack"** → stage 2, steps 2-5, then stage 3;
 - **`status`** → run `tracker.py sync` and `outbox.py list` (see "Scripts") and report
   from the tracker; nothing is sent;
-- **news about an application** (an answer, an interview, a decision) → stage 7.
+- **news about an application** (an answer, an interview, a decision) → stage 7;
+- **a follow-up or a thank-you note** ("they have not answered", "write a follow-up",
+  "thank the interviewer") → stage 7, "Waiting for an answer".
 
 ## Ground rules
 
@@ -54,7 +56,7 @@ Entry points - start at the stage the request names, skip nothing after it:
   claim" and the disclosure rules apply to every field and message. Items marked
   "(unconfirmed)" are not answers. Missing files → run `career-setup` first.
 - **Who must never receive it.** The current employer (any job in the master resume
-  that is still running: "Jan 2022 – Present", "2022 –"; `outbox.py` checks the names),
+  that is still running: "Mar 2021 – Present", "2021 –"; `outbox.py` checks the names),
   its clients named in the disclosure rules, and anything on the exclusion lists. If the
   recipient, the hiring company or the agency is or may be one of these, stop and tell
   the user.
@@ -152,12 +154,17 @@ changes, opens and sends nothing. It checks from scratch:
 1. **resume** - every line against `master-resume.json` and `candidate.md`, the layout,
    "Do not claim" and the disclosure rules;
 2. **letter or message** - every claim, the addressee, the job title, the tone, no
-   contradiction with the resume;
+   contradiction with the resume, and no sentence handed back from the posting or the
+   company's site (each `echo` note from `check`, and their informal words such as
+   "wear many hats" or "move the needle" used as the candidate's own);
 3. **form answers and consents** - each answer derived again from the sources, as the
    question is worded;
 4. **everything around it** - the vacancy is open and the candidate eligible, pay,
    recipient and domain, repeats, excluded companies, the current employer and its
-   clients, and that the resume, the letter and the answers say the same.
+   clients, and that the resume, the letter and the answers say the same;
+5. **a message on top of an application** (follow-up, reply, thank-you) - give it the
+   application's own folder too: nothing claimed that the package sent then did not say,
+   the same recipient and thread, and no third follow-up.
 
 It answers GO or NO-GO with findings (must fix / should fix / note), each with its
 source. Check the findings yourself: a report is data, not a decision. Fix what is right,
@@ -233,9 +240,8 @@ ask whether it was sent and record `sent` or `failed`.
 Then: what the user must finish by hand, gaps worth studying before a reply comes
 (from `prep.md`), and an offer of a mock interview. Save answers worth reusing
 through the write protocol in `.claude/skills/career-setup/SKILL.md`, only when the
-user agrees. Do not promise follow-ups. A follow-up, or a message on top of an
-application, is a new package in its own folder (`<folder>_followup`, with the resume
-files copied), with `repeat_reason` and its own yes.
+user agrees. Do not promise to write to the employer later; the tracker brings quiet
+applications back by itself (stage 7, "Waiting for an answer").
 
 ### 7. Track
 
@@ -247,13 +253,15 @@ repeat, is decided by `send-log.json` and `seen.json` alone.
 **Run `tracker.py sync`** after a search, after each pack is prepared, after every
 `approve` and `finish`, and before every status report. It creates the file, adds missing
 rows, sets Status up to `sent`, `failed`, `unconfirmed` or `handed-off` from the send
-logs, and sorts the rows under their headings. Deal with each `attention:` line and tell
-the user about each `due:` line. Where the tracker and the records disagree, ask the user
+logs, and sorts the rows under their headings. Deal with each `attention:` line, tell
+the user about each `due:` line, and handle `quiet:` and `stale:` lines as "Waiting for an
+answer" below says. Where the tracker and the records disagree, ask the user
 and correct the one that is wrong: record the send (below), or set the row's Status by
 hand to what the records say. `applied` left over from a package that failed is removed
 from `seen.json` only when the user confirms that nothing reached the company. A job that
 `seen.json` excludes and the user still wants gets the verdict `recommended`. In an
-unattended run both kinds of lines only go into the run notes.
+unattended run all these lines (`attention:`, `due:`, `quiet:`, `stale:`) only go into the
+run notes.
 
 **Yours to write** with the Edit tool, right after reading the file again (another
 session or the user may have changed it): Progress, Next step, Due, and these statuses:
@@ -288,8 +296,72 @@ Keep what the user wrote. Do not delete a row, it can come back: set it to `skip
 4. Update the row. A real answer also goes as `outcome` (a short text with the date)
    into the vacancy's entry in `seen.json`.
 5. Draft a reply when the user wants one; by default they send it themselves. If you are
-   to send it, it is a follow-up package (stage 6): an e-mail then carries the resume
-   again, a LinkedIn message may go without the file.
+   to send it, it is a package in its own folder, built like a follow-up ("Waiting for an
+   answer" below): an e-mail then carries the resume again, a LinkedIn message may go
+   without the file.
+
+**Waiting for an answer.** A short, polite follow-up about 10 days after applying, at
+most twice, is normal practice; a third one is pressure. `tracker.py` counts this on rows
+with Status `sent`:
+
+- `quiet:` - no answer for 10+ days since the last contact, fewer than two follow-ups.
+  Tell the user how many applications are waiting (oldest and best fit first) and offer
+  to draft follow-ups, at most 5 at a time. Nothing is drafted or sent without their go.
+- `stale:` - 45+ days since the application, or two follow-ups without an answer. Offer
+  to close the row: Status `closed`, Progress "<date>: no answer". The user decides;
+  never close rows in bulk without their yes, and never offer a third follow-up.
+- A Due date that is still ahead silences both lines until that day: when an auto-reply
+  promised an answer by some day, or the user says "wait until X", put that day in Due.
+  For a row the user wants no follow-up on, set Next step "no follow-up" and Due to the
+  day to look at it again, or close the row.
+- An application sent only through a form (company site, Indeed, LinkedIn Easy Apply,
+  DOU) has no thread to write in, so it gets no `quiet:` line, only `stale:` later. A
+  follow-up there needs a contact the company published (an e-mail on its site, the
+  poster on LinkedIn) and the user asking for it. The tracker cannot see the channel of
+  an application recorded only in seen.json or handed off (`manual`): ask the user how it
+  was sent before offering a follow-up for it.
+- A `note:` that a follow-up folder is approved, sending, unconfirmed or handed off means
+  that one is not settled: ask the user, record `sent` or `failed`, then go on. A yes older
+  than a day has expired: that folder is a draft again and no longer holds the row back.
+
+**Messages on top of an application** - a follow-up, a reply in a conversation, a
+thank-you note, an extra line the user wants to add - are packages of their own: a folder
+`<folder>_followup` (`_followup2`, `_followup3`, ...) next to the application, the same
+`vacancy.key`, `repeat_reason` with the user's words, `outbox.py check`, the audit and
+yes 2, like stage 4. In that folder:
+
+- `vacancy.md`, `keywords.json` and `resume.json` are copied from the application;
+  `forbid.json` is written again from today's `candidate.md` (career-resume-tailor step 4);
+- the resume PDF is built again with `build_resume.py`. If the checker says a job no longer
+  matches the master resume (the master changed since, for example a job that ended),
+  change only the title, employer or dates it names, copied from the master - nothing else
+  - and say in the package that the attached resume differs from the one sent in that point;
+- an e-mail carries the resume again; a LinkedIn message may go without it;
+- an application sent without the kit has no folder to copy from: the message gets a new
+  folder `<date>_<company>_<role>_followup` with the vacancy's seen.json key; ask the user
+  which resume went out; if they do not know, the message goes without a file where the
+  channel allows it, or with the general resume (`career/resume/`, copied in) after the
+  user agrees.
+
+**The follow-up itself**, in the language of the application, to the same recipient:
+60-120 words - the role by name; one concrete point taken from the resume or letter that
+was sent (nothing new: no skill, number or fact that was not in that package); one polite
+question about the next step or the timeline. No "just checking in", no pressure, no
+complaint about the silence. Channels: Gmail answers the first e-mail in its thread
+(`references/channels.md`, "Follow-up by e-mail"); LinkedIn writes in the same
+conversation and counts toward the LinkedIn limits; Djinni has a chat with the employer
+after an application - the user pastes the text there (channel `manual`, hand-off; the
+package still lists the resume file, and the user says whether they attached it).
+A follow-up the user wrote and sent by themselves is recorded as a date in the vacancy's
+seen.json entry: `"followed_up": ["<date>"]` (a list; add to it).
+
+**Thank-you note.** When a row becomes `interview` (or the user tells about an interview
+that took place), offer a short thank-you note to the interviewer for the same or the next
+day: 60-120 words, one thing from the conversation as the user told it, one line of
+continued interest, nothing claimed that was not in the package or said in the interview,
+and no question about the timeline. By default the user sends it; if the kit is to send
+it, it is a message on top of the application (above), addressed to the interviewer the
+user names. The tracker does not remind about it: offer it when the interview is recorded.
 
 **Recording a send or an answer that the kit did not see.** If the folder has
 `application.json`: `finish --status sent --evidence "user reported"`. Otherwise read
@@ -328,15 +400,21 @@ interpreter: `career/.venv/bin/python` on macOS / Linux,
 they turned down and why, for a company or a vacancy. `career-job-hunt` ("History")
 explains its answers. "Where did I apply?", "did we skip this one?" are answered from it.
 
-`check` also reruns the resume checker on the attached file. `approve` is run only after
-the user's yes 2 in this conversation and is valid for a day. Never write or delete
-`send-log.json` by hand. `sent` also writes
-`"applied": "<date>"` to the vacancy's entry in `career/job-search/seen.json`.
+`check` also reruns the resume checker on the attached file, and with `vacancy.md` in the
+folder it notes phrases of 5+ words copied from the posting into the resume, the message
+or the form answers (`echo`), and dates joined by a long dash (rebuild the PDF). Notes do
+not block, but each one is looked at before the package is shown. For a package the user
+has already seen or approved they are information only: rebuilding or rewording it makes
+it a new package (new audit, new yes 2), so do that only when the user wants it.
+`approve` is run only after the user's yes 2 in this conversation and is valid for a day.
+Never write or delete `send-log.json` by hand. `sent` also writes `"applied": "<date>"`
+to the vacancy's entry in `career/job-search/seen.json`.
 
 `tracker.py check` reports like `sync` and writes nothing. Both look back 7 days for
-found vacancies (`--days <n>` for more) and need no extra packages: without the venv use
-`python3` (Windows: `py -3`). A tracker that cannot be updated never holds up a send and
-is no reason to repeat one.
+found vacancies (`--days <n>` for more), print `quiet:` after 10 days without an answer
+and `stale:` after 45 (`--quiet <n>`, `--stale <n>`), and need no extra packages: without
+the venv use `python3` (Windows: `py -3`). A tracker that cannot be updated never holds
+up a send and is no reason to repeat one.
 
 ## References
 

@@ -30,6 +30,17 @@ Greeting: the hiring manager's or recruiter's name if the research found it, oth
   started X" only if `candidate.md` says the candidate is learning it). Do not
   apologize and do not list several gaps.
 - Use their vocabulary for the two or three key terms; the rest in plain language.
+- **Do not echo them.** Hard keywords (tools, methods, the job title, domain terms) are
+  reused exactly. Everything else is said in the candidate's own words:
+  - no run of 5+ words copied from the posting or the company's site - say what the
+    candidate did, and let the keywords fall into that sentence;
+  - none of their informal, idiomatic or company-made words ("wear many hats",
+    "move the needle") as the candidate's own: would the candidate use the word unprompted
+    in an interview? If not, it does not go in;
+  - facts from the research (products, markets, numbers) yes, their marketing sentences no.
+  A short quotation in quotation marks ("your 'what you bring' list") is a reference, not
+  an echo. The checker lists copied runs as `echo` warnings (`--letter`); rewrite each one,
+  or keep it and say why (a title, a list of their markets).
 - No "I am writing to apply", "I believe I would be a great fit", "passionate",
   "synergy", or restating the resume line by line.
 - Do not state salary expectations unless the posting asks for them; if it does, use

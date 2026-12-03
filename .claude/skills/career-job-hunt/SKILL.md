@@ -206,10 +206,10 @@ One entry per card, keyed `<board>:<job id>` (`linkedin:…`, `indeed:…`, `dou
   security check, page error). **Never mark an unread card as anything else**: it
   must come back on the next run.
 
-Keep the other fields of an existing entry (`pack`, `applied`, `outcome`): they are
-written by `career-resume-tailor` and `career-apply`. Other runs write this file too, so
-read it again right before writing and change only your own entries (a script that loads,
-updates and saves the file in one go, not a rewrite from memory).
+Keep the other fields of an existing entry (`pack`, `applied`, `outcome`, `followed_up`):
+they are written by `career-resume-tailor` and `career-apply`. Other runs write this file
+too, so read it again right before writing and change only your own entries (a script
+that loads, updates and saves the file in one go, not a rewrite from memory).
 
 `url` is the real link that was opened; leave it out rather than construct one.
 When a board shows no ID on the card and the card was not opened, key the entry
@@ -217,11 +217,13 @@ When a board shows no ID on the card and the card was not opened, key the entry
 first time the vacancy is opened.
 A LinkedIn post is keyed `linkedin:<id of the post>`.
 
-When the entries are written, run `tracker.py sync` (`career-apply`, "Scripts"), also in an
-unattended run: vacancies that wait for a decision get a row in
+When the entries are written, run `tracker.py sync` (`career-apply`, "Scripts"), also in
+an unattended run: vacancies that wait for a decision get a row in
 `career/applications/tracker.md`. Unattended, its `attention:` and `due:` lines or its
-refusal go into the run notes and the file is left alone. When the user turns a vacancy
-down, set its row to `skipped` with the reason.
+refusal go into the run notes and the file is left alone; `quiet:` and `stale:` lines go
+there as two counts (applications waiting for a follow-up, ones to close) - follow-ups
+are drafted only in a conversation with the user (`career-apply`, "Waiting for an
+answer"). When the user turns a vacancy down, set its row to `skipped` with the reason.
 
 ### 7. Next steps
 
@@ -289,7 +291,8 @@ nothing. In such a run:
   of the same day may narrow the window to "since the earlier run" for the boards that run
   covered, and keeps the full window for a board it could not reach;
 - the last message is short: counts, the top 1-3 new vacancies with links and earlier
-  contact, due dates and `attention:` lines, boards that were blocked.
+  contact, due dates and `attention:` lines, how many applications wait for a follow-up
+  or for closing (`quiet:` / `stale:`), boards that were blocked.
 
 ## Budget
 

@@ -33,6 +33,12 @@ true, keep it short, and prove claims with numbers.
   job where the master resume shows it was used**. If the master file does not tie
   the skill to any job, it goes in Skills only - do not invent the context. Two or
   three natural mentions are enough.
+- Their exact words for hard keywords only (tools, methods, certifications, the job
+  title, domain terms) - those are what an ATS and a recruiter search for. Never hand
+  back the posting's sentences or its informal and company-made words ("wear many hats",
+  "move the needle"): no run of 5+ words copied from the posting or the company's site. A
+  recruiter who finds their own sentence in a resume reads it as generated from the
+  posting. The checker reports such runs as `echo` warnings (`--vacancy`).
 - The job title in the headline may match the posting's title only when the
   candidate has held that title or did that whole job under another title. Real
   titles in the Experience section are not altered.
@@ -83,7 +89,10 @@ without "I". No adjectives that cannot be checked ("passionate", "results-driven
 - Cut in this order: irrelevant skills → old roles' bullets → duplicate proofs →
   nice-to-have details. Never cut the proof of a must-have requirement.
 - Plain words, short sentences, consistent tense (present for the current role, past
-  for earlier ones), consistent date format "Mon YYYY – Mon YYYY".
+  for earlier ones), consistent date format "Mon YYYY - Mon YYYY" with a plain hyphen: some
+  ATS imports (Workday among them) split a range only on "-" and drop a date joined by a
+  long dash. The builder prints a plain hyphen whatever the JSON says; the checker warns
+  about a PDF that still has the long one.
 - Text that sounds machine-written lowers trust in 2026: avoid stock phrases
   ("leveraged cutting-edge", "spearheaded synergies"), em-dash chains, and empty
   triads. Concrete nouns and numbers read as human.

@@ -172,7 +172,8 @@ raise the percentage.
 Read `references/cover-letter.md`. Save as `cover-letter.md` (plain text that can be
 pasted into a form or an e-mail), 180-260 words. Check it against `forbid.json` by
 reading: "disclosure" terms must not appear, "claim" terms only as an honest "I have
-not used X".
+not used X". Then run the checker once more with `--letter` (see "Scripts") and deal
+with each `echo` warning.
 
 ### 6. Preparation pack
 
@@ -275,8 +276,18 @@ Build:
 Check:
 
 ```bash
-<py> .claude/skills/career-resume-tailor/scripts/check_resume.py <folder>/<First>_<Last>_<Role>_<Company>.pdf --resume <folder>/resume.json --master career/master-resume.json --keywords <folder>/keywords.json --forbid <folder>/forbid.json --preview <folder>/preview
+<py> .claude/skills/career-resume-tailor/scripts/check_resume.py <folder>/<First>_<Last>_<Role>_<Company>.pdf --resume <folder>/resume.json --master career/master-resume.json --keywords <folder>/keywords.json --forbid <folder>/forbid.json --vacancy <folder>/vacancy.md --preview <folder>/preview
 ```
+
+- `warning:` lines do not fail the check, but each one is dealt with before the pack is
+  shown. An `echo` (5+ words shared with the posting) is rewritten in the candidate's own
+  words, keeping the hard keywords - or kept when it is a title, a list of their products
+  or markets, or a short quotation, and then named in the final summary. A date with a long
+  dash means the PDF came from an older builder: build it again - but not for a pack the
+  user has already seen or approved in `career-apply`, where a rebuild makes a new package
+  (new audit, new yes); there it is information only. After the cover letter
+  is written (step 5), run the check once more with `--letter <folder>/cover-letter.md`
+  added, so the letter is checked for echo too.
 
 - Quote any path that contains spaces. Python 3.10 or newer is required - check it
   before creating the venv (macOS's built-in `python3` is often 3.9; on Windows

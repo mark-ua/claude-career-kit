@@ -44,7 +44,10 @@ flowchart LR
    `career/applications/tracker.md`, then shows the vacancies that wait for your decision
    and every application: its status, the latest news, the next step and the date it is
    due. Show Claude an answer ("they replied, update the tracker") or edit the file
-   yourself.
+   yourself. After 10 days without an answer Claude offers a short follow-up where there is a
+   thread to write in - e-mail, a LinkedIn conversation, a Djinni chat (at most two per
+   application, each with your yes); after 45 days it offers to close the row, and after
+   an interview it offers a thank-you note.
 
 This is a tool for a few careful applications, not for mass applying. `career-apply` is
 new in 2.1.0 and should be treated as a beta: it was reviewed in several passes but has

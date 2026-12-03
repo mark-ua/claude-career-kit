@@ -54,9 +54,10 @@ sys.dont_write_bytecode = True                    # no __pycache__ inside the sk
 CHECKER = Path(__file__).resolve().parents[2] / "career-resume-tailor" / "scripts" / "check_resume.py"
 sys.path.insert(0, str(CHECKER.parent))
 try:
-    from check_resume import LEGAL, bare_parts, forbidden, norm, term_groups
+    from check_resume import ECHO_WORDS, LEGAL, bare_parts, echo_lifts, forbidden, keyword_terms, norm, term_groups
 except ImportError:
-    sys.exit(f"error: {CHECKER} not found - career-apply needs the career-resume-tailor skill next to it")
+    sys.exit(f"error: {CHECKER} is missing or older than career-apply - install both skills from the same "
+             "version of the kit")
 
 CHANNELS = ("company-site", "gmail", "linkedin-easy-apply", "linkedin-message", "indeed", "dou", "djinni", "manual")
 STATUSES = ("prepared", "approved", "sending", "sent", "failed", "unconfirmed", "handed-off")
@@ -298,7 +299,7 @@ def read_seen(folder):
 
 
 def still_running(dates):
-    """"Jan 2022 – Present", "2022 –", "since 2022", or one year followed by anything that is
+    """"Mar 2021 – Present", "2021 –", "since 2021", or one year followed by anything that is
     not an end date. When in doubt the job counts as running: the check then refuses."""
     if PRESENT.search(dates):
         return True
@@ -339,15 +340,23 @@ def docx_text(path):
 
 
 def check_pdf(folder, pdf):
-    """Run the resume checker now; an old result says nothing about this file."""
+    """Run the resume checker now; an old result says nothing about this file.
+    Returns (problems, warnings); warnings (long-dash dates, phrases copied from vacancy.md into
+    the resume) are shown to the user and the auditor, they do not block."""
     cmd = [sys.executable, "-B", str(CHECKER), str(pdf), "--resume", str(folder / "resume.json"), "--master",
            str(folder.parent.parent / "master-resume.json"), "--forbid", str(folder / "forbid.json"), "--json"]
+    if (folder / "vacancy.md").is_file():
+        cmd += ["--vacancy", str(folder / "vacancy.md")]
+        if keyword_terms(str(folder / "keywords.json")):   # a broken file would stop the checker
+            cmd += ["--keywords", str(folder / "keywords.json")]
     run = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     try:
-        return [f"{pdf.name}: {p}" for p in json.loads(run.stdout)["problems"]]
+        report = json.loads(run.stdout)
+        return ([f"{pdf.name}: {p}" for p in report["problems"]],
+                [f"{pdf.name}: {w}" if w.startswith("date") else w for w in report.get("warnings", [])])
     except (ValueError, KeyError, TypeError):
         last = (run.stderr.strip() or "no output").splitlines()[-1]
-        return [f"{pdf.name}: the resume checker failed ({last}) - use the kit's venv interpreter"]
+        return [f"{pdf.name}: the resume checker failed ({last}) - use the kit's venv interpreter"], []
 
 
 def package_code(folder, app):
@@ -468,7 +477,8 @@ def check(folder, app):
         if not pdf.is_file():
             problems.append(f"{name}: build the PDF of the same name too - the checker needs it")
         elif forbid.is_file():
-            problems += check_pdf(folder, pdf)
+            found, warned = check_pdf(folder, pdf)
+            problems, notes = problems + found, notes + warned
         if path.suffix.lower() == ".docx":
             texts.append((name, docx_text(path)))
             notes.append(f"{name}: only its words were checked - open it and look at it")
@@ -497,8 +507,23 @@ def check(folder, app):
         if re.search(r"\(\s*unconfirmed\s*\)", flat, re.I):
             problems.append(f'{label}: contains "(unconfirmed)"')
 
+    posting = folder / "vacancy.md"                # the resume is compared by check_pdf
+    if posting.is_file():
+        try:
+            source = posting.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError, ValueError):
+            source = ""
+            notes.append("vacancy.md: missing or not UTF-8 text - the echo check was skipped")
+        keywords = folder / "keywords.json"
+        known = [*(keyword_terms(str(keywords)) if keywords.is_file() else []),
+                 str(vacancy.get("title") or ""), str(vacancy.get("company") or "")]
+        for label, text in texts:
+            if label == "message.md" or label.startswith("answer to"):
+                notes += [f'echo in {label}: "{phrase}" - {ECHO_WORDS}+ words copied from the posting; say it in '
+                          "the candidate's own words, keep the hard keywords" for phrase in echo_lifts(source, text, known)]
+
     dup_problems, dup_notes = duplicates(folder, vacancy, (app.get("repeat_reason") or "").strip())
-    return problems + dup_problems, notes + dup_notes
+    return problems + dup_problems, list(dict.fromkeys(notes + dup_notes))
 
 
 def show(problems, notes):

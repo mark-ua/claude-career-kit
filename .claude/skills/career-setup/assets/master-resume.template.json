@@ -22,7 +22,7 @@
       "title": "Job Title",
       "company": "Company",
       "location": "City, Country (Remote)",
-      "dates": "Jan 2022 – Present",
+      "dates": "Mar 2021 - Present",
       "intro": "One line of context: product, team size, your scope.",
       "bullets": [
         "Action verb + what + how + measurable result"
@@ -33,7 +33,7 @@
   ],
   "projects": [],
   "education": [
-    {"degree": "Degree, Field", "school": "University, City, Country", "dates": "2010 – 2015"}
+    {"degree": "Degree, Field", "school": "University, City, Country", "dates": "2010 - 2015"}
   ],
   "certifications": [
     {

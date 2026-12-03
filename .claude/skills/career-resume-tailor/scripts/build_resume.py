@@ -21,7 +21,7 @@ any list item may carry "include": false to keep it in the file but out of the o
   "contact": [{"text": "City, Country (UTC+1)"}, {"text": "me@mail.com", "link": "mailto:me@mail.com"}],
   "summary": "3-4 lines.",
   "skills": [{"label": "Research", "items": "Interviews, Surveys, ..."}],
-  "experience": [{"title": "", "company": "", "location": "", "dates": "Jan 2022 – Present",
+  "experience": [{"title": "", "company": "", "location": "", "dates": "Mar 2021 - Present",
                   "intro": "", "bullets": ["..."],
                   "original": {"title": "", "company": "", "dates": ""}}],   # translated resume only:
                                                     # the master's version, for check_resume --master
@@ -120,6 +120,38 @@ def clean(value):
     return value
 
 
+MONTH = (r"(?:January|February|March|April|May|June|July|August|September|October|November|December"
+         r"|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\b\.?")
+NOW = (r"(?i:(?:present|présent|current|now|today|date|ongoing|heute|aujourd'hui|actual\w*|настоящ\w*"
+       r"|сейчас|теперішн\w*|дотепер|тепер|нині|сьогодні)\b|наст\.)")
+DATE_DASH = re.compile(rf"(\b(?:19|20)\d{{2}}|\b{MONTH})[ \t\u00a0]*[\u2010-\u2015\u2212][ \t\u00a0]*"
+                       rf"(?=(?:19|20)?\d{{2}}\b|{MONTH}|{NOW})")                  # in a date field
+TEXT_DASH = re.compile(rf"((?<![/\w.])(?:19|20)\d{{2}}\b|\b{MONTH})[ \t\u00a0]*[\u2010-\u2015\u2212][ \t\u00a0]*"
+                       rf"(?=(?:{MONTH}[ \t\u00a0]*)?(?:19|20)\d{{2}}\b(?![/\w])|{MONTH}|{NOW}[ \t\u00a0]*$)"
+                       rf"|((?<![/\w.])(?:19|20)\d{{2}})[\u2010-\u2015\u2212](?=\d{{2}}\b(?![/.\d]))")   # in a sentence
+DATE_KEYS = ("dates", "issued", "expires", "year")
+
+
+def ascii_dates(value, key=""):
+    """"Mar 2019 – Jun 2023" -> "Mar 2019 - Jun 2023": some ATS imports (Workday among them) split
+    a date range only on the ASCII hyphen and drop a range joined by an en or em dash. In a date
+    field every range is changed ("2019 – Present", "2016–17"); in other text year-to-year,
+    month-to-month, "2016–17" and a closing "– Present", so "2020 — now it serves" and
+    "example.com/2019–2020/" stay. Links are left alone; the JSON file itself is not changed,
+    so the --master comparison still holds."""
+    if isinstance(value, str):
+        if key in ("link", "url"):
+            return value
+        if key in DATE_KEYS:
+            return DATE_DASH.sub(r"\1 - ", value)
+        return TEXT_DASH.sub(lambda m: (m.group(1) or m.group(2)) + " - ", value)
+    if isinstance(value, list):
+        return [ascii_dates(v, key) for v in value]
+    if isinstance(value, dict):
+        return {k: ascii_dates(v, k) for k, v in value.items()}
+    return value
+
+
 def validate(data):
     if not isinstance(data, dict):
         fail("the resume file must contain one JSON object")
@@ -192,7 +224,7 @@ def cert_line(c):
         found = re.search(r"\b(19|20)\d{2}\b", str(c.get("issued") or ""))
         year = found.group(0) if found else ""
     tail = ", ".join(p for p in (c.get("issuer"), year) if p)
-    return f'{c["name"]} – {tail}' if tail else c["name"]
+    return f'{c["name"]}, {tail}' if tail else c["name"]     # no dash: "Award 2017 – 2017" reads as a range
 
 
 def contact_lines(contact):
@@ -426,7 +458,7 @@ def main():
         fail(f"{args.resume_json} is not UTF-8 - save it as UTF-8")
     except json.JSONDecodeError as exc:
         fail(f"{args.resume_json} is not valid JSON: {exc}")
-    data = validate(clean(raw))
+    data = ascii_dates(validate(clean(raw)))
     page_size = page_size_of(data, args.page_size)
     fonts = find_fonts(args.font)
 

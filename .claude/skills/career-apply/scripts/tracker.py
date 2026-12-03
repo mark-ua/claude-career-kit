@@ -3,14 +3,27 @@
 It never sends anything and changes no other file.
 
 Usage (from the project root, with the kit's interpreter):
-    python tracker.py sync  [--project ROOT] [--days 7]   creates or updates tracker.md
-    python tracker.py check [--project ROOT] [--days 7]   the same report, writes nothing
+    python tracker.py sync  [--project ROOT] [--days 7] [--quiet 10] [--stale 45]
+    python tracker.py check [--project ROOT] [--days 7] [--quiet 10] [--stale 45]
+sync creates or updates tracker.md; check prints the same report and writes nothing.
 
 sync adds a row for every application folder and for every vacancy of the last --days days
 that seen.json lists as recommended or needs-checking, sets Status to what the send log
 says, refreshes the Application column and puts each row under the heading of its status.
 Everything else in the file stays as it is. Where a row says more than the records (for
 example "interview" without a recorded send) it is reported, never overwritten.
+
+Waiting for an answer (rows with Status "sent"): "quiet:" when the last contact with the
+employer was --quiet days ago or more and fewer than two follow-ups went out - time to
+offer a follow-up (not for an application sent only through a form: company site, Indeed,
+LinkedIn Easy Apply, DOU - there is no thread to write in); "stale:" when the first contact
+was --stale days ago or more, or two follow-ups got no answer - time to offer closing the
+row. A contact is each sent package (the application and the messages on top of it, one a
+day), an application recorded only in seen.json ("applied"), and a follow-up the user sent
+by hand ("followed_up": [dates] in the vacancy's seen.json entry). A date in Due that is
+still ahead silences both until that day. A follow-up folder (<folder>_followup, ...) that
+is sending, unconfirmed, handed off or approved less than a day ago gets a "note:" instead
+of a new offer.
 Exit code 0 = fine, 1 = refused (sync) or out of date / needs attention (check).
 """
 import argparse
@@ -28,8 +41,8 @@ from urllib.parse import quote
 
 sys.dont_write_bytecode = True                    # no __pycache__ inside the skill folders
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from outbox import (Broken, Lock, app_folders, job_ids, read_app, read_log, read_seen,  # noqa: E402
-                    same_job, title_key)
+from outbox import (APPROVAL_HOURS, Broken, Lock, app_folders, job_ids, read_app, read_log,  # noqa: E402
+                    read_seen, same_job, title_key)
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "assets" / "tracker.template.md"
 COLUMNS = 8                                       # ID Vacancy Fit Status Application Progress Next-step Due
@@ -49,6 +62,10 @@ DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 FILES = r"(?:\d{4}-\d{2}-\d{2} )?(?:[a-z-]+ )?\[files\]\([^()\s|]*/\)"
 AUTO = re.compile(rf"{FILES}(?:; {FILES})*|applied(?: \d{{4}}-\d{{2}}-\d{{2}})?")     # an Application cell sync wrote
 EMPTY = ("", "-", "–", "—")
+MAX_FOLLOWUPS = 2                                 # after two silent follow-ups the honest step is closing
+PENDING = ("approved", "sending", "unconfirmed", "handed-off")   # a follow-up on its way, not settled
+NO_FOLLOWUP = ("company-site", "indeed", "linkedin-easy-apply", "dou")   # a form: no thread to write in
+FOLLOWUP_FOLDER = re.compile(r"_follow[-_]?up\d*$", re.I)
 
 
 def flat(text):
@@ -232,6 +249,30 @@ def read_entries(root, problems):
     return entries
 
 
+def expired(log):
+    """An approved package whose yes is over a day old can no longer be sent: it is a draft
+    again, not a follow-up on its way (outbox.py refuses it the same way)."""
+    if log["status"] != "approved":
+        return False
+    try:
+        at = dt.datetime.fromisoformat(flat((log.get("approval") or {}).get("at")))
+        return not dt.timedelta(0) <= dt.datetime.now() - at < dt.timedelta(hours=APPROVAL_HOURS)
+    except (ValueError, TypeError):
+        return True
+
+
+def sent_day(history):
+    """The day a package went out: its last "sending" before the first "sent" (the button was
+    pressed then, even when the proof came later), else the day "sent" was recorded."""
+    day = ""
+    for entry in history:
+        if entry.get("status") == "sending":
+            day = flat(entry.get("at"))[:10]
+        elif entry.get("status") == "sent":
+            return day or flat(entry.get("at"))[:10]
+    return ""
+
+
 def collect(root):
     """(records, entries, broken, problems): one record per vacancy that has an application
     folder or was applied to; seen.json; the IDs whose folder cannot be read."""
@@ -243,7 +284,7 @@ def collect(root):
         seen_key, entry = entries.get(name, (key, {}))
         return records.setdefault(name, {
             "id": row_id(key), "vacancy": vacancy or vacancy_of(seen_key, entry), "entry": entry, "logs": [],
-            "files": [], "folders": set(), "history": False, "sent_on": [], "open": []})
+            "files": [], "folders": set(), "history": False, "sent_on": [], "sends": [], "channels": [], "pending": [], "open": []})
 
     for folder in app_folders(root) if root.is_dir() else []:
         linked, key = by_pack.get(folder.name.casefold(), ""), ""
@@ -273,6 +314,12 @@ def collect(root):
             item["logs"].append(log["status"])
             item["history"] |= bool(log["history"])
             item["sent_on"] += sent
+            day = sent_day(log["history"])
+            if log["status"] == "sent" and DATE.fullmatch(day):
+                item["sends"].append(day)         # one contact per package that went out
+                item["channels"].append(channel)
+            if FOLLOWUP_FOLDER.search(folder.name) and log["status"] in PENDING and not expired(log):
+                item["pending"].append((log["status"], folder.name))
             if log["status"] in ("sending", "unconfirmed"):
                 item["open"].append((log["status"], folder.name))
     for name, (key, entry) in entries.items():
@@ -400,8 +447,59 @@ def check_row(row, record, entry, jobs, vacancy, today):
     return problems, due
 
 
-def synchronise(tracker, root, days, today):
-    """Change the tracker in memory; returns (changes, problems, due, notes)."""
+def contacts(record, entry, today):
+    """Sorted dates on which the employer was written to about this job (one a day). A date in
+    the future or before 2000 is a typo, not a contact."""
+    dates = list(record["sends"])
+    applied = flat(entry.get("applied"))[:10]
+    if DATE.fullmatch(applied) and (not dates or applied < min(dates)):
+        dates.append(applied)                     # applied without this kit, or before its packages
+    by_hand = entry.get("followed_up")
+    for item in by_hand if isinstance(by_hand, list) else [by_hand] if by_hand else []:
+        dates += DATE.findall(flat(item))         # "2026-11-20, 2026-11-25" written as one text
+    valid = set()
+    for day in dates:
+        try:
+            day = dt.date.fromisoformat(day)
+        except ValueError:                        # 2026-13-45: not a date, not a contact
+            continue
+        if dt.date(2000, 1, 1) <= day <= today:
+            valid.add(day)
+    return sorted(valid)
+
+
+def silence(row, record, entry, today, quiet, stale):
+    """(quiet, stale, note) lines for a sent application that got no answer."""
+    if not row.ok or row.status != "sent" or not record:
+        return [], [], []
+    if row.cells[DUE] not in EMPTY:
+        try:
+            if not DATE.fullmatch(row.cells[DUE]):
+                raise ValueError
+            if dt.date.fromisoformat(row.cells[DUE]) > today:
+                return [], [], []                 # the user or an auto-reply set a day to look again
+        except ValueError:
+            pass                                  # check_row reports the bad Due; the clock still runs
+    dates = contacts(record, entry, today)
+    if not dates:
+        return [], [], []
+    waited, total, followups = (today - dates[-1]).days, (today - dates[0]).days, len(dates) - 1
+    if total >= stale or (followups >= MAX_FOLLOWUPS and waited >= quiet):
+        return [], [f"{row.id}: no answer {total} days after the application of {dates[0]} "
+                    f"(follow-ups: {followups}) - offer to close it as no answer"], []
+    if record.get("pending"):
+        status, folder = record["pending"][0]
+        return [], [], [f"{row.id}: the follow-up {folder} is {status} - settle it (ask the user; sent or "
+                         "failed) before another one is offered"]
+    channels = record.get("channels") or []
+    if waited >= quiet and not (channels and all(c in NO_FOLLOWUP for c in channels)):
+        return [f"{row.id}: no answer for {waited} days since {dates[-1]} "
+                f"(follow-ups: {followups} of {MAX_FOLLOWUPS}) - offer a follow-up"], [], []
+    return [], [], []
+
+
+def synchronise(tracker, root, days, today, quiet=10, stale=45):
+    """Change the tracker in memory; returns (changes, problems, due, notes, quiet, stale)."""
     records, entries, broken, problems = collect(root)
     changes, odd = rename_rows(tracker, records)
     problems += odd
@@ -454,15 +552,18 @@ def synchronise(tracker, root, days, today):
             shown.add(name, vacancy_of(key, entry))
             changes.append(f"added: {row_id(key)} (found)")
 
-    due = []
+    due, waiting, closing = [], [], []
     for row in tracker.rows():
         name = same_id(row.id)
         key, entry = entries.get(name, ("", {}))
-        odd, late = check_row(row, {} if name in broken else records.get(name), entry, sent_jobs,
-                              vacancy_of(key, entry) if key else None, today)
+        record = {} if name in broken else records.get(name)
+        odd, late = check_row(row, record, entry, sent_jobs, vacancy_of(key, entry) if key else None, today)
         problems, due = problems + odd, due + late
+        if taken[name] <= 1:                      # a doubled ID is reported above, not guessed at
+            soon, old, odd = silence(row, record, entry, today, quiet, stale)
+            waiting, closing, notes = waiting + soon, closing + old, notes + odd
     changes += [f"moved: {i}" for i in tracker.place()]
-    return changes, problems, due, notes
+    return changes, problems, due, notes, waiting, closing
 
 
 def read_text(path):
@@ -512,17 +613,18 @@ class TrackerLock(Lock):
             sys.exit(f"refused: another tracker sync is running (if not, delete {self.path})")
 
 
-def run(root, command, days, today):
+def run(root, command, days, today, quiet=10, stale=45):
     path = (root / "tracker.md").resolve()
     before, text = read_text(path)
     tracker = Tracker(text if before is not None else TEMPLATE.read_text(encoding="utf-8"))
-    changes, problems, due, notes = synchronise(tracker, root, days, today)
+    changes, problems, due, notes, waiting, closing = synchronise(tracker, root, days, today, quiet, stale)
     if before is None:
         changes.insert(0, "created: tracker.md")
     if command == "sync" and changes:
         write(path, before, tracker.text())
     would = "" if command == "sync" else "to do by sync - "
-    for word, lines in ((would, changes), ("note: ", notes), ("attention: ", problems), ("due: ", due)):
+    for word, lines in ((would, changes), ("note: ", notes), ("attention: ", problems), ("due: ", due),
+                        ("quiet: ", waiting), ("stale: ", closing)):
         for line in lines:
             print(flat(word + line))
     total = Counter(r.status for r in tracker.rows())
@@ -535,16 +637,20 @@ def main():
     ap.add_argument("command", choices=("sync", "check"))
     ap.add_argument("--project", default=".")
     ap.add_argument("--days", type=int, default=7, help="how far back to look for found vacancies")
+    ap.add_argument("--quiet", type=int, default=10, help="days without an answer before a follow-up is offered")
+    ap.add_argument("--stale", type=int, default=45, help="days after the application before closing is offered")
     args = ap.parse_args()
+    if args.quiet < 1 or args.stale < 1:
+        sys.exit("error: --quiet and --stale must be 1 or more days")
     root = Path(args.project).resolve() / "career" / "applications"
     if not root.parent.is_dir():
         sys.exit(f"error: {root.parent} not found - run from the project root or pass --project")
     try:
         if args.command == "check":
-            sys.exit(run(root, "check", args.days, dt.date.today()))
+            sys.exit(run(root, "check", args.days, dt.date.today(), args.quiet, args.stale))
         root.mkdir(exist_ok=True)
         with TrackerLock(root):
-            sys.exit(run(root, "sync", args.days, dt.date.today()))
+            sys.exit(run(root, "sync", args.days, dt.date.today(), args.quiet, args.stale))
     except (Broken, OSError, ValueError, RecursionError) as exc:
         sys.exit(f"refused: {flat(exc)}")
 

@@ -8,11 +8,17 @@ left over from a template or a profile review plan, no "(unconfirmed)" marker.
 Truth checks: forbidden terms (things the candidate must not claim or disclose) and
 job titles / employers / dates identical to the master resume.
 Information only: keyword coverage against the vacancy.
+Warnings (do not fail the check, each one is looked at): a date range joined by a long dash
+("Mar 2019 – Jun 2023"; some ATS imports, Workday among them, split ranges only on "-" and
+drop such dates), and with --vacancy, phrases of 5+ words copied from the posting into the
+resume or into the --letter files ("echo"; a recruiter who finds their own sentences reads
+the application as generated from the posting).
 
 Usage (run with the kit's venv interpreter):
     python check_resume.py resume.pdf
         [--keywords keywords.json] [--forbid forbid.json]
         [--resume resume.json] [--master master-resume.json]
+        [--vacancy vacancy.md] [--letter cover-letter.md ...]
         [--max-pages 2] [--preview DIR] [--no-email-ok] [--json]
 
 keywords.json: ["term", ...] or {"must": [...], "nice": [...]}. "A|B" lists true
@@ -51,6 +57,25 @@ LEGAL = {"inc", "llc", "ltd", "gmbh", "corp", "corporation", "co", "limited", "s
          "srl", "тов"}
 ALLOWED_SYMBOLS = set("•–—‘’“”„«»¿¡…€£№·™®©°×§")
 PLACEHOLDER = re.compile(r"\[[^\[\]\n]{1,200}\]")
+MONTH = (r"(?:January|February|March|April|May|June|July|August|September|October|November|December"
+         r"|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\b\.?")
+NOW = (r"(?i:(?:present|présent|current|now|today|date|ongoing|heute|aujourd'hui|actual\w*|настоящ\w*"
+       r"|сейчас|теперішн\w*|дотепер|тепер|нині|сьогодні)\b|наст\.)")
+YEAR = r"(?<![/\w.])(?:19|20)\d{2}\b"
+# "Mar 2019 – Jun 2023", "2016–2024", "Feb – Aug 2021", "2019 – Present" at the end of a line (a date
+# line), never "2020 — now it serves" inside a sentence.
+LONG_DASH_DATE = re.compile(rf"(?:\b{MONTH}[ \t\u00a0]*)?(?:{YEAR}|\b{MONTH})[ \t\u00a0]*[\u2010-\u2015\u2212][ \t\u00a0]*"
+                            rf"(?:(?:\b{MONTH}[ \t\u00a0]*)?{YEAR}|\b{MONTH}|{NOW}[ \t\u00a0]*$)"
+                            rf"|{YEAR[:-2]}[\u2010-\u2015\u2212]\d{{2}}\b(?![/.\d])", re.M)
+ECHO_WORDS = 5                                    # a run this long copied from the posting is a lift
+WORD = re.compile(r"[^\W_](?:[\w+#'./-]*[\w+#])?")
+STOP = set("""a an the and or nor but of to in on at by for from with without into onto over under
+via per as is are was were be been being am this that these those it its our your their my we you they
+i me us them who whom which what where when how will would can could should may might must do does did
+have has had not no so than then there here also all any each every both such own same other more most
+very just only across within about after before during through while if new etc
+і й та в у з із зі на до для що як це а але чи по від при про за під над між щоб
+и во с со к ко что как это но или от о об между чтобы""".split())
 TRANSLATE = str.maketrans({"–": "-", "—": "-", "‑": "-", "‐": "-",
                            "‘": "'", "’": "'", "“": '"', "”": '"', " ": " "})
 
@@ -134,6 +159,106 @@ def forbidden(term, text):
     return found(term, text, plural=len(re.sub(r"[\W_]", "", term)) > 3)
 
 
+def long_dash_dates(text):
+    """Date ranges written with a Unicode dash, as the parser sees them ("2016–2024", "Mar 2019 – Present")."""
+    return list(dict.fromkeys(" ".join(m.group(0).split()) for m in LONG_DASH_DATE.finditer(text)))
+
+
+def words_of(text):
+    return [w.casefold() for w in WORD.findall(norm(text))]
+
+
+HEADER_KEY = re.compile(r"^\s*(?:[-*]\s+.*|(?:url|source|read|date read|found through|published|posted|card|"
+                        r"salary|format|contact|location|also seen on|snapshot|note|notes)\s*:.*)$", re.I)
+OUR_NOTE = re.compile(r"candidate\.md|master-resume|seen\.json", re.I)
+
+
+def posting_body(source):
+    """A vacancy.md snapshot without what the kit wrote into it: the block of "- ..." and
+    "URL: ..." lines right under the "# heading" (up to the first blank or other line), and
+    any line that names the kit's files (the candidate's own facts are not the posting's words)."""
+    lines, out, n = source.splitlines(), [], 0
+    if lines and lines[0].lstrip().startswith("#"):
+        out.append(lines[0])
+        n = 1
+        while n < len(lines) and not lines[n].strip():
+            n += 1
+        while n < len(lines) and lines[n].strip() and HEADER_KEY.match(lines[n]):
+            n += 1                                # the snapshot's own notes
+    out += [line for line in lines[n:] if not OUR_NOTE.search(line)]
+    return "\n".join(out)
+
+
+def lines_norm(text):
+    """norm() line by line: the line breaks stay, so a quotation cannot run across lines."""
+    return "\n".join(norm(line) for line in text.splitlines())
+
+
+QUOTE = re.compile(r'"[^"\n]{1,120}"|«[^»\n]{1,120}»|(?<!\w)\'[^\'\n]{1,120}\'(?!\w)')
+
+
+def echo_lifts(source, draft, known=(), size=ECHO_WORDS):
+    """Phrases of `size`+ words that `draft` shares with `source`, as written in the draft.
+
+    Tool lists, job titles and keyword strings are not lifts: a phrase is reported only when at
+    least two of its words are neither function words nor words of the `known` terms
+    (keywords, the target role, the company, and the "# heading" that opens a vacancy.md
+    snapshot). Words inside a short quotation on one line are a reference, not a claim, and
+    are not counted. A snapshot's own notes are left out (posting_body).
+    """
+    src = words_of(posting_body(source))
+    grams = {tuple(src[i:i + size]) for i in range(len(src) - size + 1)}
+    text = lines_norm(draft)
+    marks = list(WORD.finditer(text))
+    words = [m.group(0).casefold() for m in marks]
+    hit = [False] * len(words)
+    for i in range(len(words) - size + 1):
+        if tuple(words[i:i + size]) in grams:
+            hit[i:i + size] = [True] * size
+    quotes, q = [m.span() for m in QUOTE.finditer(text)], 0    # in order, not overlapping
+    for n, mark in enumerate(marks):
+        while q < len(quotes) and quotes[q][1] <= mark.start():
+            q += 1
+        if q < len(quotes) and quotes[q][0] < mark.start():
+            hit[n] = False
+    lines = [line.strip() for line in source.splitlines() if line.strip()]
+    heading = lines[0] if lines and lines[0].startswith("#") else ""
+    known = [*known, heading.lstrip("# ")] if heading else list(known)
+    own_terms = {w for term in known for part in str(term).split("|") for w in words_of(part)}
+    out, i = [], 0
+    while i < len(words):
+        if not hit[i]:
+            i += 1
+            continue
+        j = i
+        while j < len(words) and hit[j]:
+            j += 1
+        own = [w for w in words[i:j] if w not in STOP and w not in own_terms and not w.isdigit()]
+        phrase = " ".join(text[marks[i].start():marks[j - 1].end()].split())
+        if j - i >= size and len(own) >= 2 and phrase not in out:
+            out.append(phrase)
+        i = j
+    return out
+
+
+def keyword_terms(path):
+    """Every term of a keywords.json file, for echo_lifts(known=...); [] when the file is
+    missing, unreadable or not in the expected shape - the echo check then knows fewer terms."""
+    try:
+        if not path or not Path(path).is_file():  # a folder or a pipe of that name is not a list
+            return []
+        return [t for words in term_groups(load_json(path), path).values() for t in words]
+    except (SystemExit, OSError, ValueError, RecursionError):   # load_json / term_groups stop with a message
+        return []
+
+
+def read_text_or_none(path):
+    try:
+        return Path(path).read_text(encoding="utf-8-sig") if Path(path).is_file() else None
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+
+
 def odd_characters(text):
     return sorted({c for c in text if not (c.isalnum() or c.isspace() or 32 <= ord(c) < 127
                                            or c in ALLOWED_SYMBOLS)})
@@ -203,6 +328,9 @@ def main():
     ap.add_argument("--forbid")
     ap.add_argument("--resume")
     ap.add_argument("--master")
+    ap.add_argument("--vacancy", help="the posting snapshot (vacancy.md) for the echo check")
+    ap.add_argument("--letter", action="append", default=[],
+                    help="cover-letter.md, message.md: also checked for echo (repeat the option for more)")
     ap.add_argument("--max-pages", type=int, default=2)
     ap.add_argument("--preview", help="directory for PNG page previews")
     ap.add_argument("--no-email-ok", action="store_true",
@@ -218,6 +346,8 @@ def main():
         sys.exit(f"error: file not found: {pdf_path}")
     if args.master and not args.resume:
         sys.exit("error: --master needs --resume (the JSON the PDF was built from)")
+    if args.letter and not args.vacancy:
+        sys.exit("error: --letter needs --vacancy (the posting to compare with)")
     resume = load_json(args.resume) if args.resume else None
     master = load_json(args.master) if args.master else None
     for path, data in ((args.resume, resume), (args.master, master)):
@@ -321,6 +451,34 @@ def main():
                 "coverage_pct": round(100 * (total - len(missing)) / total) if total else None,
                 "missing": missing}
 
+    warnings = []
+    dashed = list(dict.fromkeys(d for t in texts.values() for d in long_dash_dates(t)))
+    if dashed:
+        warnings.append(f"date ranges with a long dash {dashed[:5]} - some ATS imports (Workday) split a range "
+                        "only on \"-\" and lose the date; rebuild with the kit's build_resume.py, which prints \" - \" (if one "
+                        "stays, write that range with \"-\" in resume.json)")
+    if args.vacancy:
+        posting, meta_in = read_text_or_none(args.vacancy), ((resume or {}).get("meta") or {})
+        known = keyword_terms(args.keywords) + [str(meta_in.get(k) or "") for k in ("target_role", "company")]
+        drafts = [("resume", texts["pdfplumber"])]
+        for path in args.letter:
+            body = read_text_or_none(path)
+            if body is None:
+                warnings.append(f"{Path(path).name}: missing or not UTF-8 text - not checked for echo")
+            else:
+                drafts.append((Path(path).name, body))
+        report["echo"] = {}
+        if posting is None:
+            warnings.append(f"{Path(args.vacancy).name}: missing or not UTF-8 text - the echo check was skipped")
+            drafts = []
+        for label, draft in drafts:
+            lifts = echo_lifts(posting, draft, known)
+            report["echo"][label] = lifts
+            for phrase in lifts:
+                warnings.append(f'echo in {label}: "{phrase}" - {ECHO_WORDS}+ words copied from the posting; '
+                                "say it in the candidate's own words, keep the hard keywords")
+    report["warnings"] = warnings
+
     if args.preview:
         import pypdfium2 as pdfium
         out = Path(args.preview)
@@ -350,6 +508,8 @@ def main():
             print(f"forbidden terms found: {report['forbidden_found']}")
         if report.get("previews"):
             print(f"previews: {report['previews']}")
+        for line in warnings:
+            print(f"warning: {line}")
         print("OK" if report["ok"] else "PROBLEMS:\n- " + "\n- ".join(problems))
     sys.exit(0 if report["ok"] else 1)
 
