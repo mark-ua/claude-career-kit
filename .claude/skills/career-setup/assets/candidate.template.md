@@ -35,6 +35,17 @@
 - Interest domains (score higher):
 - Domains to avoid (score lower):
 - Job boards to search (the kit has ready patterns for LinkedIn, Indeed, DOU, Djinni; others can be listed):
+<!-- Optional, two entries that scripts read - add them as top-level bullets here, in
+     this shape (the examples are indented only so that they stay inactive):
+     Watch list: company job boards read in every search (career-job-hunt,
+     references/sources.md, "Watch list"), one sub-bullet per board:
+     - Watch list (why these companies): Title words: Designer, UX, UI. Key `web:<name>/<job id>`.
+       - acme | Greenhouse `acme` | what is known about where they hire
+       - northwind | Ashby `northwind-labs` | ...
+     Pulse: an hourly check between full searches, without a browser (career-job-hunt,
+     "Pulse"); feeds are RSS addresses in backticks:
+     - Pulse: Feeds: `https://jobs.dou.ua/vacancies/feeds/?category=Design`. Skip titles with: Intern. Notify from score 80.
+-->
 
 ## Applications
 - Send e-mails from (address; never a work account):

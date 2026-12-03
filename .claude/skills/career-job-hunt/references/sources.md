@@ -8,8 +8,9 @@ filter through the page UI and note the new URL in the run notes.
 `<q>` = URL-encoded query, for example `Product%20Designer`.
 
 Public boards (readable without the user's session, also through a plain web fetch or
-RSS): DOU and Djinni. LinkedIn needs the signed-in session; Indeed works without one
-but shows security checks more often.
+RSS): DOU and Djinni, and the company job boards of a watch list (see "Watch list").
+LinkedIn needs the signed-in session; Indeed works without one but shows security
+checks more often.
 
 ## LinkedIn (needs the user's signed-in session)
 
@@ -116,7 +117,8 @@ unfiltered post search is too broad.
   so an ID far below its neighbours is an old vacancy that was bumped - keep it, but
   mark it "republished".
 - Job ID: the number at the end of `/companies/<company>/vacancies/<id>/`.
-- RSS for a quick first pass (if a fetch tool is available):
+- RSS for a quick first pass (if a fetch tool is available; the pulse reads it every hour,
+  SKILL.md "Pulse"):
   `https://jobs.dou.ua/vacancies/feeds/?category=<Category>&remote`
 - Postings are in Ukrainian or English; salary is shown when the employer gives it.
   The company page on DOU has reviews and size - useful for the "company type".
@@ -146,8 +148,61 @@ unfiltered post search is too broad.
   outsource / outstaff / agency), views and applications - capture salary and type.
 - Some details and salary filters may need the user's signed-in candidate account;
   if a login wall appears, read what is public and note it.
-- RSS: `https://djinni.co/jobs/rss/?primary_keyword=<Category>`
+- RSS: `https://djinni.co/jobs/rss/?primary_keyword=<Category>` - full text and the exact
+  publication time of each posting, no company field (read it in the text). An unknown key
+  returns the unfiltered feed: each item's `<category>` shows the key it really has. A key
+  with a space is URL-encoded (`%20`).
 - Do not press "Apply" ("Відгукнутись").
+
+## Watch list (company job boards)
+
+`candidate.md` may list companies to watch: employers that hire where the candidate can
+work but open a fitting role only now and then, and close it fast. Their own job board
+shows such a role the day it opens, often before the big boards do. Read every board on
+the list in every run, scheduled runs included.
+
+- **How.** A plain request (curl or a web-fetch tool), no browser and no sign-in. The
+  list gives each company's system and endpoint; the patterns are below. One request
+  per board: watch-list boards do not count against the page budget, the descriptions
+  read from them count against the ~25.
+- **Titles only.** From each board keep the jobs whose title matches the target titles
+  in `candidate.md` and their usual synonyms (for a product designer: "Product
+  Designer", "UX", "UI", "Design"); the watch list may set its own title words. Do not
+  read the other postings.
+- **No date window.** A board lists only open jobs, so every matching job is a card,
+  whatever its date; `history.py` removes what earlier runs saw. A job published long
+  ago gets "posted <date>" in the report.
+- **History.** Cards go through `history.py match` like any others. Key
+  `web:<company>/<job id>`: `<company>` is the short lowercase name the watch list
+  gives, `<job id>` the system's own ID (below). The same job found on LinkedIn or a
+  remote board comes back as `seen` or "same title".
+- **Eligibility is read on the posting**: the location list, "remote within ...",
+  "must be located in ...", the countries of the legal entity. The watch-list note
+  says where the company *has* hired, not where this job is open; when the posting
+  does not settle it, the card goes to "Needs checking".
+- **Errors.** A board that fails (an HTTP error, a changed format, a slug that no
+  longer exists) is skipped for this run and named in the run notes with the code. An
+  empty board is a normal result.
+- **Report.** Source column: "<Company> careers (<system>)". One line in the run notes:
+  "Watch list: N boards read, M open jobs, K matching titles, J new" plus failed boards.
+
+Endpoints by system (checked December 2026):
+
+| System | List of open jobs | Job ID · link | Notes |
+|---|---|---|---|
+| Ashby | `https://api.ashbyhq.com/posting-api/job-board/<slug>` → `jobs[]` | `id` · `jobUrl` | `title`, `location`, `secondaryLocations[].location`, `isRemote`, `publishedAt`; the full text is in the same response (`descriptionPlain`). The slug is the last part of `jobs.ashbyhq.com/<slug>`; a careers page that hides the board shows it in its "Apply" link. |
+| Lever | `https://api.lever.co/v0/postings/<slug>?mode=json` (EU accounts: `api.eu.lever.co`) | `id` · `hostedUrl` | `text` is the title; `categories.location` / `allLocations`, `workplaceType`, `createdAt` (ms); text in `descriptionPlain` and `lists`. `[]` means no open jobs. |
+| Greenhouse | `https://boards-api.greenhouse.io/v1/boards/<token>/jobs` | `id` · `absolute_url` | Serves boards shown on `job-boards.eu.greenhouse.io` too. `title`, `location.name`, `first_published`, `updated_at`; text: `.../jobs/<id>` (`content`, HTML-escaped). 404 = the board was switched off. |
+| Workable | `https://apply.workable.com/api/v1/widget/accounts/<account>` → `jobs[]` | `shortcode` · `https://apply.workable.com/j/<shortcode>` | One row per location: merge rows by `shortcode` and join `locations[].country` - the joined list is the eligibility. `telecommuting`, `published_on`. An account with `"jobs": []` may simply be unpublished. The job page is a script shell; the text is at `https://apply.workable.com/api/v2/accounts/<account>/jobs/<shortcode>` (`description`, `requirements`, `benefits`, `locations[]`). |
+| Recruitee | `https://<company>.recruitee.com/api/offers/` → `offers[]` | `id` · `careers_url` | `title`, `location`, `remote`, `published_at`; text in `description` and `requirements`. |
+| Personio | `https://<company>.jobs.personio.de/xml` | `<id>` · `https://<company>.jobs.personio.de/job/<id>` | `<name>` is the title; `<office>`, `<additionalOffices>`, `<createdAt>`; text in `<jobDescriptions>`. The subdomain is on the company's careers page (it is not always the brand name). |
+| HiBob | `https://<subdomain>.careers.hibob.com/api/job-ad` with the header `companyidentifier: <subdomain>` (401 without it) | `id` · `https://<subdomain>.careers.hibob.com/jobs/<id>` | `jobAdDetails[]`: `title`, `site`, `country`, `employmentType`, `publishedAt`; the text is `description`, `responsibilities` and `requirements` together (HTML). |
+| Screenloop | `https://app.screenloop.com/careers/<company>` (page, no API) | `id` · `https://app.screenloop.com/careers/<company>/job_posts/<id>` | The page carries the job posts as HTML-escaped JSON: unescape it and read the `"jobPosts":[…]` array - each post has `id`, `name` (the title) and `location.name`; the nested `job` and `department` objects are not posts. The job page carries the text the same way (`"description":"…"`). The location record can be an ATS default - read the posting. |
+| Own careers page | the page itself | the job's own link | Read the job list (title and link). When the list is filled by a script, look for where it comes from: JSON embedded in the page, a request the page makes, or an ATS in the job's "Apply" link - then use that system's row. |
+| Djinni / DOU company page | `https://djinni.co/jobs/company-<slug>/`, `https://jobs.dou.ua/companies/<slug>/vacancies/` | board ID · card link | For companies that post only on these boards; key `djinni:<id>` / `dou:<id>` as in a normal search. |
+
+For a system not in the table, use its public job-board API if it has one, otherwise its
+page; note the pattern in the run notes so that it can be added here.
 
 ## Reading pages with the browser tools
 

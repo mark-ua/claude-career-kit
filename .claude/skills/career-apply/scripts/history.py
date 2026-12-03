@@ -188,6 +188,10 @@ def match(card, jobs, entries):
                      if ids & job_ids({"key": k, "url": e.get("url")})), None)
     if exact:
         exact.sort(key=lambda j: ORDER.index(j["group"]))
+        stronger = sorted((j for j in alike_jobs if j["group"] != "gone"), key=lambda j: ORDER.index(j["group"]))
+        if exact[0]["group"] == "gone" and stronger:      # closed here, but applied to (or declined) under another ID
+            job = stronger[0]
+            return ACTION.get(job["group"], job["group"]), "same title: " + describe(job) + company
         return "reopened" if exact[0]["group"] == "gone" else "skip", describe(exact[0], role=False) + company
     verdict = (flat(seen[1].get("verdict")) or "no verdict") if seen else ""
     if seen and not verdict.startswith("unread"):

@@ -208,6 +208,20 @@ can be kept to one of those runs: tell Claude how often, and it notes this in
 `career/candidate.md`. A scheduled run searches, writes the report and adds new vacancies to
 the tracker; it never sends anything. It needs the Claude app and Chrome to be open.
 
+**Can it catch new vacancies faster?** Good roles often close within a day or two. Two
+things help, and Claude can set both up on request:
+- a **watch list** in `career/candidate.md`: the job boards of companies that rarely open a
+  fitting role. Every search reads them through their public APIs (Ashby, Lever,
+  Greenhouse, Workable and others), so a role is seen the day it opens;
+- a **pulse**: a short check every hour or so between the full searches. It reads the
+  public RSS feeds you name (DOU, Djinni) and the watch list without a browser or any
+  account, scores only what is new, and sends a notification for strong matches. LinkedIn
+  and Indeed stay with the full searches.
+
+A fresh strong match can then take the **fast lane** in `career-apply`: the resume and
+letter go out first, still audited and only after your yes, and interview prep comes when
+an interview is agreed.
+
 **Can I edit the tracker?** Yes. Claude and its script keep your text; notes belong in the
 Progress and Next step columns. Keep the three tables, their columns, the IDs and the
 English status values: the script finds the rows by them. Headings and notes can be in

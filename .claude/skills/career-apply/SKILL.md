@@ -14,8 +14,10 @@ taken back - sending.
 Entry points - start at the stage the request names, skip nothing after it:
 
 - **no vacancy named** ("find jobs and apply") → stage 1;
-- **numbers** ("apply to 1, 3") → stage 2 with the newest report in
-  `career/job-search/`;
+- **numbers** ("apply to 1, 3") → stage 2 with the newest search report in
+  `career/job-search/` (`<date>.md`, `<date>-N.md`); a `P` number ("apply to P3") → the
+  pulse file `pulse-<date>.md` of the day the user saw it (the push or the report), not
+  necessarily today's;
 - **a vacancy link or text** → stage 2 with that vacancy;
 - **an application folder / "send the pack"** → stage 2, steps 2-5, then stage 3;
 - **`status`** → run `tracker.py sync` and `outbox.py list` (see "Scripts") and report
@@ -143,6 +145,28 @@ Run `outbox.py check`. Fix every problem, then go on.
 A mock interview (`career-resume-tailor` step 7) and the general resume
 (`/career-resume-tailor base`) stay on request.
 
+**Fast lane.** A vacancy posted less than 48 hours ago with a fit of 80 or more, or any
+vacancy the user wants to go out fast ("fast", "urgent", in any language), is prepared the
+short way, because such roles often close within a day or two:
+
+- build only what is sent. `career-resume-tailor` step 1 (the vacancy file) and step 3
+  (fit) as usual. Step 2 is cut to what the letter and the eligibility check need: what
+  the company does, the employer and its country, the same job elsewhere. Step 4: when
+  the base resume in `career/resume/` already shows the must-haves the candidate has,
+  attach it as it is (the PDF and its `resume.json` copied into the folder, with
+  `forbid.json` written again from today's `candidate.md`); otherwise tailor only the
+  summary and the order of skills and bullets. Step 5: the letter or message as usual;
+- step 6: only its last paragraph now (the pack recorded in `seen.json`, `tracker.py
+  sync`). The preparation pack and the full company brief come later, when the user asks
+  or an interview is agreed;
+- the audit (stage 4) is the same as always, nothing in it is skipped;
+- e-mail and message channels: show the package as soon as `check` is clean and offer the
+  conditional yes, "send if the audit says GO and nothing changes" (stage 4 allows it).
+  With a GO for the same code, send without asking again. Forms keep their own order: the
+  yes to open and fill the form first, then the full package with the form answers, and
+  only then the conditional yes;
+- channel and order as always (direct first).
+
 ### 4. Audit and approve (yes 2)
 
 **The audit.** When `check` is clean and, for a form, the form is filled in up to the
@@ -238,10 +262,10 @@ ask whether it was sent and record `sent` or `failed`.
 |---|---|---|---|---|---|
 
 Then: what the user must finish by hand, gaps worth studying before a reply comes
-(from `prep.md`), and an offer of a mock interview. Save answers worth reusing
-through the write protocol in `.claude/skills/career-setup/SKILL.md`, only when the
-user agrees. Do not promise to write to the employer later; the tracker brings quiet
-applications back by itself (stage 7, "Waiting for an answer").
+(from `prep.md`, when the pack has one), and an offer of a mock interview. Save answers
+worth reusing through the write protocol in `.claude/skills/career-setup/SKILL.md`, only
+when the user agrees. Do not promise to write to the employer later; the tracker brings
+quiet applications back by itself (stage 7, "Waiting for an answer").
 
 ### 7. Track
 

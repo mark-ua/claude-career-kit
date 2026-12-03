@@ -92,6 +92,10 @@ On LinkedIn search the posts of the user's connections as well as Jobs, in every
 (`references/sources.md`, "Posts of the user's connections"), unless `candidate.md` says
 not to.
 
+When `candidate.md` has a watch list, read every company board on it in every run,
+scheduled runs included (`references/sources.md`, "Watch list"): one plain request per
+board, matching titles only, no date window. Its cards go through the same pre-filter.
+
 Pre-filter on the card alone. Write the cards of a board to a JSON file outside the
 project (a scratch or temp folder) and run `history.py match` on it; act on each line as
 the table in "History" says. Then exclude a card that is clearly outside the field, clearly
@@ -188,7 +192,7 @@ Rules for the table:
 ### 6. Update `seen.json`
 
 One entry per card, keyed `<board>:<job id>` (`linkedin:…`, `indeed:…`, `dou:…`,
-`djinni:…`):
+`djinni:…`; a company's own job board: `web:<company>/<job id>`):
 
 ```json
 { "djinni:123456": { "title": "", "company": "", "url": "", "first_seen": "YYYY-MM-DD",
@@ -294,10 +298,65 @@ nothing. In such a run:
   contact, due dates and `attention:` lines, how many applications wait for a follow-up
   or for closing (`quiet:` / `stale:`), boards that were blocked.
 
+Pulse runs (below) are not scheduled runs in this sense: their files do not count toward
+"how many scheduled runs a day".
+
+## Pulse
+
+Roles that fit often close within a day or two, so a full run twice a day can be too late.
+When `candidate.md` has a "Pulse" entry, a short check runs between the full runs (usually a
+scheduled task, every hour or so). It reads only what needs no browser and no account: the
+RSS feeds named in that entry and the watch-list boards (`references/sources.md`). LinkedIn,
+Indeed and everything behind a sign-in stay with the full runs.
+
+```bash
+<py> .claude/skills/career-job-hunt/scripts/pulse.py --cards <scratch folder>/pulse-cards.json
+```
+
+The script fetches each feed and board once, keeps fitting titles (feeds: published within
+the last 72 hours, minus the "Skip titles with" words; boards: the watch list's title words),
+asks `history.py` what is known and prints one line per card left: `NEW`, `RETRY`,
+`REOPENED`, or `UNCHECKED` when `history.py` gave no answer. It does not touch `seen.json`,
+the tracker or the reports; its own file `career/job-search/pulse-state.json` keeps a `RETRY`
+or `REOPENED` card quiet for a day after it was shown. `--all` also lists the known cards and
+`--no-state` leaves the state alone, for checking by hand.
+
+A pulse run:
+
+1. Run the script. "NOTHING NEW": finish with one line (and the `attention:` lines, short);
+   write nothing, read nothing else.
+2. "HISTORY FAILED" (cards marked `UNCHECKED`): run `history.py match` once on those cards.
+   If it fails again, stop: no scoring, no `seen.json`, no notification - report the
+   `attention:` line only. Known jobs must never come back as news.
+3. Each card: the posting text is in the cards file (`text`). When it is empty or ends with
+   `[TEXT CUT]`, read the posting with a plain request (web fetch or curl), never the
+   browser; if that fails too, the vacancy file starts with "EXCERPT". The same job from two
+   sources (DOU and Djinni, a board and its company's own page) is one card with both links.
+   A card without a company (Djinni feeds give none) gets one from its text or its public
+   page, and `history.py match` runs again with it before the card is scored or notified.
+   Then steps 3-4 as in a full run: hard filters, score, the history rules.
+4. Write what a full run writes for these cards only: the vacancy file of each recommended
+   and needs-checking card (step 5), `seen.json` (step 6), then `tracker.py sync`.
+5. Report: append to `career/job-search/pulse-<YYYY-MM-DD>.md` (create it with the line
+   `# Pulse - <date>`) a block `## HH:MM` with the main table's columns. Numbers are `P1`,
+   `P2`, ...: read the file right before writing and take the next free number, so that two
+   pulses never share one. The user answers "apply to P3" and `career-apply` finds the row.
+   Cards below 55 go to one "Screened out" line.
+6. Notify: when cards reach the threshold in `candidate.md` ("Notify from score N"), send
+   one push notification for the run (PushNotification), strongest first, at most 3:
+   `P<n> <title> · <company> · <score> - <the main reason>`. Nothing at the threshold, no
+   notification. A deferred PushNotification is loaded through ToolSearch first; if it is
+   still missing or says the notification was not sent, put the same line first in the
+   final message.
+7. Up to 10 descriptions per pulse; more cards are recorded `unread: budget` and the next
+   pulse or full run reads them. A pulse never opens a browser, signs in, applies, messages
+   or sends anything, even when the user is around.
+
 ## Budget
 
 Per run, across all boards together: at most 20 search-result pages and about 25 full
-descriptions; on LinkedIn at most 2 location scopes and 2 pages of posts. When
+descriptions; on LinkedIn at most 2 location scopes and 2 pages of posts. Watch-list
+boards are one request each and are not counted as pages; their descriptions count. When
 `candidate.md` sets lower limits, pauses between actions or a usage log for a site, they
 apply (also to other sessions of the same day): read the log before opening the site, write
 to it after, and wait the pauses between browser calls with the browser's own wait action,
@@ -311,5 +370,5 @@ pre-filter but was not read goes under "Not read this run" and into `seen.json` 
 ## References
 
 - `references/sources.md` - search URLs, filters and quirks for LinkedIn, Indeed,
-  DOU, Djinni
+  DOU, Djinni, and how to read the company job boards of a watch list
 - `references/scoring.md` - hard filters, scoring rubric, labels
