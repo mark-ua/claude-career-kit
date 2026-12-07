@@ -33,7 +33,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True                    # no __pycache__ inside the skill folders
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from outbox import (ANONYMOUS, Broken, alike, app_folders, company_key, job_ids, plain, read_app,  # noqa: E402
-                    read_log, same_job, title_key)
+                    read_log, same_job, same_name, title_key)
 from tracker import PROGRESS, VACANCY, Tracker, collect, flat, read_text, same_id  # noqa: E402
 
 GROUP_OF = {                                      # status in the tracker or the send log -> group
@@ -69,6 +69,8 @@ def same_company(a, b):
     if x in ANONYMOUS or y in ANONYMOUS:
         return False
     if x == y or (x not in GENERIC and y not in GENERIC and alike(x, y)):
+        return True
+    if same_name(a, b) and not ({x, y} & GENERIC):
         return True
     p, q = words(a), words(b)
     return bool(p and q) and (p <= q or q <= p)

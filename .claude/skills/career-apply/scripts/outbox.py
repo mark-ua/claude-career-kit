@@ -196,6 +196,20 @@ def alike(a, b):
     return a == b or (min(len(a), len(b)) >= 3 and (a.startswith(b) or b.startswith(a)))
 
 
+def company_keys(name):
+    """The name without legal words and "the", and the name with all its words: a board slug glues them
+    ("Northwind Ltd" and "northwindltd", "The Northwind" and "thenorthwind")."""
+    words = re.sub(r"[\W_]+", " ", plain(name)).split()
+    return {company_key(name), "".join(words)}
+
+
+def same_name(a, b):
+    """alike() for two company names as written."""
+    if company_key(a) in ANONYMOUS or company_key(b) in ANONYMOUS:
+        return False
+    return any(alike(x, y) for x in company_keys(a) for y in company_keys(b))
+
+
 def split_url(vacancy):
     try:
         return urlsplit(str(vacancy.get("url") or "").strip())
@@ -240,7 +254,7 @@ def same_job(a, b):
         return True
     if not title_key(a.get("title")) or title_key(a.get("title")) != title_key(b.get("title")):
         return False
-    return (alike(company_key(a.get("company")), company_key(b.get("company")))
+    return (same_name(a.get("company"), b.get("company"))
             or bool(generic_url(a)) and generic_url(a) == generic_url(b))
 
 
@@ -271,7 +285,7 @@ def duplicates(folder, vacancy, repeat):
             (notes if status == "handed-off" else hard).append(
                 f"already applied to this job: {path.name} ({status})" if status != "handed-off" else
                 f"this job was handed off to the user: {path.name} - ask whether they sent it")
-        elif alike(company_key(vacancy.get("company")), company_key(theirs.get("company"))):
+        elif same_name(vacancy.get("company"), theirs.get("company")):
             notes.append(f"another application to the same company: {path.name} ({status})")
     try:
         seen = read_seen(folder)
@@ -285,7 +299,7 @@ def duplicates(folder, vacancy, repeat):
         text = f"seen.json {key}: applied {entry.get('applied', 'before')}, outcome: {entry.get('outcome', '-')}"
         if same_job(vacancy, theirs):
             hard.append(f"already applied to this job - {text}")
-        elif alike(company_key(vacancy.get("company")), company_key(theirs["company"])):
+        elif same_name(vacancy.get("company"), theirs["company"]):
             notes.append(f"same company - {text}")
     return problems, notes
 
