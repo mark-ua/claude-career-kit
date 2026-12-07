@@ -192,17 +192,103 @@ Endpoints by system (checked December 2026):
 |---|---|---|---|
 | Ashby | `https://api.ashbyhq.com/posting-api/job-board/<slug>` → `jobs[]` | `id` · `jobUrl` | `title`, `location`, `secondaryLocations[].location`, `isRemote`, `publishedAt`; the full text is in the same response (`descriptionPlain`). The slug is the last part of `jobs.ashbyhq.com/<slug>`; a careers page that hides the board shows it in its "Apply" link. |
 | Lever | `https://api.lever.co/v0/postings/<slug>?mode=json` (EU accounts: `api.eu.lever.co`) | `id` · `hostedUrl` | `text` is the title; `categories.location` / `allLocations`, `workplaceType`, `createdAt` (ms); text in `descriptionPlain` and `lists`. `[]` means no open jobs. |
-| Greenhouse | `https://boards-api.greenhouse.io/v1/boards/<token>/jobs` | `id` · `absolute_url` | Serves boards shown on `job-boards.eu.greenhouse.io` too. `title`, `location.name`, `first_published`, `updated_at`; text: `.../jobs/<id>` (`content`, HTML-escaped). 404 = the board was switched off. |
+| Greenhouse | `https://boards-api.greenhouse.io/v1/boards/<token>/jobs` | `id` · `absolute_url` | Serves boards shown on `job-boards.eu.greenhouse.io` too. `title`, `location.name`, `first_published`, `updated_at`; text: `.../jobs/<id>` (`content`, HTML-escaped). The list is read without `?content=true` (a big board is megabytes with it); the pulse fetches the text only for the jobs it shows. 404 = the board was switched off. |
 | Workable | `https://apply.workable.com/api/v1/widget/accounts/<account>` → `jobs[]` | `shortcode` · `https://apply.workable.com/j/<shortcode>` | One row per location: merge rows by `shortcode` and join `locations[].country` - the joined list is the eligibility. `telecommuting`, `published_on`. An account with `"jobs": []` may simply be unpublished. The job page is a script shell; the text is at `https://apply.workable.com/api/v2/accounts/<account>/jobs/<shortcode>` (`description`, `requirements`, `benefits`, `locations[]`). |
 | Recruitee | `https://<company>.recruitee.com/api/offers/` → `offers[]` | `id` · `careers_url` | `title`, `location`, `remote`, `published_at`; text in `description` and `requirements`. |
 | Personio | `https://<company>.jobs.personio.de/xml` | `<id>` · `https://<company>.jobs.personio.de/job/<id>` | `<name>` is the title; `<office>`, `<additionalOffices>`, `<createdAt>`; text in `<jobDescriptions>`. The subdomain is on the company's careers page (it is not always the brand name). |
 | HiBob | `https://<subdomain>.careers.hibob.com/api/job-ad` with the header `companyidentifier: <subdomain>` (401 without it) | `id` · `https://<subdomain>.careers.hibob.com/jobs/<id>` | `jobAdDetails[]`: `title`, `site`, `country`, `employmentType`, `publishedAt`; the text is `description`, `responsibilities` and `requirements` together (HTML). |
 | Screenloop | `https://app.screenloop.com/careers/<company>` (page, no API) | `id` · `https://app.screenloop.com/careers/<company>/job_posts/<id>` | The page carries the job posts as HTML-escaped JSON: unescape it and read the `"jobPosts":[…]` array - each post has `id`, `name` (the title) and `location.name`; the nested `job` and `department` objects are not posts. The job page carries the text the same way (`"description":"…"`). The location record can be an ATS default - read the posting. |
+| SmartRecruiters | `https://api.smartrecruiters.com/v1/companies/<company>/postings?limit=100&offset=<n>` → `content[]`; a watch-list slug `<company>/<code>` adds `&country=<code>` (ISO code, lowercase) and keeps one country's jobs of a big board | `id` · `https://jobs.smartrecruiters.com/<company>/<id>` | `name` is the title; `location` (`fullLocation`, `remote`, `hybrid`), `releasedDate`; page by `offset` up to `totalFound`. The text is at `.../companies/<company>/postings/<id>` → `jobAd.sections` (`jobDescription`, `qualifications`, `additionalInformation`; HTML in `text`). The company ID is case-sensitive (`Northwind2` is not `northwind2`). |
+| Teamtailor | `https://<careers host>/jobs.rss` (`<account>.teamtailor.com` or the company's own host) | number in the link `/jobs/<id>-...` · `link` | RSS of all open jobs with the full text in `description`; `pubDate`, `remoteStatus` (none / hybrid / fully), places in `tt:locations/tt:location/tt:name` (namespace `https://teamtailor.com/locations`). |
+| Breezy | `https://<company>.breezy.hr/json` → a list | `id` · `url` | `name` is the title; `locations[]` (`city`, `country.name`, `is_remote`), `published_date`. No text in the list: read the job page (`url`). |
+| Comeet | `https://www.comeet.com/jobs/<company>/<company uid>` (page; the slug is both parts, e.g. `northwind/12.345`) | `uid` · `url_active_page` | The page carries `COMPANY_POSITIONS_DATA = [...]` (JSON): `name` is the title; `location` (`name`, `city`, `country`), `workplace_type`, `time_updated`; text in `custom_fields.details[]` (`name`, HTML `value`). |
+| BambooHR | `https://<tenant>.bamboohr.com/careers/list` with the header `Accept: application/json` → `result[]` (`meta.totalCount`) | `id` · `https://<tenant>.bamboohr.com/careers/<id>` | `jobOpeningName` is the title; `location` (`city`, `state`), `atsLocation` (`country`), `isRemote`, `employmentStatusLabel`. The text is on the job page. A careers form may carry a visible CAPTCHA - that step stays with the user. |
+| Rippling | `https://ats.rippling.com/api/v2/board/<slug>/jobs` → `items[]` | `id` · `url` | `name` is the title; `department`, `locations[]`; page by `page` up to `totalPages`. The text is on the job page. The slug is the part after `ats.rippling.com/` in the careers link. |
+| Pinpoint | `https://<slug>.pinpointhq.com/postings.json` → `data[]` | `id` · `url` | `title`, `location` (`city`, `name`), `workplace_type`, `employment_type`; the text is in the same answer (`description`, `key_responsibilities`, `skills_knowledge_expertise`, `benefits`, HTML). |
+| Workday | `POST https://<tenant>.<wdN>.myworkdayjobs.com/wday/cxs/<tenant>/<site>/jobs` with JSON `{"appliedFacets":{},"limit":20,"offset":0,"searchText":"<query>"}` | `externalPath` · the careers URL + `externalPath` | Expected: `jobPostings[]` (`title`, `locationsText`, `postedOn`), `total`. `<tenant>`, `wdN` and `<site>` come from the careers URL `https://<tenant>.<wdN>.myworkdayjobs.com/<site>`; a wrong `<site>` answers 404 or an HTML page. Not confirmed here: in December 2026 most plain requests got 429 or 404. One request per board, never a loop; on 429 skip the board for the run. |
 | Own careers page | the page itself | the job's own link | Read the job list (title and link). When the list is filled by a script, look for where it comes from: JSON embedded in the page, a request the page makes, or an ATS in the job's "Apply" link - then use that system's row. |
 | Djinni / DOU company page | `https://djinni.co/jobs/company-<slug>/`, `https://jobs.dou.ua/companies/<slug>/vacancies/` | board ID · card link | For companies that post only on these boards; key `djinni:<id>` / `dou:<id>` as in a normal search. |
 
 For a system not in the table, use its public job-board API if it has one, otherwise its
 page; note the pattern in the run notes so that it can be added here.
+
+## Remote boards (public APIs, no sign-in)
+
+Remote-job boards collect postings from many small employers that no company list holds.
+Their location labels are often wrong ("includes <country>" for a job that wants EU work
+authorization): a card from them is never recommended until the employer's own posting is
+read. Keys: `<board>:<job id>` (`jobicy:`, `remotive:`, `workingnomads:`, `landingjobs:`,
+`arbeitnow:`, `startupjobs:`, `remotefirstjobs:`, `remoteyeah:`, `euremotejobs:`,
+`freehire:`, `hn:`); Himalayas: `himalayas:<companySlug>/<jobSlug>`, the two last parts of
+`guid` (older entries also use `him:`); RemoteRocketship: `rr:<company slug>/<job slug>`.
+An aggregator (freehire, RemoteRocketship, Telegram channels) often points to a job that
+another source already gave: when its card names the employer's own ATS link, match that
+link too. The same job on the employer's board comes back from
+`history.py` as `seen` or "same title". When the Pulse entry in `candidate.md` names a
+Himalayas feed, the pulse reads Himalayas every hour and a board-list run leaves it out.
+Checked December 2026 with a plain request:
+
+| Board | Request | Fields |
+|---|---|---|
+| Himalayas | `https://himalayas.app/jobs/api/search?q=<query>&country=<country>&sort=recent&page=<n>` (20 per page; `sort=recent` gives newest first - without it the order is by relevance and a 72-hour window keeps almost nothing; `country=` keeps jobs open to that country, worldwide ones included; `q` also searches the text, so filter the titles) | `title`, `companyName`, `locationRestrictions` (a list of countries; empty = worldwide), `timezoneRestrictions`, `pubDate` (epoch seconds), `minSalary` / `maxSalary`, `applicationLink`, `guid` (the job's page, also its ID) |
+| Jobicy | `https://jobicy.com/api/v2/remote-jobs?count=50&geo=europe&tag=<query>` (legacy; the notice in the answer names the new endpoint `https://jobicy.com/api/jobs`) | `id`, `url`, `jobTitle`, `companyName`, `jobGeo`, `jobLevel`, `pubDate`, text in `jobDescription` |
+| Remotive | `https://remotive.com/api/remote-jobs?category=qa` (also `?search=<query>`) | `id`, `url`, `title`, `company_name`, `candidate_required_location`, `publication_date`, `salary`, text in `description` |
+| Working Nomads | `https://www.workingnomads.com/api/exposed_jobs/` (the latest jobs of all fields) | `url` (`/job/go/<id>/`), `title`, `company_name`, `category_name`, `location`, `pub_date`, text in `description` |
+| Landing.jobs | `https://landing.jobs/api/v1/jobs?limit=50&offset=<n>` | `id`, `url`, `title`, `remote`, `locations[]` (city, country code), `published_at`, `gross_salary_low` / `high` (EUR a year), text in `role_description` and `main_requirements` |
+| Arbeitnow | `https://www.arbeitnow.com/api/job-board-api` (mostly Germany, much of it in German) | `slug`, `url`, `title`, `company_name`, `remote`, `location`, `created_at` (epoch seconds), text in `description` |
+| freehire | `https://freehire.me/api/v1/jobs/search?category=<category>&countries=<ISO code, lowercase>&work_mode=remote&posted_within_days=<n>&limit=100` (an open aggregator of several hundred sources - company ATS boards and job boards; `/api/v1/agent/jobs/search` takes the same filters and adds the full text, `description_format=text`). Values of one filter are ORed, different filters ANDed; `regions`, `countries` and `cities` form one OR-group, so name only the place you mean. `source_exclude=<source>` (repeatable) drops boards that are read elsewhere. Valid values: `/api/v1/jobs/facets`. Check `meta.ignored_params` / `meta.ignored_values` - a misspelt filter is dropped silently. Free without a key for personal, non-commercial use (300 requests a minute); its `llms.txt` asks callers to name their project in the `User-Agent` | `public_slug` (key), `title`, `company.name`, `countries[]`, `regions[]`, `work_mode`, `posted_at`, `source`, `external_id` (for an ATS row `<board>:<job id>` - rebuild the employer's link from it), `reality` (`class`: fresh / stale / likely-evergreen, `repost_count`, `fake_freshness`), `apply_url` (a freehire redirect: give it to the user, do not fetch it - robots.txt disallows `/api/v1/go/`); `url` is often empty. The country list can be wrong ("Spain only" tagged with other countries) |
+| startup.jobs | RSS `https://startup.jobs/feeds/jobs?role=<role slug>&workplace=remote` | `title` ("<role> at <company>"), `link` (the job ID is the number at the end of its path), `pubDate`, `guid`; `description` is a one-line summary with the place on its last line. The job pages answer 403 to plain requests: the full text comes from freehire (`source=startupjobs`) or the employer's own board |
+| RemoteRocketship | page `https://www.remoterocketship.com/country/<country>/jobs/<role slug>/` (a plain GET; no API): JSON in `<script id="__NEXT_DATA__">` → `props.pageProps.initialJobOpenings` (20 a page, newest first), `initialTotalJobCount`, `initialWeeklyNewCount` | `id`, `slug`, `roleTitle`, `company.name` / `company.slug`, `location` (a country, "Europe", "Worldwide"), `locationType`, `created_at`, `url` (the employer's own ATS link), `isSenior` / `isLead`, `salaryRange`, `ghostScore`. robots.txt keeps `/api` and account pages closed - read only the public list pages |
+| EU Remote Jobs | page `https://euremotejobs.com/?s=<query>` (WordPress; the job feed answers 401) | each listing's region is a CSS class `job_listing_region-<region>` (e.g. `-worldwide`, `-emea`, a country); the job page `/job/<slug>/` carries JSON-LD `JobPosting` with `datePosted` and `applicantLocationRequirements`. Higher post IDs are newer |
+| RemoteFirstJobs | RSS `https://remotefirstjobs.com/rss/jobs/<category>.rss` | `title`, `link`, `pubDate`, text; no location field - read it from the text. Keyword-matched, so many titles are outside the field |
+| RemoteYeah | RSS `https://remoteyeah.com/rss.xml` (all fields, about 3-4 days of jobs: read at least twice a day) | `title`, company, category, tags, location, `pubDate`, `link`, text |
+| Hacker News "Who is hiring" | the month's thread: `https://hn.algolia.com/api/v1/search_by_date?tags=story,author_whoishiring` (title "Ask HN: Who is hiring? (<Month Year>)"); its comments: `https://hn.algolia.com/api/v1/search?tags=comment,story_<id>&query=<one word>&hitsPerPage=100` | `objectID` (key `hn:<id>`), `comment_text` (first line: company | role | location | terms), `created_at`. One word per query - several words return nothing, and the search is fuzzy, so filter the text. Worth reading in the first two weeks of a month |
+
+Answer a plain request but carry little in most fields (December 2026): We Work Remotely RSS
+`https://weworkremotely.com/remote-jobs.rss` (100 latest jobs of all fields, with region and
+text) and Remote OK `https://remoteok.com/api` (its terms ask for a link back to Remote OK).
+Blocked for plain requests: Wellfound and Jobgether (410), Remote.co, Hiring Cafe,
+EuropeRemotely, aijobs.net, CryptoJobsList and Ministry of Testing (403, Cloudflare), Y
+Combinator's Work at a Startup (406).
+
+## Public Telegram channels
+
+Some channels repost vacancies of one field, often before the big boards do. A public
+channel has a web preview that needs no account: `https://t.me/s/<channel>` - the newest
+20 posts, oldest first. One request per channel; no sign-in, never join a channel or write
+to it.
+
+- **Read.** Each post is a `div.tgme_widget_message_text` (HTML: turn `<br>` into line
+  breaks, drop tags); its time is the `<time datetime>` of the same message; its ID is the
+  last part of the `data-post="<channel>/<id>"` attribute. Key `tg:<channel>/<id>`.
+- **The vacancy is the link in the post.** Keep posts that name a role from the target
+  titles and link to the posting (an ATS page or a board); read that posting before
+  scoring, as for a remote board. A post with only a recruiter's contact is a lead to
+  mention, not a row.
+- **Quality varies.** Many channels are dead, mirror a board that is read anyway, or serve
+  another market; `candidate.md` names the channels worth reading.
+
+## Finding more company boards
+
+The watch list and board lists hold companies that someone found by hand. Larger sources
+of employers with a public board:
+
+- **Workable's all-customer XML feed** `https://www.workable.com/boards/workable.xml` - every
+  open job of every company on Workable, one `<job>` per job and location (`title`, `date`,
+  `referencenumber`, `url`, `company`, `city`, `state`, `country`, `remote`, `description`).
+  It answers only with `Accept-Encoding: gzip` (403 otherwise), ignores `Range`, and is
+  several hundred megabytes unpacked: at most once a day, a `HEAD` first to compare
+  `Last-Modified`, parsed as a stream (no file kept), filtered by title, `remote` and
+  country. Its terms of use were not checked - ask the user before it becomes a routine.
+- **Employer registries on GitHub.** `career-ops-hq/career-ops` keeps
+  `employers/boards/<ats>/*.ndjson` - tens of thousands of company → ATS → board
+  pointers across about 20 systems (`ats`, `board`, `careers_url`, `name`), licensed
+  CC BY 4.0: anything taken from it into a shared file names the source. Other repos
+  publish slug lists under non-commercial licences - fine for one person's search, not for
+  the kit. Use them to turn a company list into board endpoints; probe new boards a few
+  hundred a day, not all at once.
+
+Read a repository through the GitHub API or its raw files; never run its code.
 
 ## Reading pages with the browser tools
 

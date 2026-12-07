@@ -298,8 +298,8 @@ nothing. In such a run:
   contact, due dates and `attention:` lines, how many applications wait for a follow-up
   or for closing (`quiet:` / `stale:`), boards that were blocked.
 
-Pulse runs (below) are not scheduled runs in this sense: their files do not count toward
-"how many scheduled runs a day".
+Pulse runs and board-list runs (below) are not scheduled runs in this sense: their files do
+not count toward "how many scheduled runs a day".
 
 ## Pulse
 
@@ -307,7 +307,15 @@ Roles that fit often close within a day or two, so a full run twice a day can be
 When `candidate.md` has a "Pulse" entry, a short check runs between the full runs (usually a
 scheduled task, every hour or so). It reads only what needs no browser and no account: the
 RSS feeds named in that entry and the watch-list boards (`references/sources.md`). LinkedIn,
-Indeed and everything behind a sign-in stay with the full runs.
+Indeed and everything behind a sign-in stay with the full runs. The entry may also name
+Himalayas searches (JSON, `https://himalayas.app/jobs/api/search?...`), freehire searches
+(JSON, `https://freehire.me/api/v1/agent/jobs/search?...`) and public Telegram channels
+(`https://t.me/s/<channel>`): the script keeps only their titles that match the watch list's
+title words, and such a card comes from a remote board or an aggregator -
+`references/sources.md`, "Remote boards" and "Public Telegram channels": never recommended
+before the employer's own posting is read. List a freehire search before an RSS feed that it
+also covers (startup.jobs): the same job then keeps freehire's card, which carries the full
+text.
 
 ```bash
 <py> .claude/skills/career-job-hunt/scripts/pulse.py --cards <scratch folder>/pulse-cards.json
@@ -329,8 +337,13 @@ A pulse run:
    If it fails again, stop: no scoring, no `seen.json`, no notification - report the
    `attention:` line only. Known jobs must never come back as news.
 3. Each card: the posting text is in the cards file (`text`). When it is empty or ends with
-   `[TEXT CUT]`, read the posting with a plain request (web fetch or curl), never the
-   browser; if that fails too, the vacancy file starts with "EXCERPT". The same job from two
+   `[TEXT CUT]`, read the posting with a plain request (web fetch or curl) - for a Greenhouse
+   card the API, `https://boards-api.greenhouse.io/v1/boards/<slug>/jobs/<id>` (`content`),
+   since its link may be a company page that a plain request cannot read - never the
+   browser; if that fails too, the vacancy file starts with "EXCERPT". A Telegram card's text
+   is the post: read the posting it links to. A startup.jobs card carries a one-line summary
+   and the place, and its pages refuse plain requests: find the same job on the employer's
+   own board or in freehire (`source=startupjobs`). The same job from two
    sources (DOU and Djinni, a board and its company's own page) is one card with both links.
    A card without a company (Djinni feeds give none) gets one from its text or its public
    page, and `history.py match` runs again with it before the card is scored or notified.
@@ -351,6 +364,46 @@ A pulse run:
 7. Up to 10 descriptions per pulse; more cards are recorded `unread: budget` and the next
    pulse or full run reads them. A pulse never opens a browser, signs in, applies, messages
    or sends anything, even when the user is around.
+
+## Board-list run
+
+A company search (`career/companies/`) can leave far more employers worth watching than the
+hourly watch list should carry - for example every company of a region with a public job
+board. When `candidate.md` has an entry for such a list (the boards file, the remote boards,
+the report prefix, how often), a board-list run reads it, usually once a day as a scheduled
+task. Like the pulse it needs no browser and no account.
+
+```bash
+<py> .claude/skills/career-job-hunt/scripts/pulse.py --boards <boards file> --no-feeds --no-state --cards <scratch folder>/board-cards.json
+```
+
+The boards file is a JSON list of `{"name", "system", "slug"}` - the fields of a watch-list
+line, plus an optional `"company"`: the employer's name as it writes it, which the cards carry
+instead of the short `name`, so that `history.py` matches them with earlier rows - or `{"title_words": [...], "skip_words": [...], "boards": [...]}`; without its own
+title words the watch list's apply. The script reads Ashby, Lever, Greenhouse, Workable,
+Recruitee, Personio, HiBob, Screenloop, SmartRecruiters, Teamtailor, Breezy and Comeet boards
+(endpoints in `references/sources.md`, "Watch list"); a board of another system is named once in
+a `note:` line and left out - read it by hand or drop it from the file. A board-list run:
+
+1. Run the script, then read the remote boards that the entry names (`references/sources.md`,
+   "Remote boards"): one plain request per board and query, newest first, postings since the
+   previous report with the same prefix (at most 3 days), titles matching the title words.
+   Put those cards through `history.py match` too. "HISTORY FAILED": as in the pulse, step 2.
+2. Pre-filter on the card: a job tied to a country, city or office where the candidate cannot
+   work (on-site, hybrid, "Remote - United States") is recorded `excluded: location <where>`
+   without reading. The first run on a new list sees every open job of every board, and most
+   go this way; later runs see only what is new.
+3. The rest: steps 3-6 of a full run (read, filter, score, vacancy files, `seen.json`), then
+   `tracker.py sync`. About 25 descriptions per run; more are `unread: budget` and the next
+   board-list run reads them first. Eligibility is read on the posting, as for the watch list.
+4. Report: `career/job-search/<prefix>-<YYYY-MM-DD>.md` with the sections of a full report;
+   the second line starts with "Scheduled run" and says how many boards were read, open jobs,
+   matching titles and new cards. Row numbers carry the entry's letter (`B1`, `B2`, ...), so
+   that they never clash with a full report or the pulse. A board that failed goes into the
+   run notes with its error; a slug that fails on three runs in a row is named as a candidate
+   for removal from the boards file (the user decides).
+5. Notify as the pulse does (step 6), with the row's own number.
+6. Never a browser, a sign-in, an application, a message or any other send.
 
 ## Budget
 

@@ -12,6 +12,7 @@ not every hour.
 
 Usage (from the project root, with the kit's interpreter):
     python pulse.py [--project ROOT] [--hours 72] [--cards FILE] [--all] [--no-state]
+                    [--boards FILE] [--no-feeds]
 
 Output: a summary line, then one line per card
     TAG | key | title | company | published | url | location or salary [| what history.py knows]
@@ -21,11 +22,24 @@ UNCHECKED the line "HISTORY FAILED" follows the summary: nothing may be scored o
 from such a run. "attention:" lines name a feed or board that failed or a part of
 candidate.md that could not be read; "note:" lines name boards left to the full runs.
 --cards FILE writes the cards as JSON with the posting text when the source gives it
-(RSS descriptions; Ashby, Lever, Greenhouse, Recruitee, Personio, HiBob, Workable and
-Screenloop details); a text that was cut ends with "[TEXT CUT]".
+(RSS and Himalayas descriptions; Ashby, Lever, Greenhouse, Recruitee, Personio, HiBob,
+Teamtailor, Comeet, Workable, Screenloop and SmartRecruiters details; Breezy gives none);
+a text that was cut ends with "[TEXT CUT]".
+A Pulse feed may also be a Himalayas search (`https://himalayas.app/jobs/api/search?...`,
+JSON, not RSS), a freehire search (`https://freehire.me/api/v1/jobs/search?...` or
+`.../agent/jobs/search?...`, JSON) or a public Telegram channel's web preview
+(`https://t.me/s/<channel>`): their jobs are kept only when the title matches the watch
+list's title words.
 --all also lists the known cards with history.py's answer; --no-state reads and writes no
 state (for checking by hand). Feeds keep postings published within --hours (default 72);
 boards list open jobs only, so their jobs have no date window.
+--boards FILE reads the boards from a JSON file instead of the watch list - a list of
+{"name", "system", "slug"} (the same fields as a watch-list line; an optional "company" is the
+employer's name for the cards, otherwise they carry "name"), or {"title_words": [...],
+"skip_words": [...], "boards": [...]} with its own title words (without them the watch list's
+apply) and more words to skip (added to the Pulse entry's).
+--no-feeds skips the RSS feeds. Together they check a longer list of company boards once a
+day (for example the companies of a region), next to the hourly pulse.
 Exit code 0 = ran (failed sources are "attention:" lines), 2 = candidate.md or history.py
 missing.
 """
@@ -64,7 +78,9 @@ SHOW = ("new", "retry", "reopened", "unchecked")
 QUIET = ("retry", "reopened")
 HISTORY = Path(".claude/skills/career-apply/scripts/history.py")
 STATE = Path("career/job-search/pulse-state.json")
-SYSTEMS = ("ashby", "lever", "greenhouse", "workable", "recruitee", "personio", "hibob", "screenloop")
+SYSTEMS = ("ashby", "lever", "greenhouse", "workable", "recruitee", "personio", "hibob", "screenloop",
+           "smartrecruiters", "teamtailor", "breezy", "comeet")
+SR_PAGES = 10          # SmartRecruiters: at most this many pages of 100 jobs per board
 
 
 def fetch(url, headers=None):
@@ -224,10 +240,185 @@ def feed_key(link):
     djinni = re.search(r"djinni\.co/jobs/(\d+)-", link)
     if djinni:
         return f"djinni:{djinni.group(1)}", ""
+    startup = re.search(r"startup\.jobs/[^/?#]*?-(\d+)(?:[/?#]|$)", link)
+    if startup:
+        return f"startupjobs:{startup.group(1)}", ""
     return "", ""
 
 
+FREEHIRE_ATS = {"greenhouse": "https://job-boards.greenhouse.io/{0}/jobs/{1}", "lever": "https://jobs.lever.co/{0}/{1}",
+                "ashby": "https://jobs.ashbyhq.com/{0}/{1}", "workable": "https://apply.workable.com/{0}/j/{1}",
+                "smartrecruiters": "https://jobs.smartrecruiters.com/{0}/{1}", "teamtailor": "https://{0}/jobs/{1}"}
+
+
+def freehire_card(j, limit, url):
+    """One freehire row as a card, None when it is older than the window. Raises on a broken row."""
+    stamp = parse_time(j.get("posted_at") or j.get("created_at"))
+    if stamp and stamp < limit:
+        return None
+    source = str(j.get("source") or "").lower()
+    ext = str(j.get("external_id") or "")
+    found_url = re.search(r"https?://\S+", ext)
+    if found_url:                                         # '<board>:<URL>' or a bare URL
+        board, job_id = ext[:found_url.start()].rstrip(":"), found_url.group(0)
+    else:
+        board, _, job_id = ext.rpartition(":")
+    slug = str(j.get("public_slug") or "")
+    key, link = (f"freehire:{slug}" if slug else f"freehire:{source}:{ext}"), str(j.get("url") or "").strip()
+    found = re.search(r"himalayas\.app/companies/([^/?#]+)/jobs/([^/?#]+)", job_id)
+    if found:
+        key, link = f"himalayas:{found.group(1)}/{found.group(2)}", link or job_id
+    elif source == "djinni" and job_id.isdigit():
+        key, link = f"djinni:{job_id}", link or f"https://djinni.co/jobs/{job_id}/"
+    elif source == "dou" and job_id.isdigit():
+        key = f"dou:{job_id}"
+    elif source == "linkedin" and job_id.isdigit():
+        key, link = f"linkedin:{job_id}", link or f"https://www.linkedin.com/jobs/view/{job_id}/"
+    elif source == "startupjobs" and job_id.isdigit():
+        key = f"startupjobs:{job_id}"
+    elif source in FREEHIRE_ATS and board and job_id and not link:
+        host = board if source != "teamtailor" or "." in board else f"{board}.teamtailor.com"
+        link = FREEHIRE_ATS[source].format(host, job_id)
+    if not link and slug:
+        link = f"https://freehire.me/jobs/{slug}"
+    if key in ("freehire:", "freehire::") or not link:
+        raise ValueError("no job ID and no link")
+    company = j.get("company")
+    company = str(company.get("name") or "") if isinstance(company, dict) else str(company or "")
+    countries = [c for c in j.get("countries") or [] if isinstance(c, str)] if isinstance(j.get("countries"), list) else []
+    where = (", ".join(countries) if len(countries) <= 6     # long lists are freehire's guess, not the posting's
+             else ("ua and " if "ua" in countries else "") + f"{len(countries)} countries")
+    where += f" ({j.get('work_mode')})" if j.get("work_mode") else ""
+    reality = j.get("reality") if isinstance(j.get("reality"), dict) else {}
+    try:
+        reposts = int(reality.get("repost_count") or 0)
+    except (TypeError, ValueError):
+        reposts = 0
+    flags = [str(reality.get("class") or "")] + (["fake freshness"] if reality.get("fake_freshness") is True else []) \
+        + ([f"reposted {reposts}x"] if reposts > 1 else [])
+    where = "; ".join(part for part in (where.strip(), ", ".join(f for f in flags if f)) if part)
+    return {"key": key, "title": html.unescape(str(j.get("title") or "")).strip(), "company": company,
+            "url": link, "published": when(stamp.isoformat()) if stamp else "", "where": where,
+            "text": plain(str(j.get("description") or "")), "source": url}
+
+
+def read_freehire(url, hours):
+    """A freehire search (JSON, https://freehire.me/api/v1/jobs/search or .../agent/jobs/search).
+    Key freehire:<public_slug>, or the job's own board key when freehire took it from DOU, Djinni,
+    LinkedIn, Himalayas or startup.jobs. The link goes to the employer's posting when the ATS id
+    allows it, otherwise to the job's freehire page - never to the /api/v1/go/ redirect."""
+    data = json.loads(fetch(url))
+    rows = need(data, "data")
+    meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
+    limit = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
+    cards, broken = [], 0
+    for j in rows:
+        try:
+            card = freehire_card(j, limit, url) if isinstance(j, dict) else None
+            if not isinstance(j, dict):
+                broken += 1
+        except Exception:                                 # one odd row never costs the whole feed
+            broken += 1
+            continue
+        if card:
+            cards.append(card)
+    notes = [f"freehire dropped part of the query ({name}: {flat(json.dumps(meta[name]), 120)})"
+             for name in ("ignored_params", "ignored_values") if meta.get(name)]
+    if broken:
+        notes.append(f"{broken} row(s) could not be read and were skipped - the API format may have changed")
+    if not rows:
+        notes.append("the search returned no jobs - normal for a narrow query, check the address if it repeats")
+    return cards, len(rows), notes
+
+
+TG_TITLE = ("Job title", "Title", "Position", "Vacancy", "Role", "Вакансія", "Вакансия", "Позиція", "Позиция", "Посада",
+            "Должность")
+TG_COMPANY = ("Company name", "Company", "Компанія", "Компания")
+
+
+def tg_field(lines, names):
+    """The value of the first 'Label: value' line with one of the labels; emoji or bullets may lead."""
+    label = re.compile(rf"^[\W_]*(?:{'|'.join(re.escape(n) for n in names)})\s*:\s*", re.I)
+    for line in lines:
+        if label.match(line):
+            return label.sub("", line, count=1).strip()
+    return ""
+
+
+def read_telegram(url, hours):
+    """A public Telegram channel's web preview, https://t.me/s/<channel>: its newest ~20 posts.
+    Key tg:<channel>/<post id>. Title and company from 'Title:' / 'Company:' lines when the
+    post has them, else the first line; the link is the first one in the post that leaves
+    Telegram (usually the posting - the run still checks it), else the post itself."""
+    channel = re.search(r"t\.me/s/([A-Za-z0-9_]+)", url)
+    if not channel:
+        raise ValueError("not a channel preview address (https://t.me/s/<channel>)")
+    page = fetch(url)
+    blocks = re.split(r'(?=<div class="tgme_widget_message_wrap)', page)
+    limit = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
+    cards, total = [], 0
+    for block in blocks:
+        post = re.search(r'data-post="([^"/]+)/(\d+)"', block)
+        body = re.search(r'<div class="tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>', block, re.S)
+        if not post or not body or "service_message" in block:   # photos only, pins and other service posts
+            continue
+        total += 1
+        stamp = parse_time((re.search(r'<time datetime="([^"]+)"', block) or [None, None])[1])
+        if stamp and stamp < limit:
+            continue
+        text = plain(body.group(1))
+        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+        title = tg_field(lines, TG_TITLE) or (re.sub(r"^[\W_]+", "", lines[0]) if lines else "")
+        company = tg_field(lines, TG_COMPANY)
+        links = [html.unescape(h) for h in re.findall(r'href="(https?://[^"]+)"', body.group(1))
+                 if not re.match(r"https?://(t\.me|telegram\.(me|org))/", h)]
+        post_link = f"https://t.me/{post.group(1)}/{post.group(2)}"
+        cards.append({"key": f"tg:{post.group(1).lower()}/{post.group(2)}", "title": flat(title, 160),
+                      "company": flat(company, 80), "url": links[0] if links else post_link,
+                      "published": when(stamp.isoformat()) if stamp else "", "where": f"via {post_link}",
+                      "text": text, "source": url})
+    notes = [] if total else ["no posts found - the channel is private, empty or the page format changed"]
+    return cards, total, notes
+
+
+def read_himalayas(url, hours):
+    """A Himalayas search (JSON). Key himalayas:<companySlug>/<jobSlug>, the last parts of guid."""
+    data = json.loads(fetch(url))
+    rows = need(data, "jobs")
+    limit = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
+    cards = []
+    for j in rows:
+        stamp = j.get("pubDate")
+        if isinstance(stamp, (int, float)):               # epoch seconds today; milliseconds would be > 1e11
+            stamp = dt.datetime.fromtimestamp(stamp / 1000 if stamp > 1e11 else stamp, dt.timezone.utc)
+        else:
+            stamp = parse_time(stamp)
+        if stamp and stamp < limit:
+            continue
+        link = (j.get("guid") or j.get("applicationLink") or "").strip()
+        found = re.search(r"himalayas\.app/companies/([^/?#]+)/jobs/([^/?#]+)", link)
+        countries = [c for c in j.get("locationRestrictions") or [] if isinstance(c, str) and c]
+        where = "worldwide" if not countries else (
+            ", ".join(countries) if len(countries) <= 4 else
+            ("Ukraine and " if "Ukraine" in countries else "") + f"{len(countries)} countries")
+        if j.get("minSalary") or j.get("maxSalary"):
+            where += f"; {j.get('minSalary') or '?'}-{j.get('maxSalary') or '?'} {j.get('currency') or ''}"
+            where += f" ({j['salaryPeriod']})" if j.get("salaryPeriod") else ""
+        cards.append({"key": f"himalayas:{found.group(1)}/{found.group(2)}" if found else f"feed:{link}",
+                      "title": html.unescape(j.get("title") or "").strip(), "company": j.get("companyName") or "",
+                      "url": link, "published": when(stamp.isoformat()) if stamp else "", "where": where,
+                      "text": plain(j.get("description") or j.get("excerpt") or ""), "source": url})
+    notes = [] if rows else ["the search returned no jobs - check the address"]
+    return cards, len(rows), notes
+
+
 def read_feed(url, hours):
+    if re.match(r"https://(www\.)?himalayas\.app/jobs/api/", url):
+        return read_himalayas(url, hours)
+    if re.match(r"https://(www\.)?freehire\.me/api/", url):
+        return read_freehire(url, hours)
+    if re.match(r"https://t\.me/s/", url):
+        return read_telegram(url, hours)
     root = ET.fromstring(fetch(url))
     if root.tag.lower() != "rss" and root.find("channel") is None:
         raise ValueError(f"not an RSS feed (root element <{root.tag}>)")
@@ -250,6 +441,16 @@ def read_feed(url, hours):
         company, extra = slug, ""
         if key.startswith("dou:"):
             title, company, extra = dou_title(title, slug)
+        elif key.startswith("startupjobs:"):              # '<role> at <company>'; the text ends with the place
+            parts = title.split(" at ")                   # pick the split whose company matches the link's slug
+            if len(parts) > 1:
+                tail = re.sub(r"-\d+$", "", urllib.parse.urlsplit(link).path.strip("/"))
+                cut = next((i for i in range(1, len(parts)) if squash(tail).endswith(squash(" at ".join(parts[i:])))),
+                           len(parts) - 1)
+                title, company = " at ".join(parts[:cut]), " at ".join(parts[cut:])
+            link = link.split("?")[0]
+            summary = plain(item.findtext("description") or "").splitlines()
+            extra = summary[-1] if len(summary) > 1 and len(summary[-1]) < 120 else ""
         cards.append({"key": key or f"feed:{link}", "title": title, "company": company, "url": link,
                       "published": when(published), "where": extra,
                       "text": plain(item.findtext("description") or ""), "source": url})
@@ -308,10 +509,10 @@ def board_jobs(system, slug):
                             + (f" ({j.get('workplaceType')})" if j.get("workplaceType") else ""), j.get("createdAt"),
                             plain("\n".join([j.get("descriptionPlain") or "", lists, j.get("additionalPlain") or ""]))))
         return jobs
-    if system == "greenhouse":
-        data = json.loads(fetch(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true"))
+    if system == "greenhouse":                            # no content=true: big boards are megabytes; text in details()
+        data = json.loads(fetch(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs"))
         return [job(j.get("id"), j.get("title"), j.get("absolute_url"), (j.get("location") or {}).get("name", ""),
-                    j.get("first_published") or j.get("updated_at"), plain(j.get("content")))
+                    j.get("first_published") or j.get("updated_at"))
                 for j in need(data, "jobs")]
     if system == "workable":
         data = json.loads(fetch(f"https://apply.workable.com/api/v1/widget/accounts/{slug}"))
@@ -352,6 +553,69 @@ def board_jobs(system, slug):
         posts = json_after(html.unescape(fetch(f"https://app.screenloop.com/careers/{slug}")), '"jobPosts":')
         return [job(p.get("id"), p.get("name"), f"https://app.screenloop.com/careers/{slug}/job_posts/{p.get('id')}",
                     (p.get("location") or {}).get("name", "")) for p in posts if isinstance(p, dict)]
+    if system == "smartrecruiters":
+        # slug "<company>" or "<company>/<country code>": the code keeps one country's jobs of a big board
+        company, _, country = slug.partition("/")
+        only = f"&country={urllib.parse.quote(country.lower())}" if country else ""
+        jobs = []
+        for page in range(SR_PAGES):
+            data = json.loads(fetch(f"https://api.smartrecruiters.com/v1/companies/{company}/postings"
+                                    f"?limit=100&offset={page * 100}{only}"))
+            rows = need(data, "content")
+            for j in rows:
+                loc = j.get("location") or {}
+                where = loc.get("fullLocation") or ", ".join(x for x in (loc.get("city"), loc.get("country")) if x)
+                where += " (remote)" if loc.get("remote") else " (hybrid)" if loc.get("hybrid") else ""
+                jobs.append(job(j.get("id"), j.get("name"), f"https://jobs.smartrecruiters.com/{company}/{j.get('id')}",
+                                where, j.get("releasedDate")))
+            if not rows or len(jobs) >= (data.get("totalFound") or 0):
+                break
+        return jobs
+    if system == "teamtailor":
+        host = slug if "." in slug else f"{slug}.teamtailor.com"
+        root = ET.fromstring(fetch(f"https://{host}/jobs.rss"))
+        if root.find("channel") is None:
+            raise ValueError(f"not a Teamtailor job feed (root element <{root.tag}>)")
+        ns = {"tt": "https://teamtailor.com/locations"}
+        jobs = []
+        for item in root.iter("item"):
+            link = item.findtext("link") or ""
+            found = re.search(r"/jobs/(\d+)", link)
+            places = [loc.findtext("tt:name", "", ns) for loc in item.findall("tt:locations/tt:location", ns)]
+            remote = (item.findtext("remoteStatus") or "").strip()
+            jobs.append(job(found.group(1) if found else item.findtext("guid"), item.findtext("title"), link,
+                            "; ".join(p for p in places if p) + (f" (remote: {remote})" if remote and remote != "none" else ""),
+                            item.findtext("pubDate"), plain(item.findtext("description"))))
+        return jobs
+    if system == "breezy":                                # the list has no text; the run reads the page
+        data = json.loads(fetch(f"https://{slug}.breezy.hr/json"))
+        if not isinstance(data, list):
+            raise ValueError("the answer is not a list - the API format changed")
+        jobs = []
+        for j in data:
+            places = j.get("locations") or [j.get("location") or {}]
+            where = "; ".join(", ".join(x for x in (p.get("city"), (p.get("country") or {}).get("name")) if x)
+                              + (" (remote)" if p.get("is_remote") else "") for p in places if isinstance(p, dict))
+            jobs.append(job(j.get("id"), j.get("name"), j.get("url"), where, j.get("published_date")))
+        return jobs
+    if system == "comeet":                                # slug "<company>/<company uid>" as in comeet.com/jobs/...
+        page = fetch(f"https://www.comeet.com/jobs/{slug}")
+        found = re.search(r"COMPANY_POSITIONS_DATA\s*=\s*\[", page)
+        if not found:
+            raise ValueError("COMPANY_POSITIONS_DATA = [...] not found - the page format changed")
+        posts, _ = json.JSONDecoder().raw_decode(page, found.end() - 1)
+        jobs = []
+        for p in posts if isinstance(posts, list) else []:
+            if not isinstance(p, dict):
+                continue
+            loc = p.get("location") or {}
+            where = ", ".join(x for x in (loc.get("city"), loc.get("name")) if x)
+            where += f" ({p.get('workplace_type')})" if p.get("workplace_type") else ""
+            text = "\n".join(f"{d.get('name') or ''}\n{plain(d.get('value') or '')}"
+                             for d in (p.get("custom_fields") or {}).get("details") or [] if isinstance(d, dict))
+            jobs.append(job(p.get("uid"), p.get("name"), p.get("url_active_page") or p.get("url_comeet_hosted_page"),
+                            where, p.get("time_updated"), plain(text)))
+        return jobs
     raise LookupError(f"system '{system}' is not read by the pulse")
 
 
@@ -364,6 +628,13 @@ def details(system, slug, job_id, url):
         return plain("\n".join(data.get(k) or "" for k in ("description", "requirements", "benefits"))), where
     if system == "screenloop":
         return plain(json_after(html.unescape(fetch(url)), '"description":')), ""
+    if system == "greenhouse":
+        data = json.loads(fetch(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs/{job_id}"))
+        return plain(data.get("content")), ""
+    if system == "smartrecruiters":
+        data = json.loads(fetch(f"https://api.smartrecruiters.com/v1/companies/{slug.partition('/')[0]}/postings/{job_id}"))
+        sections = ((data.get("jobAd") or {}).get("sections") or {}).values()
+        return plain("\n".join(f"{s.get('title') or ''}\n{s.get('text') or ''}" for s in sections if isinstance(s, dict))), ""
     return "", ""
 
 
@@ -374,11 +645,14 @@ def read_board(board, titles, skip):
         title = flat(item["title"], 200)
         if not titles.search(title) or (skip and skip.search(title)):
             continue
-        cards.append({"key": f"web:{board['name']}/{item['id']}", "title": title, "company": board["name"],
+        cards.append({"key": f"web:{board['name']}/{item['id']}", "title": title,
+                      "company": board.get("company") or board["name"],
                       "url": item["url"] or "", "published": when(item["published"]), "where": flat(item["where"], 120),
                       "text": item["text"] or "", "source": f"{board['name']} ({board['system']})",
                       "fetch": [board["system"], board["slug"], item["id"]] if not item["text"] else None})
-    return cards, len(jobs), []
+    notes = [f"board {board['name']} (smartrecruiters {board['slug']}): only the first {SR_PAGES * 100} jobs were read"] \
+        if board["system"] == "smartrecruiters" and len(jobs) >= SR_PAGES * 100 else []
+    return cards, len(jobs), notes
 
 
 # ---------------------------------------------------------------- history and state
@@ -444,6 +718,8 @@ def main():
     ap.add_argument("--cards", help="write the cards as JSON to this file")
     ap.add_argument("--all", action="store_true", help="also list known cards with history.py's answer")
     ap.add_argument("--no-state", action="store_true", help="read and write no state (checking by hand)")
+    ap.add_argument("--boards", help="read the company boards from this JSON file instead of the watch list")
+    ap.add_argument("--no-feeds", action="store_true", help="read no RSS feeds, only boards")
     args = ap.parse_args()
     project = Path(args.project).resolve()
     candidate = project / "career" / "candidate.md"
@@ -453,9 +729,47 @@ def main():
         sys.exit(2)
 
     feeds, skip, titles, boards, problems, notes = read_config(candidate)
+    if args.no_feeds:
+        feeds = []
+        problems = [p for p in problems if "Pulse" not in p]
+    label = "watch list"
+    if args.boards:
+        try:
+            listed = json.loads(Path(args.boards).read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as exc:
+            print(f"error: {args.boards}: {flat(exc, 200)}", file=sys.stderr)
+            sys.exit(2)
+        if isinstance(listed, dict):                      # {"title_words": [...], "skip_words": [...], "boards": [...]}
+            for name in ("title_words", "skip_words"):
+                if listed.get(name) is not None and not isinstance(listed[name], list):
+                    print(f"error: {args.boards}: {name} must be a list of words", file=sys.stderr)
+                    sys.exit(2)
+            if listed.get("title_words"):
+                titles = pattern([str(w) for w in listed["title_words"]])
+            extra = pattern([str(w) for w in listed.get("skip_words") or []])
+            if extra:
+                skip = re.compile("|".join(p.pattern for p in (skip, extra) if p), re.I)
+            listed = listed.get("boards")
+        if not isinstance(listed, list):
+            print(f"error: {args.boards}: expected a list of boards or {{\"boards\": [...]}}", file=sys.stderr)
+            sys.exit(2)
+        boards = [{"name": str(b.get("name") or "").strip(), "system": str(b.get("system") or "").strip().lower(),
+                   "slug": str(b.get("slug") or "").strip(), "company": str(b.get("company") or "").strip()}
+                  for b in listed if isinstance(b, dict) and b.get("name")]
+        problems = [p for p in problems if "Watch list" not in p] if titles else problems
+        notes = [n for n in notes if "Watch list" not in n]
+        label = f"boards ({Path(args.boards).name})"
     readable = [b for b in boards if b["slug"] and b["system"] in SYSTEMS] if titles else []
-    for b in boards:
-        if titles and b not in readable:
+    if args.boards and not titles:
+        problems.append(f"{label}: no title words (the file's title_words or the Watch list's 'Title words: ...') "
+                        "- no board is read")
+    skipped = [b for b in boards if titles and b not in readable]
+    if args.boards and skipped:                           # a boards file is read only here: name them once
+        notes.append(f"{len(skipped)} board(s) not read by this script (no slug or another system): "
+                     + ", ".join(f"{b['name']} ({b['system'] or '?'})" for b in skipped[:20])
+                     + (" ..." if len(skipped) > 20 else ""))
+    else:
+        for b in skipped:
             notes.append(f"{b['name']}: {b['system'] or 'no system'} board - left to the full runs")
     cards, counts, jobs_total = [], [], 0
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=6)
@@ -469,6 +783,10 @@ def main():
             continue
         problems += [f"feed {url}: {n}" for n in feed_notes]
         fresh = [c for c in found if not (skip and skip.search(c["title"]))]
+        if re.search(r"himalayas\.app/|freehire\.me/|t\.me/s/", url):   # mixed fields: keep fitting titles only
+            if not titles:
+                problems.append(f"feed {url}: no title words (Watch list 'Title words: ...') - its jobs are not kept")
+            fresh = [c for c in fresh if titles and titles.search(c["title"])]
         counts.append(f"{urllib.parse.urlsplit(url).netloc} {len(fresh)}/{total}")
         cards += fresh
     for future, b in board_futures.items():
@@ -522,7 +840,7 @@ def main():
         c.pop("fetch", None)
 
     stamp = dt.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
-    print(f"pulse {stamp} | feeds: {', '.join(counts) or 'none'} | watch list: {len(readable)} boards, "
+    print(f"pulse {stamp} | feeds: {', '.join(counts) or 'none'} | {label}: {len(readable)} boards, "
           f"{jobs_total} open jobs | cards {len(cards)} | to look at {len(show)}"
           + (f" | quiet repeats {quiet}" if quiet else ""))
     if failed:
