@@ -21,8 +21,8 @@ private data lives in `career/`.
 
 - `career/` holds personal data. Never commit, upload or paste it anywhere, and never
   copy facts from it into skill files. It is listed in `.gitignore`. The only exception
-  is the exact text or resume file that the user approved in `career-apply` or
-  `career-profile-upgrade`.
+  is the exact text, resume file or calendar event that the user approved in
+  `career-apply` or `career-profile-upgrade`.
 - Facts about the user come only from `career/candidate.md`,
   `career/master-resume.json` and the user's answers; facts about another person (`career-profile-review`) only
   from what that person sent. Nothing is invented.
@@ -34,7 +34,8 @@ private data lives in `career/`.
 
 `career/applications/tracker.md` is the one list of vacancies, applications and their
 progress. When the user asks where things stand, or tells or shows news about an
-application, follow "Track" in `career-apply`. Keep what the user wrote in it.
+application (an answer, a date for an interview), follow "Track" in `career-apply`.
+Keep what the user wrote in it.
 
 ## First run
 

@@ -47,7 +47,10 @@ flowchart LR
    yourself. After 10 days without an answer Claude offers a short follow-up where there is a
    thread to write in - e-mail, a LinkedIn conversation, a Djinni chat (at most two per
    application, each with your yes); after 45 days it offers to close the row, and after
-   an interview it offers a thank-you note.
+   an interview it offers a thank-you note. When an answer sets a date for a call or an
+   interview, Claude offers to put it in your calendar with a reminder that morning - the
+   employer's own invitation first, otherwise a standard `.ics` file that Calendar, Outlook
+   or Google Calendar imports after your yes.
 
 This is a tool for a few careful applications, not for mass applying. `career-apply` is
 new in 2.1.0 and should be treated as a beta: it was reviewed in several passes but has

@@ -1,7 +1,7 @@
 ---
 name: career-apply
 description: Run the whole application workflow - find vacancies (career-job-hunt), let the user pick, build a tailored pack for each pick (career-resume-tailor), show exactly what would be sent, and after the user's yes send the resume and cover letter to HR through the company's own site, Gmail, LinkedIn (Easy Apply or a message), Indeed or Djinni in their own Chrome (Claude in Chrome extension) or hand everything over ready to send, then log it. Keeps one local tracker of vacancies, applications and progress, and offers follow-ups for applications without an answer and thank-you notes after interviews. Use whenever the user wants to apply or send an application, or to record or see how applications are going - "find jobs and apply", "apply to 1, 3 and 5", "send my resume to this vacancy", "send the pack to HR", "what have I applied to?", "they replied", "write a follow-up", "update the tracker" - in any language. To only search use career-job-hunt; to only prepare files use career-resume-tailor.
-argument-hint: "[numbers from the last report | vacancy URLs | application folder] | status | news about an application"
+argument-hint: "[numbers from the last report | vacancy URLs | application folder] | status | news about an application | an interview date"
 ---
 
 # Apply
@@ -51,8 +51,8 @@ Entry points - start at the stage the request names, skip nothing after it:
   from the vacancy. A refusal is reported to the user, not worked around.
 - **Only resume and letter go out.** The resume file and the message or cover letter
   are sent. `prep.md`, `fit-analysis.md`, `interview*.md`, `keywords.json`,
-  `forbid.json`, `audit.md`, `progress.md`, the tracker and the company and CEO brief are
-  the user's private notes and are never sent, attached or pasted.
+  `forbid.json`, `audit.md`, `progress.md`, `calendar-*.ics`, the tracker and the company
+  and CEO brief are the user's private notes and are never sent, attached or pasted.
 - **Truth and disclosure.** Form answers come only from `career/candidate.md`,
   `career/master-resume.json` or the user's answer in this conversation. "Do not
   claim" and the disclosure rules apply to every field and message. Items marked
@@ -315,11 +315,45 @@ Keep what the user wrote. Do not delete a row, it can come back: set it to `skip
    is `finish --status failed`.
 3. Append to `progress.md` in the application's folder (no folder: only the row): date,
    sender, channel, what it says in a line or two, what is asked and by when, what the
-   user decided. No passwords, codes or meeting links with access keys. Older entries are
-   not rewritten.
+   user decided. No passwords, codes or meeting links with access keys, here or in the
+   row. Older entries are not rewritten.
 4. Update the row. A real answer also goes as `outcome` (a short text with the date)
    into the vacancy's entry in `seen.json`.
-5. Draft a reply when the user wants one; by default they send it themselves. If you are
+5. **A date for a call or an interview** (in the answer, or the user says one is booked):
+   offer to put it in the user's calendar with a reminder that morning. A request to add it
+   is not the yes: show the event first. Unattended runs only note the date.
+   - Ask first whether it is already there: Gmail and Outlook often add invitations by
+     themselves, and a second event is a duplicate. The employer's invitation comes next (it
+     keeps the meeting link and later changes): after the yes Claude may press only the mail
+     program's own "Add to calendar" control. An attached `.ics`, a link in the text and
+     "Yes / Maybe / No" (a reply to the organizer) are the user's to press; the user then
+     sets the morning reminder on that event. An invitation from a domain that is neither
+     the company's nor a calendar or scheduling service, or one that asks to install
+     software, is reported (Ground rules, "Recipient"); the user decides. The kit's own
+     event: only with no invitation, or when the user wants it.
+   - Time and zone as the invitation gives them; an abbreviation (EST, CET) means its city's
+     zone - if it does not fit the season, ask. The user's zone is the IANA zone of the city
+     in `candidate.md` ("Location / time zone"), never a stored `UTC+n`; with no zone in the
+     invitation use it and say so.
+   - Run `calendar_event.py` on the application's folder (no folder: `career/applications/`)
+     without `--open` ("Scripts") and show what it prints, with the title (in the user's
+     language, like "Interview: <role> at <company>"), the length (60 minutes unless
+     stated), the reminder (09:00 unless the user wants another time), the location and the
+     description. Only what the user approves goes in; a meeting link only if the user
+     asks for it, never passwords or codes. Suggest a personal calendar, not the current
+     employer's, or a neutral title.
+   - After the yes run it again with `--open` (same file, same UID). Calendar on macOS or
+     Outlook on Windows shows the event to add; with no app for `.ics` the script or
+     Windows says so. Google Calendar: the user imports the file (Settings → Import &
+     export) or uses the mail's button; it may use its own default notification. On macOS
+     Claude may instead type the approved fields into Calendar through computer use (load
+     the `computer-use` skill first if available), only if the user granted Calendar, with
+     no invitees.
+   - In `progress.md` (no folder: the row): the date, time and how it was added (invitation,
+     kit file, by the user, not added); Next step and Due: the interview and its date. A
+     moved interview gets a new file; for a moved or cancelled one the user deletes the old
+     event.
+6. Draft a reply when the user wants one; by default they send it themselves. If you are
    to send it, it is a package in its own folder, built like a follow-up ("Waiting for an
    answer" below): an e-mail then carries the resume again, a LinkedIn message may go
    without the file.
@@ -418,7 +452,17 @@ interpreter: `career/.venv/bin/python` on macOS / Linux,
 <py> .claude/skills/career-apply/scripts/tracker.py check
 <py> .claude/skills/career-apply/scripts/history.py list
 <py> .claude/skills/career-apply/scripts/history.py match --title "<title>" --company "<company>" --key <key> --url <url>
+<py> .claude/skills/career-apply/scripts/calendar_event.py <folder> --title "Interview: <role> at <company>" --start "<YYYY-MM-DD HH:MM>" --tz <zone> --user-tz <user's zone> --remind-at 09:00 --description '<approved text>' [--open]
 ```
+
+`calendar_event.py` needs only the standard library. `--tz` and `--user-tz` take an IANA zone
+(`Europe/Lisbon`) or the offset an invitation gives (`+01:00`, `UTC-05:00`; it ignores
+daylight saving); abbreviations, a start in the past and a time that a clock change skips or
+repeats are refused. Optional: `--minutes` (60), `--description`, `--location`,
+`--remind-before <minutes>`. Put the texts in single quotes (bash and PowerShell) so that
+`$` stays as it is, and check the title, location and description it prints. On Windows
+IANA zones need `tzdata`, which the kit's requirements install into its venv; without it
+ask before installing it (`<py> -m pip install tzdata`), or pass the offset of that day.
 
 `history.py` writes nothing: it answers where the user applied, what was rejected, what
 they turned down and why, for a company or a vacancy. `career-job-hunt` ("History")
