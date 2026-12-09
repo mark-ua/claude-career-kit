@@ -1,4 +1,4 @@
-# Preparation pack (`prep.md`)
+# Preparation pack (`<Company>_<Role>_prep.md`)
 
 Written for the candidate, in their language. It should be usable the evening before
 an interview: scannable, prioritized, with links.

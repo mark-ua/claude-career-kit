@@ -50,9 +50,10 @@ Entry points - start at the stage the request names, skip nothing after it:
 - **Never bend the data to pass a check.** Keys, titles, companies and links are copied
   from the vacancy. A refusal is reported to the user, not worked around.
 - **Only resume and letter go out.** The resume file and the message or cover letter
-  are sent. `prep.md`, `fit-analysis.md`, `interview*.md`, `keywords.json`,
-  `forbid.json`, `audit.md`, `progress.md`, `calendar-*.ics`, the tracker and the company
-  and CEO brief are the user's private notes and are never sent, attached or pasted.
+  are sent. The prep file (`<Company>_<Role>_prep*.md` or `prep.md`), `fit-analysis.md`,
+  `interview*.md`, `keywords.json`, `forbid.json`, `audit.md`, `progress.md`,
+  `calendar-*.ics`, the tracker and the company and CEO brief are the user's private
+  notes and are never sent, attached or pasted.
 - **Truth and disclosure.** Form answers come only from `career/candidate.md`,
   `career/master-resume.json` or the user's answer in this conversation. "Do not
   claim" and the disclosure rules apply to every field and message. Items marked
@@ -262,7 +263,7 @@ ask whether it was sent and record `sent` or `failed`.
 |---|---|---|---|---|---|
 
 Then: what the user must finish by hand, gaps worth studying before a reply comes
-(from `prep.md`, when the pack has one), and an offer of a mock interview. Save answers
+(from the prep file, when the pack has one), and an offer of a mock interview. Save answers
 worth reusing through the write protocol in `.claude/skills/career-setup/SKILL.md`, only
 when the user agrees. Do not promise to write to the employer later; the tracker brings
 quiet applications back by itself (stage 7, "Waiting for an answer").

@@ -80,8 +80,11 @@ PRESENT = re.compile(r"present|présent|current|now\b|today|\bdate\b|ongoing|heu
                      r"|сейчас|тепер|нині|сьогодн|[-–—+]\s*$", re.I)
 SINCE = re.compile(r"\s*(?:since|from|seit|depuis|desde|з|із|від|с|от)\s", re.I)
 YEAR = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
-PRIVATE_FILE = re.compile(r"(?:[a-z]+[-_ ])?(?:prep|interview|fit[-_ ]?analysis|keywords?|forbid|vacancy|study|brief"
-                          r"|notes|cover[-_ ]?letter)(?:[-_ ]|$)", re.I)
+PRIVATE_WORD = (r"(?:prep|interview|fit[-_ ]?analysis|keywords?|forbid|vacancy|study|brief"
+                r"|notes|cover[-_ ]?letter)")
+# A private note starts with one of these words (prep, cover-letter, interview-session-...) or
+# ends with it after an underscore, as the prep file does: <Company>_<Role>_prep, <Company>_<Role>_prep.<lang>.
+PRIVATE_FILE = re.compile(rf"(?:[a-z]+[-_ ])?{PRIVATE_WORD}(?:[-_ .]|$)|.*_{PRIVATE_WORD}(?:\.[a-z]{{2,3}})?$", re.I)
 PLACEHOLDER = re.compile(r"\[[^\[\]\n]{1,200}\](?!\()|\{\{?[^{}\n]{1,40}\}\}?|<(?![^<>]*(?:@|://))[A-Za-z/][^<>\n]{0,40}>"
                          r"|\bTODO\b|\bTBD\b|_{3,}")
 MARKDOWN = re.compile(r"^#{1,6}\s|^```|\*\*|\]\(|^subject\s*:", re.I | re.M)

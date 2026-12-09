@@ -1,7 +1,8 @@
 # Mock interview
 
 Run only when the user asks. Base it on the application folder for that vacancy
-(`vacancy.md`, `fit-analysis.md`, `resume.json`, `prep.md`). If the request does not
+(`vacancy.md`, `fit-analysis.md`, `resume.json`, and the prep file
+`<Company>_<Role>_prep.md`, or `prep.md` in an older pack). If the request does not
 name the vacancy, list the folders in `career/applications/` and ask which one. If
 the folder or any of these four files is missing, run the main workflow first
 (steps 1-6) - the interview is built on all of them.
@@ -55,7 +56,7 @@ hiring manager).
 - Mix difficulty: start easy, include at least two gap questions and one resume probe.
 - If the user wants a no-interruptions run, hold feedback until the end.
 - Finish with a debrief: overall score, the three strongest answers, the three topics
-  to work on (link to the "Learn"/"Refresh" items in `prep.md`), and filler habits
+  to work on (link to the "Learn"/"Refresh" items in the prep file), and filler habits
   noticed (too long, no numbers, vague "we").
 - Offer to save the transcript with feedback to `interview-session-<date>.md` in the
   application folder.
