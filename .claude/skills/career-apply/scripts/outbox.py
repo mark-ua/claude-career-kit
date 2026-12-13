@@ -54,7 +54,8 @@ sys.dont_write_bytecode = True                    # no __pycache__ inside the sk
 CHECKER = Path(__file__).resolve().parents[2] / "career-resume-tailor" / "scripts" / "check_resume.py"
 sys.path.insert(0, str(CHECKER.parent))
 try:
-    from check_resume import ECHO_WORDS, LEGAL, bare_parts, echo_lifts, forbidden, keyword_terms, norm, term_groups
+    from check_resume import (ECHO_WORDS, LEGAL, LEGAL_AFTER, LEGAL_WORDS, bare_parts, echo_lifts, forbidden,
+                              keyword_terms, norm, term_groups)
 except ImportError:
     sys.exit(f"error: {CHECKER} is missing or older than career-apply - install both skills from the same "
              "version of the kit")
@@ -63,7 +64,7 @@ CHANNELS = ("company-site", "gmail", "linkedin-easy-apply", "linkedin-message", 
 STATUSES = ("prepared", "approved", "sending", "sent", "failed", "unconfirmed", "handed-off")
 TAKEN = ("sending", "sent", "unconfirmed")        # may already be with the employer
 FINISH_FROM = {                                   # which results can be recorded from where
-    "prepared": ("handed-off", "sent"), "approved": ("handed-off", "sent"),
+    "prepared": ("handed-off", "sent"), "approved": ("handed-off", "sent", "failed"),   # failed: it will not go out
     "sending": ("sent", "failed", "unconfirmed", "handed-off"),
     "unconfirmed": ("sent", "failed"), "handed-off": ("sent", "failed"),
     "failed": ("handed-off", "sent", "failed"), "sent": ("sent", "failed")}
@@ -74,8 +75,13 @@ FIELDS = {"vacancy", "channel", "from", "recipient", "subject", "message_file", 
           "form_answers", "repeat_reason"}
 EMAIL = re.compile(r"[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 TRACKING = re.compile(r"utm_|gh_src$|trk|ref|src|source$|from$|tk$|lipi|alternatechannel|position$|pagenum", re.I)
-NOT_A_NAME = LEGAL | {"the", "com"}
+NOT_A_NAME = LEGAL | {"the", "com", "ооо", "тоо", "тзов", "прат", "пат", "зат", "ат", "ао", "пао", "пп", "чп", "фоп",
+                      "ип"}                       # in Cyrillic the legal form comes first: ПрАТ «Нортвінд»
+AFTER_NAME = LEGAL_AFTER - LEGAL               # legal forms at the end of a name (check_resume.py keeps the table)
+                                                  # only ("Contoso KG"); a name may start with such a word
+DOTTED = re.compile(r"(?<!\w)\w(?:\.\w)+\.?(?!\w)")                    # S.A., B.V., L.L.C. are SA, BV, LLC
 ANONYMOUS = {"", "confidential", "anonymous", "stealth", "stealthstartup", "undisclosed"}
+FILLER = {"company", "employer", "client", "mode", "startup"}   # "Confidential Company", "Stealth Mode": still hidden
 PRESENT = re.compile(r"present|présent|current|now\b|today|\bdate\b|ongoing|heute|aujourd|actual|настоящ|наст\."
                      r"|сейчас|тепер|нині|сьогодн|[-–—+]\s*$", re.I)
 SINCE = re.compile(r"\s*(?:since|from|seit|depuis|desde|з|із|від|с|от)\s", re.I)
@@ -104,7 +110,8 @@ def read_json(path):
 def save(path, data):
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+                       errors="backslashreplace")  # half an emoji (\ud83d) is written back as the escape it was
         for attempt in range(6):
             try:
                 os.replace(tmp, path)
@@ -188,8 +195,15 @@ def title_key(text):
 
 
 def company_key(name):
-    words = re.sub(r"[\W_]+", " ", plain(name)).split()
-    return "".join(w for w in words if w not in NOT_A_NAME) or "".join(words)
+    text = DOTTED.sub(lambda m: m.group(0).replace(".", ""), LEGAL_WORDS.sub(" ", plain(name)))
+    words = re.sub(r"[\W_]+", " ", text).split()
+    hidden = [w for w in words if w in ANONYMOUS]
+    if hidden and set(words) <= ANONYMOUS | FILLER | NOT_A_NAME:
+        return hidden[0]                          # a hidden employer, whatever words go with it
+    kept = [w for w in words if w not in NOT_A_NAME]
+    while len(kept) > 1 and kept[-1] in AFTER_NAME:   # "Fabrikam GmbH & Co. KG", "Contoso Pty Ltd"
+        kept.pop()
+    return "".join(kept) or "".join(words)
 
 
 def alike(a, b):
@@ -265,6 +279,14 @@ def app_folders(root):
     return sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith("."))
 
 
+def hidden_twin(a, b):
+    """Two postings of a hidden employer ("Confidential Company") with the same title: they cannot be told
+    apart by name, so they may be one posting on two boards - or two separate openings."""
+    title = title_key(a.get("title"))
+    return bool(title) and title == title_key(b.get("title")) \
+        and company_key(a.get("company")) in ANONYMOUS and company_key(b.get("company")) in ANONYMOUS
+
+
 def duplicates(folder, vacancy, repeat):
     problems, notes = [], []
     hard = notes if repeat else problems
@@ -290,6 +312,9 @@ def duplicates(folder, vacancy, repeat):
                 f"this job was handed off to the user: {path.name} - ask whether they sent it")
         elif same_name(vacancy.get("company"), theirs.get("company")):
             notes.append(f"another application to the same company: {path.name} ({status})")
+        elif hidden_twin(vacancy, theirs):
+            notes.append(f"{path.name}: the same title at a hidden employer ({status}) - ask the user whether "
+                         "it is the same job")
     try:
         seen = read_seen(folder)
     except Broken as exc:
@@ -304,6 +329,8 @@ def duplicates(folder, vacancy, repeat):
             hard.append(f"already applied to this job - {text}")
         elif same_name(vacancy.get("company"), theirs["company"]):
             notes.append(f"same company - {text}")
+        elif hidden_twin(vacancy, theirs):
+            notes.append(f"the same title at a hidden employer - {text} - ask the user whether it is the same job")
     return problems, notes
 
 
@@ -315,32 +342,75 @@ def read_seen(folder):
     return seen
 
 
+MONTH_NUMBER = {name: number for number, names in enumerate((
+    ("jan", "january"), ("feb", "february"), ("mar", "march"), ("apr", "april"), ("may",), ("jun", "june"),
+    ("jul", "july"), ("aug", "august"), ("sep", "sept", "september"), ("oct", "october"), ("nov", "november"),
+    ("dec", "december")), 1) for name in names}
+
+
+def end_not_passed(text, end_year, end, today):
+    """True while an end date has not passed. In the current year the month decides - a name
+    ("Dec 2026"), "12/2026" or "2026-12" - and a month that cannot be read counts as not passed."""
+    if end_year != today.year:
+        return end_year > today.year
+    before, after = text[:end[0]], text[end[1]:]
+    name = re.search(r"([^\W\d_]{3,9})\.?\s*$", before)
+    number = re.search(r"(?<!\d)(\d{1,2})\s*[./]\s*$", before) or re.match(r"\s*[-/.]\s*(\d{1,2})(?!\d)", after)
+    month = MONTH_NUMBER.get(name.group(1).casefold()) if name else None
+    if month is None and number and 1 <= int(number.group(1)) <= 12:
+        month = int(number.group(1))
+    return month is None or month >= today.month
+
+
 def still_running(dates):
-    """"Mar 2021 – Present", "2021 –", "since 2021", or one year followed by anything that is
-    not an end date. When in doubt the job counts as running: the check then refuses."""
+    """"Mar 2021 – Present", "2021 –", "since 2021", "since Mar '21", one year followed by anything
+    that is not an end date, or an end that has not passed yet ("Jan 2025 – Jun 2028", a contract or
+    a notice period; "Jan 2025 – Dec 2026" until December 2026 is over; "(contract until March 2027)").
+    When in doubt the job counts as running: the check then refuses."""
     if PRESENT.search(dates):
         return True
+    today = dt.date.today()
+    if any(int(year) > today.year for year in YEAR.findall(dates)):
+        return True                               # an end in a later year, also one in brackets
     text = re.sub(r"\([^)]*\)", " ", dates).strip()
     years = list(YEAR.finditer(text))
-    if len(years) != 1:
+    if not years and SINCE.match(text) and len(re.findall(r"['’]\d{2}\b", text)) <= 1:
+        return True                               # "since Mar '21": a start without a four-digit year
+    if len(years) > 1:
+        return end_not_passed(text, int(years[-1].group()), years[-1].span(), today)
+    if not years:
         return False
     rest = text[years[0].end():].strip(" .,")
-    return bool(SINCE.match(text)) or bool(rest and not re.search(r"[./'’]\d{2}$", rest))      # "2019 - 05/21"
+    month = re.fullmatch(r"-(?:0[1-9]|1[0-2])", rest)                     # "2021-03", "2011-12": a month, no end
+    end = None if month else re.search(r"([./'’]?)(?<!\d)(\d{2})$", rest)   # "2019 - 05/21", "2017-21", "2017–21"
+    ended = bool(end) and (bool(end.group(1)) or end.group(2) >= years[0].group()[2:])
+    if ended:                                     # a two-digit end year: running while it has not passed
+        digits = re.search(r"(?<!\d)(\d{2})[\s.,]*$", text)
+        return end_not_passed(text, int(years[0].group()[:2] + end.group(2)), digits.span(1), today)
+    return bool(SINCE.match(text)) or bool(rest)
 
 
 def current_employers(folder):
+    """(key, first word of the name) of each employer whose job is still running."""
     master = read_json(folder.parent.parent / "master-resume.json")
     jobs = master.get("experience", []) if isinstance(master, dict) else []
-    names = {company_key(part) for j in jobs if isinstance(j, dict) and still_running(str(j.get("dates") or ""))
+    names = {part for j in jobs if isinstance(j, dict) and still_running(str(j.get("dates") or ""))
              for part in re.split(r"[/|]", re.sub(r"\([^)]*\)", " ", str(j.get("company", ""))))}
-    return {n for n in names if n not in ANONYMOUS}
+    return {(company_key(n), next((w for w in re.sub(r"[\W_]+", " ", plain(n)).split() if w not in NOT_A_NAME), ""))
+            for n in names if company_key(n) not in ANONYMOUS}
 
 
-def is_employer(employer, text):
-    """A company name, or an address on the company's domain, that belongs to the employer."""
+def is_employer(employer, text, first=""):
+    """A company name, or an address on the company's domain, that belongs to the employer. `first` is the first
+    word of its name, often the whole domain: coho.example for "Coho Winery". The top-level domain is never
+    compared: .it, .dev, .cloud, .global belong to no employer."""
     if "@" in text:
         labels = [re.sub(r"[\W_]+", "", x) for x in plain(text).rsplit("@", 1)[1].split(".")]
-        return any(x == employer or (min(len(x), len(employer)) >= 5 and x.startswith(employer)) for x in labels)
+        labels = labels[:-1] or labels            # without the top-level domain, when there is one
+        if len(first) >= 3 and first in labels:
+            return True
+        return any(x == employer or (min(len(x), len(employer)) >= 5 and (x.startswith(employer) or employer.startswith(x)))
+                   for x in labels)               # fabrikamsystems.example, and fabrikam.example too
     words = re.sub(r"[\W_]+", " ", plain(text)).split()
     return bool(words) and (alike(employer, company_key(text)) or words[0] == employer)
 
@@ -377,7 +447,7 @@ def check_pdf(folder, pdf):
 
 
 def package_code(folder, app):
-    h = hashlib.sha256(json.dumps(app, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+    h = hashlib.sha256(json.dumps(app, sort_keys=True, ensure_ascii=False).encode("utf-8", "surrogatepass"))
     for name in [app.get("message_file"), *(app.get("attachments") or [])]:
         path = inside(folder, name)
         h.update(f"|{name}|".encode("utf-8"))
@@ -414,9 +484,9 @@ def check(folder, app):
         problems.append("recipient.name is empty")
 
     try:
-        for employer in current_employers(folder):
+        for employer, first in sorted(current_employers(folder)):
             near = [vacancy.get("company"), recipient.get("name"), address, sender]
-            if any(is_employer(employer, n) for n in near if n):
+            if any(is_employer(employer, n, first) for n in near if n):
                 problems.append(f"the current employer ({employer}) is the company, the recipient or the sender - "
                                 "stop and tell the user")
     except Broken as exc:
@@ -570,8 +640,8 @@ def mark_seen(folder, vacancy, sent):
                  "first_seen": str(dt.date.today()), "verdict": "recommended"}
     if str(entry.get("verdict", "unread")).startswith("unread"):
         entry["verdict"] = "recommended"          # unread entries are searched again
-    entry.setdefault("applied", str(dt.date.today()))
-    entry.setdefault("pack", folder.name)
+    entry["applied"] = entry.get("applied") or str(dt.date.today())   # also over "" or null
+    entry["pack"] = entry.get("pack") or folder.name
     seen[vacancy["key"]] = entry
     path.parent.mkdir(parents=True, exist_ok=True)
     save(path, seen)
@@ -589,10 +659,15 @@ def list_all(root):
         except Broken as exc:
             print(f"{folder.name} | BROKEN: {exc}")
             continue
-        if app is None:
+        last = (log["history"] or [{}])[-1]
+        if app is None and not (folder / "send-log.json").exists():
             print(f"{folder.name} | no send log - not sent through this kit; ask the user")
             continue
-        v, last = app.get("vacancy") or {}, (log["history"] or [{}])[-1]
+        if app is None:
+            print(f"{folder.name} | {log['status']} | application.json is missing | {last.get('at', '-')} | "
+                  f"{last.get('evidence', '')}")
+            continue
+        v = app.get("vacancy") or {}
         print(" | ".join(str(x) for x in (folder.name, log["status"], v.get("title"), v.get("company"), v.get("key"),
                                           app.get("channel"), last.get("at", "-"), last.get("evidence", ""))))
 
@@ -644,7 +719,8 @@ def run(args):
             if args.code != code:
                 sys.exit("refused: the package is not the one that was shown (code differs) - run check, "
                          "show it again and ask again")
-            log["approval"] = {"at": dt.datetime.now().isoformat(timespec="seconds"), "code": code}
+            stamp = dt.datetime.now().astimezone().isoformat(timespec="seconds")   # local time and its offset
+            log["approval"] = {"at": stamp[:19], "utc_offset": stamp[19:], "code": code}
             record(folder, log, "approved")
             return print(f"approved: {code}")
 
@@ -653,7 +729,8 @@ def run(args):
             sys.exit("refused: channel is manual - hand off instead of sending")
         if approval.get("code") != code:
             sys.exit("refused: the package changed after the user's yes - show it again and ask again")
-        age = dt.datetime.now() - dt.datetime.fromisoformat(approval["at"])
+        given = dt.datetime.fromisoformat(approval["at"] + str(approval.get("utc_offset") or ""))
+        age = (dt.datetime.now().astimezone() if given.tzinfo else dt.datetime.now()) - given
         if not dt.timedelta(0) <= age < dt.timedelta(hours=APPROVAL_HOURS):
             sys.exit("refused: the yes is older than a day - ask again")
         today, started = str(dt.date.today()), 0

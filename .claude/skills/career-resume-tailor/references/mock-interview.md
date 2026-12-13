@@ -2,7 +2,8 @@
 
 Run only when the user asks. Base it on the application folder for that vacancy
 (`vacancy.md`, `fit-analysis.md`, `resume.json`, and the prep file
-`<Company>_<Role>_prep.md`, or `prep.md` in an older pack). If the request does not
+`<Company>_<Role>_prep.md` - in the user's language when there are `..._prep.<lang>.md`
+versions - or `prep.md` in an older pack). If the request does not
 name the vacancy, list the folders in `career/applications/` and ask which one. If
 the folder or any of these four files is missing, run the main workflow first
 (steps 1-6) - the interview is built on all of them.

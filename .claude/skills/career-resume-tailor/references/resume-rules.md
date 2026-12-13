@@ -1,5 +1,15 @@
 # Resume rules: ATS-safe, short, readable
 
+## Contents
+- How resumes are actually screened
+- Keywords - mirror, do not stuff
+- Structure and order
+- Summary
+- Experience bullets
+- Length and readability
+- File
+- Final checks
+
 ## How resumes are actually screened (why these rules exist)
 
 This section is the durable baseline. When `career/trends.md` has a newer, sourced
@@ -100,6 +110,10 @@ without "I". No adjectives that cannot be checked ("passionate", "results-driven
 ## File
 
 - PDF from the builder (text-based) is the default; DOCX only when asked for.
+- Under 2 MB: LinkedIn takes uploads under 2 MB, and some ATS (Greenhouse among them) do not
+  read a resume over 2.5 MB. The checker warns over 2 MB and fails over 2.5 MB.
+- Words are printed as words: letters spaced out for style ("S U M M A R Y") are read as single
+  letters, and the checker warns about them.
 - File name: `First_Last_Role_Company.pdf` - recruiters download dozens of
   "resume.pdf".
 - US/Canada: Letter size and "resume"; elsewhere A4; the word "CV" is fine in
@@ -107,7 +121,8 @@ without "I". No adjectives that cannot be checked ("passionate", "results-driven
 
 ## Final checks
 
-- [ ] Checker: no structural problems, sections in order, both parsers agree
+- [ ] Checker: no structural problems (hidden text - white, under 4 pt or off the page - included),
+  sections in order, both parsers agree
 - [ ] Preview looked at: no orphan lines, no job split awkwardly across pages
 - [ ] Top third of page one shows the match with this vacancy
 - [ ] Every must-have requirement the candidate meets is visibly proven

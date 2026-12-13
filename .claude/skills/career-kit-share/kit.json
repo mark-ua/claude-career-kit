@@ -1,6 +1,6 @@
 {
   "name": "career-kit",
-  "version": "2.10.0",
+  "version": "2.11.0",
   "skills": [
     "career-setup",
     "career-profile-upgrade",
@@ -8,11 +8,15 @@
     "career-job-hunt",
     "career-apply",
     "career-profile-review",
+    "career-interview-notes",
     "career-kit-share"
   ],
   "root_files": {
     "README.md": "career-kit-share/assets/README.md",
+    "CHANGELOG.md": "career-kit-share/assets/CHANGELOG.md",
     "CLAUDE.md": "career-kit-share/assets/CLAUDE.md",
-    "LICENSE": "career-kit-share/assets/LICENSE.txt"
+    "LICENSE": "career-kit-share/assets/LICENSE.txt",
+    ".gitattributes": "career-kit-share/assets/gitattributes.txt",
+    ".github/workflows/tests.yml": "career-kit-share/assets/tests.yml"
   }
 }

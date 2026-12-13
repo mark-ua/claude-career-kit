@@ -4,6 +4,17 @@ The steps below describe how the sites normally work. They have not been checked
 against every layout: if the page looks different, stop and read it again, and if it
 is still unclear, hand off. Never press a final button you are not sure about.
 
+## Contents
+- Choosing
+- Common to every channel
+- Gmail, and follow-up by e-mail
+- Company site
+- LinkedIn Easy Apply
+- LinkedIn message
+- Indeed
+- DOU and Djinni
+- Manual
+
 ## Choosing
 
 Use the channel the posting explicitly asks for. Otherwise look at the company's own
@@ -16,7 +27,7 @@ that the domain is the company's) and take the first that is available:
 | an address for applications in the posting or on the company's site (jobs@, careers@, hr@, a named recruiter) | `gmail` |
 | Djinni's on-site response, the user is signed in there | `djinni` (see "DOU and Djinni") |
 | LinkedIn "Easy Apply" | `linkedin-easy-apply` |
-| Indeed's own apply form | `indeed` |
+| Indeed's own apply form | `manual` (hand off; `indeed` only as "Indeed" below says) |
 | LinkedIn, the poster is shown and can be messaged free of charge | `linkedin-message` |
 | anything else: an account is required, DOU's on-site response | `manual` (hand off) |
 
@@ -90,8 +101,8 @@ own.
 3. After the user agreed to open the form (stage 4), fill it in **without submitting**.
    Questions: same rules as Easy Apply, step 3. Resume upload: "Files" above. If the
    site fills fields in from the resume by itself, check every one.
-4. Put the answers into `application.json`, `check`, package, yes 2, `begin`, Submit
-   once. Evidence: the confirmation page. An e-mail confirmation may come later.
+4. Put the answers into `application.json`, `check`, the audit, package, yes 2, `begin`,
+   Submit once. Evidence: the confirmation page. An e-mail confirmation may come later.
 
 ## LinkedIn Easy Apply (`linkedin-easy-apply`)
 
@@ -114,7 +125,7 @@ step below and to LinkedIn messages.
    A preselected answer is checked like any other. A required letter *file* → ask the
    user; only the resume is uploaded.
 4. On the review page untick "Follow <company>". Put every answer into
-   `application.json`, run `check`, show the package, and wait for yes 2.
+   `application.json`, run `check` and the audit, show the package, and wait for yes 2.
 5. After `begin`: Submit once. Evidence: "Application submitted", or the job in
    My Jobs → Applied.
 
@@ -142,6 +153,13 @@ question on the last page changes the package → new yes.
 
 ## Indeed (`indeed`)
 
+Indeed's terms (Site Rules, last updated September 2026) forbid submitting job applications
+"by automated means, in bulk or otherwise, other than by automated tools that the Site
+explicitly offers", and its connector for AI assistants has no tool that applies. So the
+default is a hand-off: the package is prepared and approved as always, and the user opens
+the vacancy and submits it (channel `manual`). Only when the user has been told this and
+still asks for it: channel `indeed`, one application, the steps below.
+
 1. Open the vacancy from the search page's side pane (see
    `.claude/skills/career-job-hunt/references/sources.md`). "Applied" → stop. "Apply on
    company site" → `company-site`. Security check → hand off; never try to pass it.
@@ -158,10 +176,10 @@ question on the last page changes the package → new yes.
    long and may include assessments: those are the user's.
 5. Review page: the resume shown must be the tailored one. The page says that submitting
    accepts Indeed's terms and sends the data to the employer, possibly in another country,
-   and may mention calls or text messages: quote that in the package → yes 2 → `begin` →
-   Submit once. Evidence: "Your application has been submitted", or the job under My
-   jobs → Applied. Closing an unfinished form is blocked by a leave-page question: leave
-   the tab to the user.
+   and may mention calls or text messages: quote that in the package → audit → yes 2 →
+   `begin` → Submit once. Evidence: "Your application has been submitted", or the job
+   under My jobs → Applied. Closing an unfinished form is blocked by a leave-page
+   question: leave the tab to the user.
 
 ## DOU and Djinni (`dou`, `djinni`)
 

@@ -1,5 +1,7 @@
 # Claude Career Kit
 
+[![tests](https://github.com/mark-ua/claude-career-kit/actions/workflows/tests.yml/badge.svg)](https://github.com/mark-ua/claude-career-kit/actions/workflows/tests.yml)
+
 Claude Code skills for a job search, from the first search to a sent application. They
 help you get a profile recruiters can find, fresh vacancies ranked by real fit, a resume
 tailored to each job, interview prep, and applications that leave only after your yes.
@@ -16,8 +18,9 @@ English is the default.
 | `career-profile-upgrade` | Audits your LinkedIn and Indeed profiles for recruiter and ATS search, proposes changes, and applies the ones you approve in your own browser | "Check my LinkedIn" |
 | `career-job-hunt` | Searches LinkedIn (Jobs and your connections' posts), Indeed, DOU and Djinni for fresh vacancies and ranks them by fit. Each result has a link, score, stack, domain and risks. Leaves out what you already applied to or turned down | "Find fresh jobs for me" |
 | `career-resume-tailor` | From a vacancy link, builds an ATS-safe PDF resume, a cover letter, a study list and a brief on the company and its CEO. Runs a mock interview on request | "Tailor my resume to this job: <link>" |
-| `career-apply` | Runs the whole path: finds vacancies, prepares a pack for the ones you pick, shows exactly what would be sent, and after your yes sends the resume and letter through the company's own site, Gmail, LinkedIn, Indeed or Djinni (direct channels first), or hands you everything ready to send. Keeps a log and refuses repeats it knows about. Keeps one tracker of vacancies, applications and answers | "Find jobs and apply", "They replied, update the tracker" |
+| `career-apply` | Runs the whole path: finds vacancies, prepares a pack for the ones you pick, shows exactly what would be sent, and after your yes sends the resume and letter through the company's own site, Gmail, LinkedIn or Djinni (direct channels first), or hands you everything ready to send (by default on Indeed and DOU). Keeps a log and refuses repeats it knows about. Keeps one tracker of vacancies, applications and answers | "Find jobs and apply", "They replied, update the tracker" |
 | `career-profile-review` | Helps someone else. From their LinkedIn PDF it makes a personal update plan with ready-to-paste texts, plus an ATS-safe resume. It needs no access to their account | "Make an update plan and a resume from this LinkedIn PDF" |
+| `career-interview-notes` | Records a real interview call on your Mac (your microphone and the other side as two tracks), transcribes it on your machine and writes notes afterwards: every question, how it went, your answers with an honest mark, the next steps, how the questions match the posting, what to learn. Keeps a question bank across interviews. Gives no hints during the call | "Start interview notes for <company>", "What do they ask at my interviews?" |
 | `career-kit-share` | Packages a clean copy of the kit for a friend and checks that none of your personal data is in it | "Prepare a copy of the kit for a colleague" |
 
 ## The path of one application
@@ -38,6 +41,7 @@ flowchart LR
 3. **Prepare.** For each pick: a tailored PDF resume, a cover letter, a study list and a
    company brief.
 4. **You approve** the exact package: channel, recipient, text, file, form answers.
+   Before it goes out, a second Claude that did not write it audits it against your facts.
 5. **Send**, one at a time. A script refuses a package that changed after your yes, a
    known repeat, a resume that failed its checks, or your current employer.
 6. **Log and track.** What was sent, where and when. One file,
@@ -52,10 +56,10 @@ flowchart LR
    employer's own invitation first, otherwise a standard `.ics` file that Calendar, Outlook
    or Google Calendar imports after your yes.
 
-This is a tool for a few careful applications, not for mass applying. `career-apply` is
-new in 2.1.0 and should be treated as a beta: it was reviewed in several passes but has
-had only a couple of real runs. Sending through company sites, LinkedIn, Indeed and
-Djinni and running on Windows have not been tested. Watch the first one closely.
+This is a tool for a few careful applications, not for mass applying. Most real runs of
+`career-apply` so far went through company sites and e-mail. LinkedIn Easy Apply, Indeed's
+own form and running on Windows have not been tried in practice yet, and sites change
+their pages without notice. Watch your first sends closely.
 
 ## How it works
 
@@ -72,7 +76,9 @@ your kit folder/
     ├── job-search/              search reports, saved postings, jobs already seen
     ├── applications/tracker.md  vacancies to decide on, applications and their progress
     ├── applications/<date>_<company>_<role>/
-    │                            resume, letter, prep, send log and progress for one job
+    │                            resume, letter, prep, send log, progress and interview
+    │                            notes for one job
+    ├── interviews/              history and question bank across your interviews
     └── reviews/<date>_<name>/   profile reviews you made for other people
 ```
 
@@ -112,9 +118,12 @@ experience: a skill you don't have goes on your study list, not into the resume.
    - "apply to 1 and 3" after a search (or `/career-apply 1 3`)
    - "where do my applications stand?" (or `/career-apply status`)
    - "run a mock interview for that job"
+   - "start interview notes for <company>" right before a real call (a Mac only; run
+     `/career-interview-notes setup` some days earlier)
 
 To update the kit later, run `git pull` in the cloned folder, or download the ZIP
 again and unzip it over the old one. Neither touches your `career/` folder.
+[CHANGELOG.md](CHANGELOG.md) says what each version changed.
 
 **Coming from version 1.x?** In version 2 four skills got the `career-` prefix. If you
 unzip over an old copy, delete the folders `profile-upgrade`, `resume-tailor`,
@@ -132,18 +141,32 @@ skill twice. `git pull` removes the old files for you.
   connection stays off. It does not work from WSL. Claude works in your Chrome, in
   sessions you are already signed in to. It doesn't type passwords or pass "I am not
   a robot" checks; you do those.
+- **The Indeed connector (optional)**, to search Indeed the way Indeed permits for AI
+  assistants: add "Indeed" in Claude's connector settings and sign in to Indeed there.
+  Without it Claude asks before it reads Indeed in the browser.
 - **Python 3.10 or newer**, to build the PDF resumes and plans and to check them before
   anything is sent (`python3` on macOS/Linux, `py -3` on Windows). Setup installs the
   dependencies after you agree. On a Mac, the `python3` that comes with Apple's developer tools can be 3.9: install
   a current Python from python.org or Homebrew. On Windows, if `py` is not found, use
   `python`.
 - **On Linux**, one of these fonts: Liberation Sans, DejaVu Sans, Noto Sans or Arimo.
+- **For `career-interview-notes` (optional):** a Mac with macOS 14.2 or newer and the
+  Command Line Tools (`xcode-select --install`),
+  [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (`brew install whisper.cpp`) and a
+  whisper model (about 570 MB, downloaded once after you agree). macOS asks for Microphone
+  and System Audio Recording the first time. On Windows and Linux only the transcription
+  of a call you recorded with another tool works.
 
 ## Know this before you start
 
-- **Account risk.** LinkedIn's terms prohibit software that automates activity on the
-  site, and Indeed and job boards have similar rules. The skills work at low volume,
-  one page at a time, with no bulk actions. It is still automation, though, and an
+- **Account risk.** LinkedIn's rules prohibit software that automates activity on the
+  site; its help page names AI agents, and a degraded experience, restricted functions
+  or a restricted account as the consequences. Indeed's terms (September 2026) forbid AI
+  agents from reading its site or sending applications; what Indeed permits is its own
+  connector for AI assistants. So the kit searches Indeed through that connector once you
+  have connected it, and by default hands an Indeed application to you to submit - as it
+  does on DOU, whose rules forbid automated applications too. The skills work at low
+  volume, one page at a time, with no bulk actions. It is still automation, though, and an
   account restriction can't be ruled out, so using the browser skills is your
   decision. Some uses don't need your accounts on these sites at all:
   `career-profile-review`, `career-resume-tailor` with a pasted posting (both may
@@ -161,6 +184,11 @@ skill twice. `git pull` removes the old files for you.
   resume and the letter go out; your prep notes stay with you. Forms that need an
   account, sign-ins, security checks and sensitive questions are left to you.
 - **Truth only.** No invented skills, titles, dates or numbers.
+- **Recording interviews.** `career-interview-notes` records a call only when you tell it
+  to, keeps the audio and the transcript in `career/`, and sends nothing anywhere. Tell
+  the interviewer that you take notes with a transcription tool - in many places
+  recording a call without saying so is not allowed. Claude gives you no hints during
+  the call; the notes come afterwards.
 
 ## Helping someone else
 
@@ -233,6 +261,24 @@ deleting the row.
 
 **How do I share the kit?** Send the GitHub link. Or say "prepare a copy of the kit"
 to get a zip without your data.
+
+## Tests
+
+The scripts - the guard in front of every send, the resume builder and its checker, the
+tracker, the pulse, the interview recorder and transcriber, the export with its leak
+check - have a test suite in `.claude/skills/career-kit-share/tests`. It needs only the
+standard library, never reads a `career/` folder (every test builds its own project with
+made-up people and companies), and is set up to run on GitHub on Linux, macOS and Windows
+for every push - the badge at the top shows the latest result.
+
+```bash
+python3 -B -m unittest discover -s .claude/skills/career-kit-share/tests
+```
+
+With the kit's interpreter (`career/.venv/bin/python`, on Windows
+`career/.venv/Scripts/python.exe`) the tests that build PDFs run too. What Claude does in
+the browser cannot be tested this way: sites change their pages without notice, which is
+why the skills read every page back and stop when it looks different.
 
 ## License
 

@@ -68,7 +68,9 @@
 <!-- One bare term per line ("- term"); a note goes after " # ". Used only by the kit
      export: it refuses to build a shareable copy if any of these appear in the files
      being shared. The Name above, and your name, e-mail, phone, handles, profile URLs,
-     employers and schools from master-resume.json are checked automatically. Add
+     employers and schools from master-resume.json are checked automatically (an
+     employer's one-word name before a number, "Proseware 365", only with the number: the
+     export says so). Add
      here: confidential client/project names, other spellings of your name (for
      example in Cyrillic) and your surname alone in each spelling, nicknames, and
      short phrases that would give away your personal situation. -->

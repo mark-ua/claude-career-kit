@@ -28,6 +28,7 @@ Do this when the file is missing, older than 30 days, or the user asks for the l
    original surveys. SEO blogs and "resume scanner" vendors exaggerate (the claim
    that "75% of resumes are rejected by ATS before a human sees them" has no solid
    source) - use them only as leads, and label unverified claims as unverified.
+   Open Indeed's own pages only on the user's say-so: its terms forbid AI agents there.
 3. Write `career/trends.md`:
 
 ```markdown

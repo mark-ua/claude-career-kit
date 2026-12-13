@@ -63,7 +63,11 @@ changelog.
   locations, start date. For someone employed, "Recruiters only" visibility is the
   usual choice - confirm with the user, never switch on the public photo frame
   without asking. Tell them LinkedIn tries to hide this status from recruiters at
-  their current company but does not guarantee it.
+  their current company but does not guarantee it. LinkedIn also switches it off by
+  itself: when the person stops answering recruiters' InMails it asks by e-mail whether
+  they are still open to work, and removes the setting if nobody confirms. So check on
+  every audit that it is still on, and tell the user to answer InMails (a short "no,
+  thank you" counts) and that e-mail.
 - Profile language matches the target market; a second-language profile only if the
   user targets that market.
 

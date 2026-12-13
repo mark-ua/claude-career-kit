@@ -1,0 +1,119 @@
+# Changelog
+
+What each version of the kit changed, newest first. The version of a copy is in
+`.claude/skills/career-kit-share/kit.json`.
+
+## 2.11.0 - 2026-12-13
+
+- New skill `career-interview-notes`: records a real interview call on a Mac as two
+  tracks (your microphone, the other side), transcribes it on your machine with
+  whisper.cpp and writes the notes afterwards - the questions, your answers with an
+  honest mark, facts about the process, a comparison with the posting, what to learn -
+  plus a history and a question bank across interviews. No hints during the call.
+- Tests: the scripts now have a test suite (`.claude/skills/career-kit-share/tests`,
+  standard library only, made-up data), set up to run on GitHub on Linux, macOS and
+  Windows with Python 3.10 and 3.13 for every push; `.gitattributes` keeps LF line ends.
+- Indeed: its terms (Site Rules, September 2026) forbid AI agents on the site. The search
+  uses Indeed's own connector once you connect it and reads the site only when you choose
+  that; an Indeed application is handed to you to submit, as on DOU.
+- Export: the leak check also finds handles, terms written with `%20` or escaped in JSON,
+  and phone numbers without the country code. It stops on a line under "Export check
+  terms" that is not a list item (write it as `- term`), a UTF-16 file, an unreadable
+  `.gitignore` in the target folder and an incomplete `kit.json`. A number in an employer's
+  name stays in the term ("Web 2.0", "24/7"), and a name that is checked only with its
+  number ("Proseware 365") is named in the report.
+- `career-job-hunt`: pulse and board-list runs also read BambooHR, Rippling and Pinpoint.
+- `career-job-hunt`: a title word with a dot in it ("Vue.js") no longer cuts the list short, a
+  title word that starts with a dot also matches inside a longer name, and skip lists without a
+  full stop now work.
+- `career-job-hunt`: a double space in a watch-list name no longer fails every pulse, and a Pulse
+  or watch-list line that wraps onto the next line is read whole.
+- `career-job-hunt`: a source that answers very slowly no longer holds up the pulse.
+- `career-resume-tailor`: hidden text and files over 2.5 MB fail the check.
+- `career-resume-tailor`: the check warns over 2 MB and about letter-spaced words.
+- `career-resume-tailor`: a certificate date marked "(unconfirmed)" fails the check.
+- `career-resume-tailor`: a forbidden name is found next to "_" or split over two lines.
+- `career-resume-tailor`: a link with an accented letter no longer stops the check.
+- `career-resume-tailor`: dates with month names in any language get a plain hyphen.
+- `career-resume-tailor`: a forbidden name is also found without its accents, without its
+  legal form ("Acme" for "Acme GmbH") and written as one word in a link or an address.
+- `career-resume-tailor`: a translated job can no longer print other years than the master
+  resume, or a job the master marks "(unconfirmed)".
+- `career-apply`: `tracker.py stats` shows how applications fared per channel and source.
+- `career-apply`: the current-employer check knows more spellings and mail domains.
+- `career-apply`: a job dated "2017-21" no longer counts as the current employer; one whose
+  end date is still ahead ("Jan 2025 - Jun 2028", a contract) does.
+- `career-apply`: jobs at hidden employers ("Stealth Mode") are not mixed up by title; the same
+  title at a hidden employer gets a note that asks you whether it is the same job.
+- `career-apply`: your yes to a package counts 24 hours of real time, also when the computer's
+  time zone changes in between; an approved package you decide not to send can be closed as failed.
+- `career-apply`: an Indeed or DOU application handed to you gets no follow-up offers (it went
+  through the board's form, there is no thread to write in).
+- `career-apply`: "apply to B2" finds the row in a board-list report.
+- `career-profile-review`: paste blocks need a limit; an emoji counts as two characters.
+
+## 2.10.0 - 2026-12-09
+
+- The prep file is named after the company and the role (`<Company>_<Role>_prep.md`,
+  one file per language on request).
+
+## 2.9.0 - 2026-12-08
+
+- `career-apply` offers to put an interview date in your calendar: the employer's own
+  invitation first, otherwise a standard `.ics` file with a reminder that morning.
+
+## 2.8.0 - 2026-12-07
+
+- Board-list runs: a daily browser-free search over a long list of company job boards.
+- More sources for the pulse: Himalayas, freehire, public Telegram channels,
+  SmartRecruiters, Teamtailor, Breezy and Comeet boards.
+
+## 2.7.1 - 2026-12-07
+
+- Company names written as glued board slugs are matched ("northwindlabs" is "Northwind Labs").
+
+## 2.7.0 - 2026-12-03
+
+- Watch list of company job boards, read through their public APIs in every search.
+- Pulse: an hourly check of RSS feeds and the watch list without a browser.
+- Fast lane in `career-apply` for fresh strong matches.
+
+## 2.6.0 - 2026-12-03
+
+- Follow-ups for applications without an answer, and closing them after 45 days.
+- Echo check: phrases of 5+ words copied from the posting are reported.
+- Date ranges are printed with a plain hyphen, which every ATS import splits.
+
+## 2.5.0 - 2026-12-02
+
+- The scheduled search can run several times a day, with per-site run limits and pauses.
+
+## 2.4.0 - 2026-11-30
+
+- The job search also reads the posts of your LinkedIn connections.
+
+## 2.3.0 - 2026-11-30
+
+- The search knows where you applied and what you turned down, on any board.
+
+## 2.2.0 - 2026-11-30
+
+- One local tracker of vacancies, applications and their progress.
+- An independent audit before every send.
+
+## 2.1.0 - 2.1.3 - 2026-11-30
+
+- All skills got the `career-` prefix.
+- New skill `career-apply`: prepares, shows and, after your yes, sends an application.
+- 2.1.1: LinkedIn's new Open to Work form; every saved text is read back.
+- 2.1.2: README wording; Djinni as a channel.
+- 2.1.3: proofreading fixes in skills and scripts.
+
+## 1.2.0 - 2026-11-16
+
+- Fixes from a three-pass review.
+
+## 1.1.0 - 2026-11-16
+
+- First public version: setup, profile upgrade, resume tailoring, job search, profile
+  review for another person, and the export with its leak check.

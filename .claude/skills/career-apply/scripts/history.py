@@ -223,7 +223,8 @@ def read_cards(args):
             sys.exit("error: give --file, or --title and --company, or --key / --url")
         return [{"key": args.key, "title": args.title, "company": args.company, "url": args.url}]
     try:
-        raw = sys.stdin.read() if args.file == "-" else Path(args.file).read_text(encoding="utf-8-sig")
+        raw = (sys.stdin.buffer.read().decode("utf-8-sig") if args.file == "-"     # UTF-8 whatever the code page
+               else Path(args.file).read_text(encoding="utf-8-sig"))
         cards = json.loads(raw)
     except (OSError, ValueError) as exc:
         sys.exit(f"error: the cards cannot be read as UTF-8 JSON: {exc}")

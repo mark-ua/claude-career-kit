@@ -1,6 +1,6 @@
 ---
 name: career-setup
-description: First-time setup and maintenance of the career kit's personal data - creates and updates career/candidate.md and career/master-resume.json (the single source of truth that the career-profile-upgrade, career-resume-tailor, career-job-hunt and career-apply skills read). Use it when those files are missing, when a new person starts using the kit ("set up the career kit for me"), or when the user tells a new fact or preference about themselves without asking to change any website ("remember that I have experience with X", "I got a new certificate", "update my job search preferences") - in any language.
+description: First-time setup and maintenance of the career kit's personal data - creates and updates career/candidate.md and career/master-resume.json (the single source of truth that the career-profile-upgrade, career-resume-tailor, career-job-hunt, career-apply and career-interview-notes skills read). Use it when those files are missing, when a new person starts using the kit ("set up the career kit for me"), or when the user tells a new fact or preference about themselves without asking to change any website ("remember that I have experience with X", "I got a new certificate", "update my job search preferences") - in any language.
 ---
 
 # Career setup
@@ -56,11 +56,12 @@ runs, such as a scheduled job search, use it.
      may be stated in application forms, and standard form answers (notice period,
      start date, sponsorship);
    - style preferences for how they like to be presented.
-6. **Fill "Export check terms"** in `candidate.md`, one bare term per line (a note
-   goes after " # "): every confidential name from the disclosure rules, other
-   spellings of the person's name (for example in Cyrillic) and the surname alone in
-   each spelling, nicknames and handles. If the name is written surname first, list
-   the surname too. The export tool uses this list.
+6. **Fill "Export check terms"** in `candidate.md`, one bare term per list item
+   (`- term`; a note goes after " # "): every confidential name from the disclosure
+   rules, other spellings of the person's name (for example in Cyrillic) and the surname
+   alone in each spelling, nicknames and handles. If the name is written surname first,
+   list the surname too. The export tool uses this list and stops on a line that is not
+   a list item.
 7. **Confirm.** Show a compact summary of both files and ask for corrections. Nothing
    is a fact until the user has seen it; anything you inferred is written with
    "(unconfirmed)" after it until they confirm.
@@ -82,6 +83,13 @@ runs, such as a scheduled job search, use it.
      sending with `career-apply`, and used by `career-resume-tailor` for postings behind
      a login. If the extension is not connected, say which skills are affected and
      continue.
+   - The Indeed connector, when Indeed is among the boards to search: Indeed's terms
+     let AI assistants in only through it, so say that it exists and let the user
+     connect it (`.claude/skills/career-job-hunt/references/sources.md`, "Indeed").
+   - Optional, on a Mac: the interview recorder of `career-interview-notes`. Its setup
+     (a build, a model download, two macOS permissions) takes a few minutes and is best
+     done days before the first interview, not on the day: mention it, and run
+     `/career-interview-notes setup` only when the user wants it.
 9. **Privacy notes - tell the user once:**
    - `career/` holds personal data. If the folder is ever put under git, `career/`
      must be in `.gitignore` (offer to add it).
@@ -94,7 +102,8 @@ runs, such as a scheduled job search, use it.
 
 Finish by listing what each skill does and how to call it:
 `/career-profile-upgrade`, `/career-resume-tailor <vacancy url>`, `/career-job-hunt`,
-`/career-apply`, `/career-profile-review` (for someone else's profile), `/career-kit-share`.
+`/career-apply`, `/career-interview-notes` (records a real interview and writes it up),
+`/career-profile-review` (for someone else's profile), `/career-kit-share`.
 
 ## Updating
 

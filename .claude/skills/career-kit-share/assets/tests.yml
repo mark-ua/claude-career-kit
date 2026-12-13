@@ -1,0 +1,45 @@
+# Runs the kit's tests on every push and pull request, on Linux, macOS and Windows.
+# The tests use made-up data only, and nothing here needs a secret.
+# In the kit's source this file is career-kit-share/assets/tests.yml; the export puts it
+# at .github/workflows/tests.yml.
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: ${{ matrix.os }}, Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.10", "3.13"]
+    steps:
+      - name: Keep LF line ends on Windows (the layout test refuses CRLF)
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: A font for the PDF builder (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-liberation
+      - name: Install the packages the PDF scripts need
+        run: python -m pip install --prefer-binary -r .claude/skills/career-resume-tailor/scripts/requirements.txt
+      - name: Run the tests
+        run: python -B -m unittest discover -s .claude/skills/career-kit-share/tests -v
+      - name: Check that the interview recorder compiles (macOS)
+        if: runner.os == 'macOS'
+        run: swiftc -typecheck -swift-version 5 -parse-as-library .claude/skills/career-interview-notes/scripts/interview_recorder.swift

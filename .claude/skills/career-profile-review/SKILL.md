@@ -41,7 +41,11 @@ their account, no password, no access to their profile.
 - **Language.** Talk to the user in the language they write in (English when it is
   unclear). The plan's explanations are written in the person's language (ask the
   user if it is not obvious); the ready-to-paste texts are in the profile's language,
-  normally English. The resume follows the same rule as the profile texts.
+  normally English. The resume follows the same rule as the profile texts. The plan
+  and resume PDFs cannot show right-to-left scripts (Hebrew, Arabic: the letters come
+  out reversed, and both builders warn); for such a language ask the user whether to
+  send DOCX copies to read (the resume builder writes one with `--docx`) or to write
+  the plan and the resume in another language.
 - **Nothing is sent.** The user sends the files. Draft a short message for them to
   go with the files; do not send it.
 
@@ -128,8 +132,9 @@ Shape and block types: `assets/plan.example.json`; the full schema is at the top
 Writing rules:
 
 - Every "paste" block carries `limit` (headline 220, About 2,600, position
-  description 2,000, position title 100); the builder refuses texts that are too
-  long.
+  description 2,000, position title 100); the builder refuses a paste block without
+  one and texts that are too long, counted as LinkedIn counts them (an emoji or a
+  fancy-font letter is two characters).
 - The intro (2-4 sentences) says what is already strong, then how to use the plan:
   copy from the DOCX, fill or delete `[brackets]`, keep nothing they cannot back up
   in an interview, switch off "Notify network" while editing.

@@ -66,10 +66,15 @@ posting date, and who posted it. Sources, in this order:
    instead;
 3. the user's Chrome through the Claude in Chrome extension (load the
    `chrome-browser` skill first if available) for boards that need a login or block
-   fetches. For Indeed, read the posting in the search page's side pane as described
-   in `.claude/skills/career-job-hunt/references/sources.md`. If a security check or CAPTCHA
-   appears, do not try to pass it or get around it - ask the user;
+   fetches. If a security check or CAPTCHA appears, do not try to pass it or get around
+   it - ask the user;
 4. if none of these works, ask the user to paste the posting text.
+
+For Indeed, after source 1: the Indeed connector's job details when it is connected,
+because Indeed's terms forbid AI agents on its site. The site itself (a fetch, or the
+search page's side pane as described in
+`.claude/skills/career-job-hunt/references/sources.md`, "Indeed") is read only when the
+user, told about the terms, chose the browser for Indeed; otherwise ask for the text (4).
 
 Save a snapshot to `vacancy.md` in the application folder (see "Outputs") - postings
 disappear, and the interview may be weeks later.
@@ -92,13 +97,14 @@ Spend a bounded effort - about 6-10 searches/pages - on:
 - product and engineering signals: tech blog, GitHub, status page, app store reviews,
   release cadence, known incidents;
 - hiring signals: other open roles (shows the team's stack and growth), employee
-  reviews;
+  reviews (the Indeed connector's company data too, when it is connected);
 - the same vacancy on other boards or the company's career page - it often has more
   detail or a salary range.
 
-Use public web search and public pages. Do not open the LinkedIn profiles of the
-recruiter, hiring manager or CEO in the user's signed-in Chrome unless the user
-agrees - the person sees who viewed them.
+Use public web search and public pages. For Indeed use its connector; indeed.com itself
+only when the user chose the browser for Indeed (step 1). Do not open the LinkedIn
+profiles of the recruiter, hiring manager or CEO in the user's signed-in Chrome unless
+the user agrees - the person sees who viewed them.
 
 Record a source URL for every non-obvious claim and mark what you could not verify.
 Do not present a guess as a fact - a wrong "fact" about the CEO said in an interview
@@ -200,8 +206,11 @@ hyphens). Then run `tracker.py sync` (`career-apply`, "Scripts"); a row it adds 
 
 Read `references/mock-interview.md`. It covers both a prepared question/answer sheet
 (`interview.md`) and a live interactive session. Read `progress.md` if the folder has one:
-it says what the company has told about the interview. If the request does not say which
-vacancy, list the folders in `career/applications/` and ask; if there are none, ask
+it says what the company has told about the interview. Read its `interview-notes-*.md`
+(`career-interview-notes`; a call recorded before the pack existed has them in
+`career/interviews/<date>-<company>/`) too: a mock interview on the weak topics starts from
+the 🟡 and ❌ answers and "What to learn and rehearse" there. If the request does not say
+which vacancy, list the folders in `career/applications/` and ask; if there are none, ask
 for the vacancy link and run steps 1-6 first.
 
 ## Base resume
@@ -224,11 +233,16 @@ language, write the content in that language and set the headings in
 `resume.json` → `meta.labels` (keys: `summary`, `skills`, `experience`, `projects`,
 `education`, `certifications`, `languages`). Pass `--resume resume.json` to the
 checker so it looks for the same headings. Dates follow that language's usual form.
+Right-to-left scripts (Hebrew, Arabic) come out reversed in the PDF, and the builder
+warns: ask the user whether to write the resume in another language or to send the
+DOCX (`--docx`), read before sending.
 
 A translated job keeps the master's version for the `--master` comparison: add
 `"original": {"title": ..., "company": ..., "dates": ...}` copied unchanged from
 `master-resume.json`, and `meta.original_name` if the name is written differently.
-The truth pass then checks that each translation says the same thing.
+The checker refuses a translated job that prints other years than its "original" (or
+"present" for a job that ended), or whose master version is still marked
+"(unconfirmed)". The truth pass then checks that each translation says the same thing.
 
 ## Outputs
 
@@ -252,6 +266,7 @@ well within Windows' 260-character limit.
 | `audit.md`, `progress.md` | written by `career-apply`: the audit before a send, the answers after it |
 | `interview.md` | mock interview Q&A (on request) |
 | `interview-session-<date>.md` | a live mock interview with feedback (on request) |
+| `interview-notes-<date>.md`, `interviews/` | notes and the recording of a real interview (written by `career-interview-notes`) |
 | `message.md`, `application.json`, `send-log.json` | what is sent and the send log (written by `career-apply`) |
 | `preview/`, `<resume>.extracted.txt` | PNG pages and the text an ATS reads, written by the checker |
 
@@ -293,7 +308,9 @@ Check:
   or markets, or a short quotation, and then named in the final summary. A date with a long
   dash means the PDF came from an older builder: build it again - but not for a pack the
   user has already seen or approved in `career-apply`, where a rebuild makes a new package
-  (new audit, new yes); there it is information only. After the cover letter
+  (new audit, new yes); there it is information only. A file over 2 MB or letters spaced out
+  ("S U M M A R Y") also mean the PDF was not made by this builder: build it with
+  `build_resume.py`. After the cover letter
   is written (step 5), run the check once more with `--letter <folder>/cover-letter.md`
   added, so the letter is checked for echo too.
 

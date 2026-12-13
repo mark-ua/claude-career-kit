@@ -2,10 +2,10 @@
 """Build a LinkedIn update plan (PDF, optionally DOCX) from a plan JSON file.
 
 The plan is written for another person: what to change on their profile, where to
-find it in LinkedIn, and ready-to-paste texts. Every "paste" block is counted and
-checked against its field limit, so a text LinkedIn would cut off never reaches the
-person. The DOCX copy exists because PDF viewers insert line breaks when text is
-copied from them; texts are copied from the DOCX.
+find it in LinkedIn, and ready-to-paste texts. Every "paste" block carries its field's
+limit and is counted the way LinkedIn counts (an emoji is two characters), so a text
+LinkedIn would cut off never reaches the person. The DOCX copy exists because PDF
+viewers insert line breaks when text is copied from them; texts are copied from the DOCX.
 
 Usage (run with the kit's venv interpreter):
     python build_plan.py plan.json out.pdf [--docx out.docx] [--preview DIR]
@@ -29,7 +29,7 @@ JSON schema (../assets/plan.example.json is a complete example):
        {"type": "where", "text": "Pencil in the top card → Edit intro → Headline"},
        {"type": "now", "text": "the current text, verbatim"},
        {"type": "paste", "label": "Recommended", "text": "verbatim text\\nwith line breaks",
-        "limit": 220},
+        "limit": 220},                                          # required: the field's limit
        {"type": "bullets", "items": ["...", "..."]},
        {"type": "table", "columns": ["#", "Change", "Why"], "rows": [["1", "...", "..."]],
         "widths": [1, 6, 8]},                                   # optional relative widths
@@ -43,6 +43,7 @@ import argparse
 import json
 import re
 import sys
+import unicodedata
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -80,8 +81,13 @@ def need_text(value, where):
 
 def verbatim(text):
     """Normalize line ends and trailing spaces; this is exactly what the person will paste."""
-    lines = text.replace("\r\n", "\n").replace("\r", "\n").strip("\n").split("\n")
-    return "\n".join(line.rstrip() for line in lines)
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    return "\n".join(line.rstrip() for line in lines).strip("\n")
+
+
+def field_length(text):
+    """The length as LinkedIn's fields count it, in UTF-16 code units: an emoji counts 2."""
+    return sum(2 if ord(c) > 0xFFFF else 1 for c in text)
 
 
 def validate(data):
@@ -120,9 +126,9 @@ def validate(data):
             fail(f"{where}.blocks must be a list")
         for j, block in enumerate(sec["blocks"], 1):
             w = f"{where}.blocks[{j}]"
-            if not isinstance(block, dict) or block.get("type") not in FIELDS:
+            kind = block.get("type") if isinstance(block, dict) else None
+            if not isinstance(kind, str) or kind not in FIELDS:       # a list or an object cannot be looked up
                 fail(f'{w}: "type" must be one of {", ".join(FIELDS)}')
-            kind = block["type"]
             if kind == "bullets":
                 items = block.get("items")
                 if not isinstance(items, list) or not items or not all(isinstance(x, str) for x in items):
@@ -148,8 +154,8 @@ def validate(data):
             if kind in ("paste", "now"):
                 block["text"] = verbatim(block["text"])
             if kind == "paste":
-                limit = block.get("limit")
-                if limit is not None and (not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0):
+                limit = block.get("limit")              # required: a text without one would go unchecked
+                if not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0:
                     fail(f'{w}: "limit" must be a positive whole number')
                 if block.get("label") is not None and not isinstance(block["label"], str):
                     fail(f'{w}: "label" must be text')
@@ -177,18 +183,26 @@ def segments(text):
 
 
 def printed_texts(data):
-    """Every text the PDF prints."""
-    texts = [data["title"], data["person"], data["subtitle"], data["footer"], *data["intro"]]
+    """Every text the PDF prints, with the signs it adds: "•" before a bullet, and " · " in the subtitle,
+    the default footer and a paste block's count (some CJK fonts have neither)."""
+    labels = {**LABELS, **data["meta"].get("labels", {})}
+    texts = [data["title"], data["person"], data["subtitle"], data["footer"], *data["intro"],
+             " · ".join(p for p in (data["person"], data["subtitle"]) if p),
+             data["footer"] or f'{data["title"]} · {data["person"]}']
     for sec in data["sections"]:
         texts.append(sec["heading"])
         for b in sec["blocks"]:
             texts += [b.get("text") or "", b.get("label") or "", *(b.get("items") or []),
                       *(b.get("columns") or []), *(c for row in b.get("rows") or [] for c in row)]
-    return texts + list({**LABELS, **data["meta"].get("labels", {})}.values())
+            if b["type"] == "paste":
+                texts.append(count_label(b, labels))
+            elif b["type"] == "bullets":
+                texts.append("•")
+    return texts + list(labels.values())
 
 
 def count_label(block, labels):
-    n, limit = len(block["text"]), block.get("limit")
+    n, limit = field_length(block["text"]), block.get("limit")
     count = f"{n:,} / {limit:,} {labels['chars']}" if limit else f"{n:,} {labels['chars']}"
     return f"{block['label']} · {count}" if block.get("label") else count
 
@@ -201,14 +215,17 @@ def build_pdf(data, out_path, page_size, fonts):
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import inch
     from reportlab.pdfbase import pdfmetrics
-    from reportlab.pdfbase.ttfonts import TTFont
+    from reportlab.pdfbase.ttfonts import TTFError, TTFont
     from reportlab.platypus import (HRFlowable, KeepTogether, ListFlowable, ListItem, Paragraph,
                                     SimpleDocTemplate, Table, TableStyle)
 
     family, reg_path, bold_path = fonts
     regular, bold = family, f"{family}-Bold"
-    pdfmetrics.registerFont(TTFont(regular, str(reg_path)))
-    pdfmetrics.registerFont(TTFont(bold, str(bold_path)))
+    for name, path in ((regular, reg_path), (bold, bold_path)):
+        try:
+            pdfmetrics.registerFont(TTFont(name, str(path)))
+        except TTFError as exc:                   # PostScript outlines (most .otf files), not a font at all
+            fail(f"cannot embed the font {path} ({exc}) - pass TrueType fonts: --font REGULAR.ttf BOLD.ttf")
     pdfmetrics.registerFontFamily(family, normal=regular, bold=bold)
     labels = {**LABELS, **data["meta"].get("labels", {})}
     page = A4 if page_size == "a4" else letter
@@ -263,6 +280,10 @@ def build_pdf(data, out_path, page_size, fonts):
         cols = block["columns"]
         weights = block.get("widths") or [1] * len(cols)
         col_widths = [width * w / sum(weights) for w in weights]
+        for name, col_width in zip(cols, col_widths):
+            if col_width < 8:                     # the left and right padding below; reportlab stops there
+                fail(f'the table column "{name}" would be {col_width:.1f} pt wide, less than its padding - '
+                     'give it a larger share in "widths"')
         rows = [[Paragraph(markup(c), S["cellh"]) for c in cols]]
         rows += [[Paragraph(markup(c), S["cell"]) for c in row] for row in block["rows"]]
         table = Table(rows, colWidths=col_widths, repeatRows=1)
@@ -463,9 +484,9 @@ def main():
         fail(f"{args.plan_json} is not valid JSON: {exc}")
     data = validate(clean(raw))
 
-    too_long = [f'"{b.get("label") or "paste"}" in "{s["heading"]}": {len(b["text"]):,} characters, '
+    too_long = [f'"{b.get("label") or "paste"}" in "{s["heading"]}": {field_length(b["text"]):,} characters, '
                 f'limit {b["limit"]:,}' for s, b in paste_blocks(data)
-                if b.get("limit") and len(b["text"]) > b["limit"]]
+                if b.get("limit") and field_length(b["text"]) > b["limit"]]
     if too_long:
         fail("texts longer than their LinkedIn field (shorten them):\n  " + "\n  ".join(too_long))
 
@@ -473,6 +494,14 @@ def main():
     if size not in ("a4", "letter"):
         fail(f'page size must be "a4" or "letter", got "{size}"')
     fonts = find_fonts(args.font)
+    for path in (args.out_pdf, args.docx):        # before either file changes, so that the two still match
+        if path and Path(path).is_file():
+            try:
+                with open(path, "ab"):            # Word and PDF readers lock the files they show (Windows)
+                    pass
+            except OSError as exc:
+                fail(f"cannot write {path} ({exc.strerror}) - if it is open in Word or a PDF reader, close it "
+                     "and run again")
 
     from reportlab.platypus.doctemplate import LayoutError
     Path(args.out_pdf).resolve().parent.mkdir(parents=True, exist_ok=True)
@@ -486,6 +515,10 @@ def main():
     if missing:
         print(f"warning: the font has no glyph for {' '.join(missing)} - the PDF shows empty boxes "
               "there (the DOCX is fine); drop them from paste texts, keep them only in \"now\" quotes")
+    if any(unicodedata.bidirectional(c) in ("R", "AL") for t in printed_texts(data) for c in t):
+        print("warning: right-to-left text (Hebrew, Arabic) comes out left to right in the PDF, its letters "
+              "reversed (the DOCX is fine) - send the DOCX to read, or write the plan in a left-to-right "
+              "language")
     if args.docx:
         Path(args.docx).resolve().parent.mkdir(parents=True, exist_ok=True)
         build_docx(data, args.docx, size)

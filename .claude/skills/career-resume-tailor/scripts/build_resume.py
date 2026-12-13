@@ -29,6 +29,7 @@ any list item may carry "include": false to keep it in the file but out of the o
   "education": [{"degree": "", "school": "", "dates": ""}],   # degree or school required
   "certifications": [{"name": "", "issuer": "", "issued": "Apr 2025", "expires": "",
                       "credential_id": "", "url": "", "skills": []}],   # only name, issuer, year are printed
+                                                    # (an "issued" marked "(unconfirmed)" prints the marker too)
   "languages": "English (C1), ..."
 }
 """
@@ -37,7 +38,9 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from pathlib import Path
+from urllib.parse import quote
 from xml.sax.saxutils import escape
 
 for _stream in (sys.stdout, sys.stderr):          # Windows consoles are often cp1252/cp866
@@ -87,6 +90,12 @@ def find_fonts(explicit):
         for p in (regular, bold):
             if not p.is_file():
                 fail(f"font file not found: {p}")
+        from reportlab.pdfbase.ttfonts import TTFont
+        for p in (regular, bold):
+            try:                                  # an .otf or a CFF .ttc (Noto Sans CJK) cannot be embedded
+                TTFont("FontProbe", str(p))
+            except Exception as exc:              # TTFError, or struct.error for a damaged file
+                fail(f"{p} cannot be embedded ({exc}) - pass TrueType fonts (.ttf) with --font")
         return "ResumeFont", regular, bold
     dirs = font_dirs()
     for family, reg_name, bold_name in FONT_FILES:
@@ -124,27 +133,30 @@ MONTH = (r"(?:January|February|March|April|May|June|July|August|September|Octobe
          r"|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\b\.?")
 NOW = (r"(?i:(?:present|présent|current|now|today|date|ongoing|heute|aujourd'hui|actual\w*|настоящ\w*"
        r"|сейчас|теперішн\w*|дотепер|тепер|нині|сьогодні)\b|наст\.)")
-DATE_DASH = re.compile(rf"(\b(?:19|20)\d{{2}}|\b{MONTH})[ \t\u00a0]*[\u2010-\u2015\u2212][ \t\u00a0]*"
-                       rf"(?=(?:19|20)?\d{{2}}\b|{MONTH}|{NOW})")                  # in a date field
+DATE_DASH = re.compile(r"(?<=\S)[ \t\u00a0]*[\u2010-\u2015\u2212](?:[ \t\u00a0]*(?=\S)|[ \t\u00a0]*\Z)")   # in a date field
 TEXT_DASH = re.compile(rf"((?<![/\w.])(?:19|20)\d{{2}}\b|\b{MONTH})[ \t\u00a0]*[\u2010-\u2015\u2212][ \t\u00a0]*"
                        rf"(?=(?:{MONTH}[ \t\u00a0]*)?(?:19|20)\d{{2}}\b(?![/\w])|{MONTH}|{NOW}[ \t\u00a0]*$)"
-                       rf"|((?<![/\w.])(?:19|20)\d{{2}})[\u2010-\u2015\u2212](?=\d{{2}}\b(?![/.\d]))")   # in a sentence
+                       rf"|((?<![/\w.])(?:19|20)\d{{2}})[\u2010-\u2015\u2212](?=\d{{2}}\b(?![/.\d]))"
+                       rf"|((?<![/\w.])(?:19|20)\d{{2}}\b)[ \t\u00a0]*[\u2010-\u2015\u2212][ \t\u00a0]*"
+                       rf"(?=[^\W\d_]{{3,}}\.?[ \t\u00a0]+(?:19|20)\d{{2}}\b(?![/\w])"
+                       rf"(?![ \t\u00a0]*[^\W\d_]))")   # in a sentence
 DATE_KEYS = ("dates", "issued", "expires", "year")
 
 
 def ascii_dates(value, key=""):
     """"Mar 2019 – Jun 2023" -> "Mar 2019 - Jun 2023": some ATS imports (Workday among them) split
     a date range only on the ASCII hyphen and drop a range joined by an en or em dash. In a date
-    field every range is changed ("2019 – Present", "2016–17"); in other text year-to-year,
-    month-to-month, "2016–17" and a closing "– Present", so "2020 — now it serves" and
-    "example.com/2019–2020/" stay. Links are left alone; the JSON file itself is not changed,
-    so the --master comparison still holds."""
+    field every range is changed, in any language ("2019 – Present", "2016–17", "Juni 2016 –
+    Februar 2021"), an open one too ("Mar 2021 –" is printed "Mar 2021 -"); in other text
+    year-to-year, month-to-month, a year to a month and year in any language, "2016–17" and a
+    closing "– Present", so "2020 — now it serves" and "example.com/2019–2020/" stay. Links are
+    left alone; the JSON file itself is not changed, so the --master comparison still holds."""
     if isinstance(value, str):
         if key in ("link", "url"):
             return value
         if key in DATE_KEYS:
-            return DATE_DASH.sub(r"\1 - ", value)
-        return TEXT_DASH.sub(lambda m: (m.group(1) or m.group(2)) + " - ", value)
+            return DATE_DASH.sub(lambda m: " -" if m.end() == len(value) else " - ", value)
+        return TEXT_DASH.sub(lambda m: next(g for g in m.groups() if g) + " - ", value)
     if isinstance(value, list):
         return [ascii_dates(v, key) for v in value]
     if isinstance(value, dict):
@@ -221,10 +233,20 @@ def join_meta(*parts):
 def cert_line(c):
     year = str(c.get("year") or "")
     if not year:
-        found = re.search(r"\b(19|20)\d{2}\b", str(c.get("issued") or ""))
+        issued = str(c.get("issued") or "")
+        found = re.search(r"\b(19|20)\d{2}\b", issued)
         year = found.group(0) if found else ""
+        if year and re.search(r"\(\s*unconfirmed\s*\)", issued, re.I):
+            year += " (unconfirmed)"              # an inferred date keeps its marker: the checker refuses it
     tail = ", ".join(p for p in (c.get("issuer"), year) if p)
     return f'{c["name"]}, {tail}' if tail else c["name"]     # no dash: "Award 2017 – 2017" reads as a range
+
+
+def ascii_link(link):
+    """A link target in 7-bit ASCII, as the PDF format wants it: "linkedin.com/in/rené-roe" becomes
+    "linkedin.com/in/ren%C3%A9-roe". Written as it is, an accented letter is stored as a Latin-1 byte
+    that pdfplumber misreads (the checker then cannot read the file, or reads the target as garbage)."""
+    return re.sub(r"[^\x00-\x7f]+", lambda m: quote(m.group(0)), link)
 
 
 def contact_lines(contact):
@@ -290,13 +312,15 @@ def sections(data):
 
 
 def printed_texts(data):
-    """Every text the PDF prints."""
+    """Every text the PDF prints, the bullet sign included (some CJK fonts have none)."""
     out = [data["name"], data["headline"], *(c["text"] for c in included(data["contact"]))]
     for heading, groups in sections(data):
         out.append(heading.upper())
         for block in (b for group in groups for b in group):
             for part in block[1:]:
                 out += part if isinstance(part, list) else [part]
+            if block[0] == "bullets":
+                out.append("•")
     return out
 
 
@@ -356,7 +380,7 @@ def build_pdf(data, out_path, page_size, fonts):
         story.append(p(data["headline"], "headline"))
     for line in contact_lines(included(data["contact"])):
         story.append(Paragraph("  |  ".join(
-            f'<a href="{escape(c["link"], {chr(34): "&quot;"})}">{escape(c["text"])}</a>'
+            f'<a href="{escape(ascii_link(c["link"]), {chr(34): "&quot;"})}">{escape(c["text"])}</a>'
             if c.get("link") else escape(c["text"]) for c in line), S["contact"]))
     story.append(Spacer(1, 2))
 
@@ -461,6 +485,14 @@ def main():
     data = ascii_dates(validate(clean(raw)))
     page_size = page_size_of(data, args.page_size)
     fonts = find_fonts(args.font)
+    for path in (args.out_pdf, args.docx):        # before either file changes, so that the two still match
+        if path and Path(path).is_file():
+            try:
+                with open(path, "ab"):            # Word and PDF readers lock the files they show (Windows)
+                    pass
+            except OSError as exc:
+                fail(f"cannot write {path} ({exc.strerror}) - if it is open in Word or a PDF reader, close it "
+                     "and run again")
 
     Path(args.out_pdf).resolve().parent.mkdir(parents=True, exist_ok=True)
     build_pdf(data, args.out_pdf, page_size, fonts)
@@ -469,6 +501,10 @@ def main():
     if missing:
         print(f"warning: the font has no glyph for {' '.join(missing)} - the PDF cannot show these characters "
               "and the checker will refuse it; drop them, or pass --font with a font that covers the language")
+    if any(unicodedata.bidirectional(c) in ("R", "AL") for t in printed_texts(data) for c in t):
+        print("warning: right-to-left text (Hebrew, Arabic) comes out left to right in the PDF, its letters "
+              "reversed (the DOCX is fine) - write the resume in a left-to-right language, or send the DOCX "
+              "(--docx) and read it before sending")
     if args.docx:
         Path(args.docx).resolve().parent.mkdir(parents=True, exist_ok=True)
         build_docx(data, args.docx, page_size)

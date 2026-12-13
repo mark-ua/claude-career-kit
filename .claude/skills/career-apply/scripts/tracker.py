@@ -5,7 +5,9 @@ It never sends anything and changes no other file.
 Usage (from the project root, with the kit's interpreter):
     python tracker.py sync  [--project ROOT] [--days 7] [--quiet 10] [--stale 45]
     python tracker.py check [--project ROOT] [--days 7] [--quiet 10] [--stale 45]
-sync creates or updates tracker.md; check prints the same report and writes nothing.
+    python tracker.py stats [--project ROOT]
+sync creates or updates tracker.md; check prints the same report and writes nothing; stats
+writes nothing either: how the applications fared, per channel, per source and in total.
 
 sync adds a row for every application folder and for every vacancy of the last --days days
 that seen.json lists as recommended or needs-checking, sets Status to what the send log
@@ -16,7 +18,8 @@ example "interview" without a recorded send) it is reported, never overwritten.
 Waiting for an answer (rows with Status "sent"): "quiet:" when the last contact with the
 employer was --quiet days ago or more and fewer than two follow-ups went out - time to
 offer a follow-up (not for an application sent only through a form: company site, Indeed,
-LinkedIn Easy Apply, DOU - there is no thread to write in); "stale:" when the first contact
+LinkedIn Easy Apply, DOU - there is no thread to write in; an Indeed or DOU vacancy handed off to
+the user, channel "manual", went through that board's form too); "stale:" when the first contact
 was --stale days ago or more, or two follow-ups got no answer - time to offer closing the
 row. A contact is each sent package (the application and the messages on top of it, one a
 day), an application recorded only in seen.json ("applied"), and a follow-up the user sent
@@ -24,7 +27,15 @@ by hand ("followed_up": [dates] in the vacancy's seen.json entry). A date in Due
 still ahead silences both until that day. A follow-up folder (<folder>_followup, ...) that
 is sending, unconfirmed, handed off or approved less than a day ago gets a "note:" instead
 of a new offer.
-Exit code 0 = fine, 1 = refused (sync) or out of date / needs attention (check).
+
+stats counts the rows as sync would leave them, one line per channel and per source (most
+sent first) and a total. Sent: Status sent, replied, interview, test-task, offer or
+rejected, or closed with a recorded send (a send log or "applied" in seen.json); answered:
+replied, interview, test-task, offer or rejected, with answered / sent in whole percent;
+interviews: interview, test-task or offer. The channel is that of the application's first
+package that went out (not a follow-up), "seen.json" for a send known only from there; the
+source is the vacancy key before ":" (djinni, linkedin, other, ...).
+Exit code 0 = fine, 1 = refused or, for check, out of date / needs attention.
 """
 import argparse
 import codecs
@@ -251,12 +262,15 @@ def read_entries(root, problems):
 
 def expired(log):
     """An approved package whose yes is over a day old can no longer be sent: it is a draft
-    again, not a follow-up on its way (outbox.py refuses it the same way)."""
+    again, not a follow-up on its way (outbox.py refuses it the same way: in real time when the
+    yes has its "utc_offset", in local time when it was recorded without one)."""
     if log["status"] != "approved":
         return False
     try:
-        at = dt.datetime.fromisoformat(flat((log.get("approval") or {}).get("at")))
-        return not dt.timedelta(0) <= dt.datetime.now() - at < dt.timedelta(hours=APPROVAL_HOURS)
+        approval = log.get("approval") or {}
+        at = dt.datetime.fromisoformat(flat(approval.get("at")) + flat(approval.get("utc_offset")))
+        now = dt.datetime.now().astimezone() if at.tzinfo else dt.datetime.now()
+        return not dt.timedelta(0) <= now - at < dt.timedelta(hours=APPROVAL_HOURS)
     except (ValueError, TypeError):
         return True
 
@@ -284,7 +298,8 @@ def collect(root):
         seen_key, entry = entries.get(name, (key, {}))
         return records.setdefault(name, {
             "id": row_id(key), "vacancy": vacancy or vacancy_of(seen_key, entry), "entry": entry, "logs": [],
-            "files": [], "folders": set(), "history": False, "sent_on": [], "sends": [], "channels": [], "pending": [], "open": []})
+            "files": [], "folders": set(), "history": False, "sent_on": [], "sends": [], "channels": [], "pending": [], "open": [],
+            "packages": []})
 
     for folder in app_folders(root) if root.is_dir() else []:
         linked, key = by_pack.get(folder.name.casefold(), ""), ""
@@ -315,9 +330,11 @@ def collect(root):
             item["history"] |= bool(log["history"])
             item["sent_on"] += sent
             day = sent_day(log["history"])
+            item["packages"].append((folder.name, channel, log["status"], day))
             if log["status"] == "sent" and DATE.fullmatch(day):
                 item["sends"].append(day)         # one contact per package that went out
-                item["channels"].append(channel)
+                board = str(key).split(":", 1)[0].casefold()
+                item["channels"].append(board if channel == "manual" and board in ("indeed", "dou") else channel)
             if FOLLOWUP_FOLDER.search(folder.name) and log["status"] in PENDING and not expired(log):
                 item["pending"].append((log["status"], folder.name))
             if log["status"] in ("sending", "unconfirmed"):
@@ -330,7 +347,7 @@ def collect(root):
     for item in records.values():
         applied, status = flat(item["entry"].get("applied")), next((s for s in BEST_FIRST if s in item["logs"]), None)
         elsewhere = not item["sent_on"] or applied[:10] < min(item["sent_on"])
-        if applied and elsewhere and status not in ("sending", "unconfirmed"):
+        if applied and elsewhere and all(FOLLOWUP_FOLDER.search(f) for _, f in item["open"]):
             status = "sent"                       # not by the packages in these folders
         elif applied and status != "sent":
             problems.append(f"{item['id']}: seen.json says applied {applied}, the send log says {status}")
@@ -484,13 +501,13 @@ def silence(row, record, entry, today, quiet, stale):
     if not dates:
         return [], [], []
     waited, total, followups = (today - dates[-1]).days, (today - dates[0]).days, len(dates) - 1
-    if total >= stale or (followups >= MAX_FOLLOWUPS and waited >= quiet):
-        return [], [f"{row.id}: no answer {total} days after the application of {dates[0]} "
-                    f"(follow-ups: {followups}) - offer to close it as no answer"], []
-    if record.get("pending"):
+    if record.get("pending"):                     # settled first, also on a stale row
         status, folder = record["pending"][0]
         return [], [], [f"{row.id}: the follow-up {folder} is {status} - settle it (ask the user; sent or "
                          "failed) before another one is offered"]
+    if total >= stale or (followups >= MAX_FOLLOWUPS and waited >= quiet):
+        return [], [f"{row.id}: no answer {total} days after the application of {dates[0]} "
+                    f"(follow-ups: {followups}) - offer to close it as no answer"], []
     channels = record.get("channels") or []
     if waited >= quiet and not (channels and all(c in NO_FOLLOWUP for c in channels)):
         return [f"{row.id}: no answer for {waited} days since {dates[-1]} "
@@ -566,6 +583,45 @@ def synchronise(tracker, root, days, today, quiet=10, stale=45):
     return changes, problems, due, notes, waiting, closing
 
 
+def channel_of(record, entry):
+    """How the application itself went out: the channel of its first sent package that is not a
+    follow-up, "seen.json" when only seen.json knows of it (or knows of an earlier one), else the
+    channel of a package that may have gone out (handed off, unconfirmed), else "unknown"."""
+    packages = [p for p in (record or {}).get("packages", ()) if not FOLLOWUP_FOLDER.search(p[0])]
+    went = sorted((day if DATE.fullmatch(day) else "~", name, channel) for name, channel, status, day in packages
+                  if status == "sent")
+    applied = flat(entry.get("applied"))[:10]
+    if went and not (DATE.fullmatch(applied) and applied < went[0][0]):
+        return went[0][2] or "unknown"
+    if entry.get("applied") or entry.get("outcome"):
+        return "seen.json"
+    return next((c for _, c, s, _ in packages if c and s in ("handed-off", "unconfirmed", "sending")), "unknown")
+
+
+def funnel(tracker, records, entries):
+    """The stats lines: per channel, per source (most sent first) and in total."""
+    groups, counted = {}, set()
+    for row in tracker.rows():
+        name, status = same_id(row.id), row.status
+        record, entry = records.get(name), entries.get(name, ("", {}))[1]
+        recorded = "sent" in (record or {}).get("logs", ()) or bool(flat(entry.get("applied")))
+        if (name and name in counted) or not (status in AFTER_SENDING or (status == "closed" and recorded)):
+            continue
+        counted.add(name)
+        source = flat(row.id.split(":", 1)[0]).casefold() if ":" in row.id else ""
+        counts = (1, status in ANSWERED, status in ("interview", "test-task", "offer"), status == "offer",
+                  status == "rejected")
+        for group in (f"channel {channel_of(record, entry)}", f"source {source or 'unknown'}", "total"):
+            groups[group] = [a + b for a, b in zip(groups.get(group, (0,) * 5), counts)]
+    lines = []
+    for group in sorted(set(groups) - {"total"}, key=lambda g: (g.startswith("source "), -groups[g][0], g)) + ["total"]:
+        sent, answered, interviews, offers, rejected = groups.get(group, (0,) * 5)
+        rate = f"{(200 * answered + sent) // (2 * sent)}%" if sent else "-"
+        lines.append(f"{group}: sent {sent}, answered {answered} ({rate}), interviews {interviews}, offers {offers}, "
+                     f"rejected {rejected}")
+    return lines
+
+
 def read_text(path):
     data = path.read_bytes() if path.exists() else None
     try:
@@ -618,6 +674,10 @@ def run(root, command, days, today, quiet=10, stale=45):
     before, text = read_text(path)
     tracker = Tracker(text if before is not None else TEMPLATE.read_text(encoding="utf-8"))
     changes, problems, due, notes, waiting, closing = synchronise(tracker, root, days, today, quiet, stale)
+    if command == "stats":                        # the rows as sync would leave them; nothing is written
+        for line in funnel(tracker, *collect(root)[:2]):
+            print(flat(line))
+        return 0
     if before is None:
         changes.insert(0, "created: tracker.md")
     if command == "sync" and changes:
@@ -634,7 +694,7 @@ def run(root, command, days, today, quiet=10, stale=45):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("command", choices=("sync", "check"))
+    ap.add_argument("command", choices=("sync", "check", "stats"))
     ap.add_argument("--project", default=".")
     ap.add_argument("--days", type=int, default=7, help="how far back to look for found vacancies")
     ap.add_argument("--quiet", type=int, default=10, help="days without an answer before a follow-up is offered")
@@ -646,8 +706,8 @@ def main():
     if not root.parent.is_dir():
         sys.exit(f"error: {root.parent} not found - run from the project root or pass --project")
     try:
-        if args.command == "check":
-            sys.exit(run(root, "check", args.days, dt.date.today(), args.quiet, args.stale))
+        if args.command in ("check", "stats"):
+            sys.exit(run(root, args.command, args.days, dt.date.today(), args.quiet, args.stale))
         root.mkdir(exist_ok=True)
         with TrackerLock(root):
             sys.exit(run(root, "sync", args.days, dt.date.today(), args.quiet, args.stale))

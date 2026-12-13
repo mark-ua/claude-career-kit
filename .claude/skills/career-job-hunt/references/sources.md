@@ -9,8 +9,21 @@ filter through the page UI and note the new URL in the run notes.
 
 Public boards (readable without the user's session, also through a plain web fetch or
 RSS): DOU and Djinni, and the company job boards of a watch list (see "Watch list").
-LinkedIn needs the signed-in session; Indeed works without one but shows security
+LinkedIn needs the signed-in session. Indeed is read through its own connector where the
+user has connected it (see "Indeed"); its site works without a session but shows security
 checks more often.
+
+## Contents
+- LinkedIn, and the posts of the user's connections
+- Indeed
+- DOU
+- Djinni
+- Watch list (company job boards)
+- Remote boards
+- Public Telegram channels
+- Finding more company boards
+- Reading pages with the browser tools
+- Building queries for any board
 
 ## LinkedIn (needs the user's signed-in session)
 
@@ -82,7 +95,30 @@ unfiltered post search is too broad.
   repost, connect or message from here. The way to apply is usually a message to the author:
   `career-apply`.
 
-## Indeed (session optional; country sites differ)
+## Indeed (its connector first; the site on the user's say-so)
+
+Indeed's terms (Site Rules, last updated September 2026) forbid using "any automated system
+(bots, scrapers, spiders, AI or Agentic AI)" to read the site without its written
+permission. What it permits is its own connector for AI assistants: the "Indeed" connector
+in Claude's connector directory (in beta in December 2026; the user signs in to Indeed once).
+
+- **The connector is connected: use it and do not open indeed.com.** Its job search takes a
+  title or keywords, a location and an employment type and returns titles, companies,
+  locations, salaries and application links; its job details take a job ID and return the
+  description, requirements and company information. Run the same queries as on a board and
+  filter by hand what the search cannot (freshness, the remote scope, the country). A search
+  call counts as a result page and a details call as a description in the budget. Only search
+  and details are used here. Key `indeed:<jk>` when the ID or the link carries the
+  16-character job key, otherwise `indeed:<the connector's job ID>`; `url` is the link the
+  search returned. Where its fields differ from this, trust what the tool returns and say so
+  in the run notes.
+- **It is not connected.** Say once what the terms say and that the connector exists;
+  connecting it is the user's step. Search Indeed in the browser only when the user, knowing
+  this, wants it, and record the choice in `candidate.md` ("Job boards to search": `Indeed
+  (browser; told about its terms on <date>)`). Until a choice is recorded, an unattended run
+  leaves Indeed out and puts one line about this into its run notes.
+
+In the browser (session optional; country sites differ):
 
 - Search: `https://<cc>.indeed.com/jobs?q=<q>&l=<location or Remote>&fromage=7&sort=date`
   - `<cc>`: `www` (US), `uk`, `de`, `nl`, `ca`, `ie`, ... Pick the sites that match
@@ -108,7 +144,7 @@ unfiltered post search is too broad.
 
 - List: `https://jobs.dou.ua/vacancies/?category=<Category>&exp=<exp>&remote`
   - categories as in the site's dropdown (e.g. `Design`, `Project Manager`, `.NET`,
-    `Front End`, `DevOps`, `AI/ML`, `QA`); `exp`: `0-1`, `1-3`, `3-5`, `5plus`;
+    `Front End`, `DevOps`, `AI/ML`); `exp`: `0-1`, `1-3`, `3-5`, `5plus`;
     `remote` flag = remote; `city=<City>` for offices.
   - Free-text: `https://jobs.dou.ua/vacancies/?search=<q>`
 - The list loads ~20 items with a "more vacancies" button ("Більше вакансій"); items
@@ -163,8 +199,9 @@ the list in every run, scheduled runs included.
 
 - **How.** A plain request (curl or a web-fetch tool), no browser and no sign-in. The
   list gives each company's system and endpoint; the patterns are below. One request
-  per board: watch-list boards do not count against the page budget, the descriptions
-  read from them count against the ~25.
+  per board (one per page where the system pages: SmartRecruiters, Rippling): watch-list
+  boards do not count against the page budget, the descriptions read from them count
+  against the ~25.
 - **Titles only.** From each board keep the jobs whose title matches the target titles
   in `candidate.md` and their usual synonyms (for a product designer: "Product
   Designer", "UX", "UI", "Design"); the watch list may set its own title words. Do not
@@ -232,7 +269,7 @@ Checked December 2026 with a plain request:
 |---|---|---|
 | Himalayas | `https://himalayas.app/jobs/api/search?q=<query>&country=<country>&sort=recent&page=<n>` (20 per page; `sort=recent` gives newest first - without it the order is by relevance and a 72-hour window keeps almost nothing; `country=` keeps jobs open to that country, worldwide ones included; `q` also searches the text, so filter the titles) | `title`, `companyName`, `locationRestrictions` (a list of countries; empty = worldwide), `timezoneRestrictions`, `pubDate` (epoch seconds), `minSalary` / `maxSalary`, `applicationLink`, `guid` (the job's page, also its ID) |
 | Jobicy | `https://jobicy.com/api/v2/remote-jobs?count=50&geo=europe&tag=<query>` (legacy; the notice in the answer names the new endpoint `https://jobicy.com/api/jobs`) | `id`, `url`, `jobTitle`, `companyName`, `jobGeo`, `jobLevel`, `pubDate`, text in `jobDescription` |
-| Remotive | `https://remotive.com/api/remote-jobs?category=qa` (also `?search=<query>`) | `id`, `url`, `title`, `company_name`, `candidate_required_location`, `publication_date`, `salary`, text in `description` |
+| Remotive | `https://remotive.com/api/remote-jobs?category=design` (also `?search=<query>`) | `id`, `url`, `title`, `company_name`, `candidate_required_location`, `publication_date`, `salary`, text in `description` |
 | Working Nomads | `https://www.workingnomads.com/api/exposed_jobs/` (the latest jobs of all fields) | `url` (`/job/go/<id>/`), `title`, `company_name`, `category_name`, `location`, `pub_date`, text in `description` |
 | Landing.jobs | `https://landing.jobs/api/v1/jobs?limit=50&offset=<n>` | `id`, `url`, `title`, `remote`, `locations[]` (city, country code), `published_at`, `gross_salary_low` / `high` (EUR a year), text in `role_description` and `main_requirements` |
 | Arbeitnow | `https://www.arbeitnow.com/api/job-board-api` (mostly Germany, much of it in German) | `slug`, `url`, `title`, `company_name`, `remote`, `location`, `created_at` (epoch seconds), text in `description` |
@@ -248,7 +285,7 @@ Answer a plain request but carry little in most fields (December 2026): We Work 
 `https://weworkremotely.com/remote-jobs.rss` (100 latest jobs of all fields, with region and
 text) and Remote OK `https://remoteok.com/api` (its terms ask for a link back to Remote OK).
 Blocked for plain requests: Wellfound and Jobgether (410), Remote.co, Hiring Cafe,
-EuropeRemotely, aijobs.net, CryptoJobsList and Ministry of Testing (403, Cloudflare), Y
+EuropeRemotely, aijobs.net and CryptoJobsList (403, Cloudflare), Y
 Combinator's Work at a Startup (406).
 
 ## Public Telegram channels

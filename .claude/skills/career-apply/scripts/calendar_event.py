@@ -10,7 +10,8 @@ Usage (from the project root; standard library only, so python3 / py -3 works to
         [--remind-at 09:00] [--remind-before 30] [--open]
 
 <folder>      where the file goes: the application's folder. The file is
-              calendar-<date>-<hhmm>-<id>.ics; the same event written again replaces it.
+              calendar-<date>-<hhmm>-<id>.ics (the start in UTC); the same event written
+              again replaces it, also when --start is given in another zone.
 --start       the local time as the invitation gives it (YYYY-MM-DD HH:MM).
 --tz          the zone of --start: an IANA name (Europe/Lisbon, America/New_York), UTC, or
               a fixed offset (+01:00, UTC-05:00; a bare negative one as --tz=-05:00) - an
@@ -239,7 +240,7 @@ def main(argv=None):
         uid = make_uid(folder, args.title, start)
         data = build(args.title, start, args.minutes, uid, args.description, args.location,
                      alarms).encode("utf-8")
-        path = folder / f"calendar-{start.strftime('%Y-%m-%d-%H%M')}-{uid[:6]}.ics"
+        path = folder / f"calendar-{start.astimezone(UTC).strftime('%Y-%m-%d-%H%M')}-{uid[:6]}.ics"
         path.write_bytes(data)
     except BadInput as exc:
         print(f"error: {exc}", file=sys.stderr)

@@ -4,6 +4,20 @@ Indeed's pages differ by country site and change often. Treat paths and labels h
 as "true when written"; if the page disagrees, trust the page and note it in the
 changelog.
 
+Indeed's terms (Site Rules, last updated September 2026) forbid AI agents from reading
+the site or submitting content there without its permission. Its own connector for AI
+assistants can read the experience in the profile but cannot edit anything, so every
+edit below goes through the user's browser and is the user's decision, made knowing this
+(SKILL.md, "Account risk").
+
+## Contents
+1. How employers find people on Indeed
+2. Profile structure
+3. Audit checklist
+4. Adding items - what to collect
+5. UI quirks
+6. Things only the user can do
+
 ## 1. How employers find people on Indeed
 
 - Employers search the resume database (Indeed Smart Sourcing / resume search) by
@@ -12,7 +26,8 @@ changelog.
   employers automatically based on the same data.
 - Only profiles with a **searchable resume** ("Employers can find you") appear.
 - Recency matters: recently updated and recently active profiles are shown first, and
-  "ready to work"/availability signals push a profile up.
+  "ready to work"/availability signals push a profile up. Employers see when the
+  profile was last edited and when the person last visited Indeed.
 - Job **preferences** (titles, pay, schedule, remote, relocation) drive both which
   jobs are recommended to the candidate and which employers see them as a match.
 - "Matching data" - skills, certifications and licenses Indeed infers or the user
@@ -25,8 +40,11 @@ changelog.
 - **Indeed Resume** (built in the editor): summary, work experience, education,
   skills, certifications/licenses, languages, links, additional information. This is
   the structured data that search uses.
-- **Uploaded resume file** (PDF/DOCX): what the employer downloads. Can coexist with
-  the Indeed Resume; keep both consistent with the master resume.
+- **Uploaded resume file** (PDF/DOCX): what goes out with an application when it is
+  chosen there. It can coexist with the Indeed Resume, but then employers who find the
+  profile have access only to the Indeed Resume (Indeed's help, "What do I share with
+  employers") - so the Indeed Resume has to be complete, and both stay consistent with
+  the master resume.
 - **Preferences**: job titles (normalized list - pick from suggestions), job types,
   work schedule, minimum pay, remote/relocation, work area.
 - **Qualifications / matching data**: skills, credentials (catalog only), education.

@@ -36,6 +36,8 @@ private data lives in `career/`.
 progress. When the user asks where things stand, or tells or shows news about an
 application (an answer, a date for an interview), follow "Track" in `career-apply`.
 Keep what the user wrote in it.
+An interview the user wants recorded, transcribed or written up is `career-interview-notes`;
+it hands the row and `progress.md` back to Track.
 
 ## First run
 

@@ -48,7 +48,7 @@ def split_columns(page):
         cut = x0 + (best[0] + best[1]) / 2
         left = [w for w in words if w["x1"] <= cut]
         right = [w for w in words if w["x0"] >= cut]
-        if len(left) >= 3 and len(right) >= 3:
+        if left and right:                        # a sidebar may run onto the next page with one word
             return [("left column", page.crop((x0, top, cut, bottom))),
                     ("main column", page.crop((cut, top, x1, bottom)))]
     return [("page", page)]
@@ -67,19 +67,18 @@ def main():
     src = Path(args.pdf)
     if not src.is_file():
         sys.exit(f"error: file not found: {src}")
-    try:
-        pdf = pdfplumber.open(src)
-        pages = pdf.pages
-    except Exception as exc:                      # pdfminer raises its own types for these
+    parts, total = [f"# Extracted from {src.name}", ""], 0
+    try:                                          # pdfminer raises its own types, also while it reads a page
+        with pdfplumber.open(src) as pdf:
+            pages = pdf.pages
+            for number, page in enumerate(pages, 1):
+                for name, region in ([("page", page)] if args.no_split else split_columns(page)):
+                    text = (region.extract_text() or "").strip()
+                    total += len(text)
+                    parts += [f"## Page {number} - {name}", "", text or "(no text)", ""]
+    except Exception as exc:
         sys.exit(f"error: cannot read {src.name} ({type(exc).__name__}) - if it is password-protected "
                  "or damaged, ask for a new LinkedIn export or a text resume")
-    parts, total = [f"# Extracted from {src.name}", ""], 0
-    with pdf:
-        for number, page in enumerate(pages, 1):
-            for name, region in ([("page", page)] if args.no_split else split_columns(page)):
-                text = (region.extract_text() or "").strip()
-                total += len(text)
-                parts += [f"## Page {number} - {name}", "", text or "(no text)", ""]
     out = Path(args.out_md)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(parts), encoding="utf-8")

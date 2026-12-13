@@ -23,8 +23,8 @@ from such a run. "attention:" lines name a feed or board that failed or a part o
 candidate.md that could not be read; "note:" lines name boards left to the full runs.
 --cards FILE writes the cards as JSON with the posting text when the source gives it
 (RSS and Himalayas descriptions; Ashby, Lever, Greenhouse, Recruitee, Personio, HiBob,
-Teamtailor, Comeet, Workable, Screenloop and SmartRecruiters details; Breezy gives none);
-a text that was cut ends with "[TEXT CUT]".
+Teamtailor, Comeet, Pinpoint, Workable, Screenloop and SmartRecruiters details; Breezy,
+BambooHR and Rippling give none); a text that was cut ends with "[TEXT CUT]".
 A Pulse feed may also be a Himalayas search (`https://himalayas.app/jobs/api/search?...`,
 JSON, not RSS), a freehire search (`https://freehire.me/api/v1/jobs/search?...` or
 `.../agent/jobs/search?...`, JSON) or a public Telegram channel's web preview
@@ -41,7 +41,7 @@ apply) and more words to skip (added to the Pulse entry's).
 --no-feeds skips the RSS feeds. Together they check a longer list of company boards once a
 day (for example the companies of a region), next to the hourly pulse.
 Exit code 0 = ran (failed sources are "attention:" lines), 2 = candidate.md or history.py
-missing.
+missing, or candidate.md or the --boards file cannot be read.
 """
 import argparse
 import concurrent.futures
@@ -54,7 +54,9 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -79,27 +81,64 @@ QUIET = ("retry", "reopened")
 HISTORY = Path(".claude/skills/career-apply/scripts/history.py")
 STATE = Path("career/job-search/pulse-state.json")
 SYSTEMS = ("ashby", "lever", "greenhouse", "workable", "recruitee", "personio", "hibob", "screenloop",
-           "smartrecruiters", "teamtailor", "breezy", "comeet")
+           "smartrecruiters", "teamtailor", "breezy", "comeet", "bamboohr", "rippling", "pinpoint")
 SR_PAGES = 10          # SmartRecruiters: at most this many pages of 100 jobs per board
+RP_PAGES = 10          # Rippling: at most this many more pages per board
+
+
+def decode(body, charset=None):
+    """The text of an answer: UTF-8 when it is valid UTF-8 (a BOM is dropped), otherwise the charset the
+    answer declares (Content-Type, then the XML declaration), at worst UTF-8 with the bad bytes replaced."""
+    declared = re.match(rb"""\s*<\?xml[^>]*?encoding\s*=\s*["']([A-Za-z0-9._:-]+)""", body)
+    for name in ("utf-8-sig", charset, declared and declared.group(1).decode("ascii")):
+        try:
+            if name:
+                return body.decode(name)
+        except (LookupError, UnicodeDecodeError):
+            pass
+    return body.decode("utf-8", errors="replace")
 
 
 def fetch(url, headers=None):
+    """The text of one answer, given up after DEADLINE (+ TIMEOUT for the read under way) whatever the host does.
+    The request runs in a thread of its own: headers or chunk lines that drip, or a name lookup that hangs, hold
+    that thread and not the pulse (main() ends with os._exit, which does not wait for it)."""
+    done, box = threading.Event(), {}
+
+    def get():
+        try:
+            box["text"] = download(url, headers)
+        except BaseException as exc:                      # handed to the caller below
+            box["error"] = exc
+        finally:
+            done.set()
+
+    threading.Thread(target=get, daemon=True).start()
+    if not done.wait(DEADLINE + TIMEOUT):
+        raise TimeoutError(f"slower than {DEADLINE} s")
+    if "error" in box:
+        raise box["error"]
+    return box["text"]
+
+
+def download(url, headers=None):
     req = urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "*/*", **(headers or {})})
     start, chunks = time.monotonic(), []
     with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
         while True:
-            chunk = resp.read(65536)
+            chunk = resp.read1(65536)                     # what has come: a host that drips its answer meets DEADLINE
             if not chunk:
                 break
             chunks.append(chunk)
             if time.monotonic() - start > DEADLINE:
                 raise TimeoutError(f"slower than {DEADLINE} s")
-    return b"".join(chunks).decode("utf-8", errors="replace")
+        charset = resp.headers.get_content_charset()
+    return decode(b"".join(chunks), charset)
 
 
 def plain(markup, limit=TEXT_LIMIT):
     text = re.sub(r"<br\s*/?>|</p>|</li>|</h\d>|</div>", "\n", html.unescape(markup or ""), flags=re.I)
-    text = html.unescape(re.sub(r"<[^>]+>", " ", text))
+    text = html.unescape(re.sub(r"<!--.*?-->|<[!?][^<>]*>|</?[A-Za-z][^<>]*>", " ", text, flags=re.S))   # a lone '<' is text
     text = re.sub(r"[ \t ]+", " ", text)
     text = re.sub(r"\s*\n\s*", "\n", text).strip()
     return text if len(text) <= limit else text[:limit] + "\n[TEXT CUT]"
@@ -108,6 +147,20 @@ def plain(markup, limit=TEXT_LIMIT):
 def flat(text, limit=160):
     text = re.sub(r"\s+", " ", str(text or "")).strip()
     return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def place(text, limit):
+    """flat() for a place list: a closing mark such as ' (remote)' survives the cut."""
+    text = flat(text, 10 ** 6)
+    mark = re.search(r" \([^()]{1,40}\)$", text)
+    if len(text) <= limit or not mark:
+        return flat(text, limit)
+    return flat(text[:mark.start()], limit - len(mark.group(0))) + mark.group(0)
+
+
+def same_key(key):
+    """A card key as history.py prints it (tracker.flat): no control or format characters, single spaces."""
+    return " ".join("".join(c for c in str(key or "") if c.isspace() or unicodedata.category(c)[0] != "C").split())
 
 
 def aware(stamp):
@@ -125,6 +178,7 @@ def parse_time(value):
         if re.match(r"\d{4}-\d{2}-\d{2}", text):
             text = text.replace("Z", "+00:00")
             text = re.sub(r"(\.\d{1,6})\d*", lambda m: m.group(1).ljust(7, "0"), text)   # 3.10 wants 3 or 6
+            text = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", text)                         # and +09:00, not +0900
             return aware(dt.datetime.fromisoformat(text))
         return aware(email.utils.parsedate_to_datetime(text))
     except (ValueError, TypeError, OverflowError, OSError, IndexError):
@@ -132,6 +186,8 @@ def parse_time(value):
 
 
 def when(value):
+    if isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value.strip()):
+        return value.strip()                              # a date without a time keeps its day in every time zone
     stamp = parse_time(value)
     if not stamp:
         return "" if value in (None, "") else str(value)[:25]
@@ -143,35 +199,65 @@ def when(value):
 
 # ---------------------------------------------------------------- candidate.md
 
+FIELD = re.compile(r"\**[A-Z][\w ]{0,30}?\**\s*:(?!//)|Notify from score\b")   # "Skip titles with:", not "with:"
+
+
 def bullet(lines, head):
     """The top-level bullet '- <head>' (bold allowed) and its indented sub-bullets.
     Blank lines inside the list are passed over; the list ends at the next line that is not
-    indented (a top-level bullet, a heading, plain text)."""
-    want = re.compile(rf"^[-*]\s+\**\s*{re.escape(head)}\b", re.I)
+    indented (a top-level bullet, a heading, plain text). An indented line without a list
+    sign is the wrapped rest of the line above, and is joined to it with a space - unless it
+    starts a field of its own ("Skip titles with: ...", "Notify from score 80"), which keeps its
+    own line. List signs are "-", "*", "+" and a number ("2." or "2)") that is 1, comes after a
+    numbered item, holds a board row ("|") or comes after a line that ends with ".", ":" or ";"
+    (also "**Pulse:**"); any other number is wrapped text ("... Support Line\n  2. Notify from
+    score 80.")."""
+    want = re.compile(rf"^[-*+]\s+\**\s*{re.escape(head)}\b", re.I)
     for i, line in enumerate(lines):
         if want.match(line):
-            subs = []
+            subs, numbered = [], False                    # numbered: a numbered item was read
             for sub in lines[i + 1:]:
                 if not sub.strip():
                     continue
                 if not sub[0].isspace():
                     break
-                subs.append(re.sub(r"^[-*]\s+", "", sub.strip()))
+                text = sub.strip()
+                number = re.match(r"(\d{1,3})[.)]\s+", text)
+                above = (subs[-1] if subs else line).rstrip().rstrip("*_")
+                if number and not (numbered or number.group(1) == "1" or "|" in text
+                                   or above.endswith((".", ":", ";"))):
+                    number = None                         # wrapped text that starts with a number
+                numbered = numbered or bool(number)
+                item = re.match(r"[-*+]\s+", text) or number
+                glue = "\n" if FIELD.match(text) else " "
+                if item:
+                    subs.append(text[item.end():])
+                elif subs:
+                    subs[-1] += glue + text               # a wrapped sub-bullet
+                else:
+                    line = line.rstrip() + glue + text    # the entry itself goes on
             return line, subs
     return None, []
 
 
 def word_list(text, label):
-    found = re.search(rf"{label}:\s*([^.]+)\.", text or "", re.I)
+    """The words after '<label>:' (also '**<label>**:') up to a full stop that ends a sentence (not the one in Vue.js)
+    or the line's end. The label may wrap onto the next line ("Skip titles\n  with:")."""
+    label = r"\s+".join(map(re.escape, label.split()))
+    found = re.search(rf"{label}\**\s*:\s*(.*?)(?:\.(?=\s|$)|$)", text or "", re.I | re.M)
     if not found:
         return []
     return [w.strip(" *`") for w in re.split(r"[,/]", found.group(1)) if w.strip(" *`")]
 
 
 def pattern(words):
+    """Any of the words, each a whole word; empty words are left out. A word that starts or ends with a sign needs
+    no word boundary on that side, so '.NET' also finds 'ASP.NET'."""
+    words = [w.strip() for w in words if w.strip()]
     if not words:
         return None
-    return re.compile(r"(?<!\w)(" + "|".join(re.escape(w) for w in words) + r")(?!\w)", re.I)
+    return re.compile("|".join(("(?<!\\w)" if re.match(r"\w", w) else "") + re.escape(w)
+                               + ("(?!\\w)" if re.search(r"\w$", w) else "") for w in words), re.I)
 
 
 def read_config(candidate):
@@ -179,7 +265,7 @@ def read_config(candidate):
     lines = text.splitlines()
     problems, notes = [], []
     pulse, pulse_lines = bullet(lines, "Pulse")
-    pulse = " ".join([pulse] + pulse_lines) if pulse else None
+    pulse = "\n".join([pulse] + pulse_lines) if pulse else None             # a sub-bullet ends its list
     feeds, skip = [], []
     if pulse:
         feeds = re.findall(r"`(https?://[^`]+)`", pulse)
@@ -246,6 +332,12 @@ def feed_key(link):
     return "", ""
 
 
+def asked(url, name):
+    """The values of one query parameter of a search address (repeated or comma-separated), case-folded."""
+    values = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get(name, [])
+    return {v.strip().casefold() for value in values for v in value.split(",") if v.strip()}
+
+
 FREEHIRE_ATS = {"greenhouse": "https://job-boards.greenhouse.io/{0}/jobs/{1}", "lever": "https://jobs.lever.co/{0}/{1}",
                 "ashby": "https://jobs.ashbyhq.com/{0}/{1}", "workable": "https://apply.workable.com/{0}/j/{1}",
                 "smartrecruiters": "https://jobs.smartrecruiters.com/{0}/{1}", "teamtailor": "https://{0}/jobs/{1}"}
@@ -268,8 +360,8 @@ def freehire_card(j, limit, url):
     found = re.search(r"himalayas\.app/companies/([^/?#]+)/jobs/([^/?#]+)", job_id)
     if found:
         key, link = f"himalayas:{found.group(1)}/{found.group(2)}", link or job_id
-    elif source == "djinni" and job_id.isdigit():
-        key, link = f"djinni:{job_id}", link or f"https://djinni.co/jobs/{job_id}/"
+    elif source == "djinni" and job_id.isdigit():         # a Djinni page does not open by its ID alone (404)
+        key = f"djinni:{job_id}"
     elif source == "dou" and job_id.isdigit():
         key = f"dou:{job_id}"
     elif source == "linkedin" and job_id.isdigit():
@@ -286,8 +378,9 @@ def freehire_card(j, limit, url):
     company = j.get("company")
     company = str(company.get("name") or "") if isinstance(company, dict) else str(company or "")
     countries = [c for c in j.get("countries") or [] if isinstance(c, str)] if isinstance(j.get("countries"), list) else []
+    mine = [c for c in countries if c.casefold() in asked(url, "countries")]       # the country the search asks for
     where = (", ".join(countries) if len(countries) <= 6     # long lists are freehire's guess, not the posting's
-             else ("ua and " if "ua" in countries else "") + f"{len(countries)} countries")
+             else (f"{mine[0]} and " if mine else "") + f"{len(countries)} countries")
     where += f" ({j.get('work_mode')})" if j.get("work_mode") else ""
     reality = j.get("reality") if isinstance(j.get("reality"), dict) else {}
     try:
@@ -386,7 +479,7 @@ def read_himalayas(url, hours):
     data = json.loads(fetch(url))
     rows = need(data, "jobs")
     limit = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
-    cards = []
+    cards, searched = [], asked(url, "country")
     for j in rows:
         stamp = j.get("pubDate")
         if isinstance(stamp, (int, float)):               # epoch seconds today; milliseconds would be > 1e11
@@ -398,9 +491,10 @@ def read_himalayas(url, hours):
         link = (j.get("guid") or j.get("applicationLink") or "").strip()
         found = re.search(r"himalayas\.app/companies/([^/?#]+)/jobs/([^/?#]+)", link)
         countries = [c for c in j.get("locationRestrictions") or [] if isinstance(c, str) and c]
+        mine = [c for c in countries if c.casefold() in searched]                   # the country the search asks for
         where = "worldwide" if not countries else (
             ", ".join(countries) if len(countries) <= 4 else
-            ("Ukraine and " if "Ukraine" in countries else "") + f"{len(countries)} countries")
+            (f"{mine[0]} and " if mine else "") + f"{len(countries)} countries")
         if j.get("minSalary") or j.get("maxSalary"):
             where += f"; {j.get('minSalary') or '?'}-{j.get('maxSalary') or '?'} {j.get('currency') or ''}"
             where += f" ({j['salaryPeriod']})" if j.get("salaryPeriod") else ""
@@ -424,18 +518,21 @@ def read_feed(url, hours):
         raise ValueError(f"not an RSS feed (root element <{root.tag}>)")
     keyword = re.search(r"[?&]primary_keyword=([^&]+)", url)
     wanted = urllib.parse.unquote_plus(keyword.group(1)) if keyword else ""
-    cards, categories, total = [], set(), 0
+    cards, categories, total, unlinked = [], set(), 0, 0
     limit = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
     for item in root.iter("item"):
         total += 1
         title = html.unescape(item.findtext("title") or "").strip()
-        link = (item.findtext("link") or "").strip()
+        link = (item.findtext("link") or "").strip() or (item.findtext("guid") or "").strip()   # RSS 2.0: may be in guid only
         link = link.split("?")[0] if "jobs.dou.ua" in link else link
         published = item.findtext("pubDate") or ""
         for cat in item.findall("category"):
             categories.add((cat.text or "").strip())
         stamp = parse_time(published)
         if stamp and stamp < limit:
+            continue
+        if not link:                                      # no address to read it at or to key it by
+            unlinked += 1
             continue
         key, slug = feed_key(link)
         company, extra = slug, ""
@@ -454,7 +551,7 @@ def read_feed(url, hours):
         cards.append({"key": key or f"feed:{link}", "title": title, "company": company, "url": link,
                       "published": when(published), "where": extra,
                       "text": plain(item.findtext("description") or ""), "source": url})
-    notes = []
+    notes = [f"{unlinked} item(s) without <link> or <guid> were left out"] if unlinked else []
     if total == 0:
         notes.append("the feed has no items - check the address")
     if wanted and categories and wanted not in categories:
@@ -483,8 +580,8 @@ def job(job_id, title, url, where="", published=None, text=""):
     return {"id": job_id, "title": title, "url": url, "where": where, "published": published, "text": text}
 
 
-def board_jobs(system, slug):
-    """The board's open jobs: [{id, title, url, where, published, text}]."""
+def board_jobs(system, slug, notes=None):
+    """The board's open jobs: [{id, title, url, where, published, text}]; what the caller should know goes to notes."""
     if system == "ashby":
         data = json.loads(fetch(f"https://api.ashbyhq.com/posting-api/job-board/{slug}"))
         return [job(j.get("id"), j.get("title"), j.get("jobUrl"),
@@ -616,11 +713,55 @@ def board_jobs(system, slug):
             jobs.append(job(p.get("uid"), p.get("name"), p.get("url_active_page") or p.get("url_comeet_hosted_page"),
                             where, p.get("time_updated"), plain(text)))
         return jobs
+    if system == "bamboohr":                              # the list has no text; the run reads the page
+        data = json.loads(fetch(f"https://{slug}.bamboohr.com/careers/list", {"Accept": "application/json"}))
+        jobs = []
+        for j in need(data, "result"):
+            loc, country = j.get("location") or {}, (j.get("atsLocation") or {}).get("country")
+            where = ", ".join(x for x in (loc.get("city"), loc.get("state"), country) if x)
+            jobs.append(job(j.get("id"), j.get("jobOpeningName"), f"https://{slug}.bamboohr.com/careers/{j.get('id')}",
+                            where + (" (remote)" if j.get("isRemote") else "")))
+        return jobs
+    if system == "rippling":                              # the list has no text; the run reads the page
+        base = f"https://ats.rippling.com/api/v2/board/{slug}/jobs"
+        data = json.loads(fetch(base))
+        rows, pages = list(need(data, "items")), data.get("totalPages")
+        pages = pages if isinstance(pages, int) else 1
+        for page in range(1, min(pages, RP_PAGES) + 1) if pages > 1 else ():   # pages counted from 0 or 1:
+            more = need(json.loads(fetch(f"{base}?page={page}")), "items")      # a page read twice is merged by id
+            if not more:
+                break
+            rows += more
+        merged = {}
+        for j in rows:
+            merged.setdefault(j.get("id"), j)
+        if pages > RP_PAGES and notes is not None:
+            notes.append(f"only the first {len(merged)} jobs were read ({pages} pages)")
+        jobs = []
+        for j in merged.values():                         # a place is a name, or a record with a name or its parts
+            places = [str(p if isinstance(p, str) else p.get("name") or ", ".join(
+                          str(x) for x in (p.get("city"), p.get("state"), p.get("country")) if x))
+                      for p in j.get("locations") or [] if isinstance(p, (str, dict))]
+            jobs.append(job(j.get("id"), j.get("name"), j.get("url"), "; ".join(p for p in places if p)))
+        return jobs
+    if system == "pinpoint":                              # the text is in the list
+        data = json.loads(fetch(f"https://{slug}.pinpointhq.com/postings.json"))
+        jobs = []
+        for j in need(data, "data"):
+            loc = j.get("location") or {}
+            name, city = str(loc.get("name") or ""), str(loc.get("city") or "")
+            where = name if city.lower() in name.lower() else ", ".join(x for x in (city, name) if x)
+            where += f" ({j.get('workplace_type')})" if j.get("workplace_type") else ""
+            text = "\n".join(j.get(k) or "" for k in ("description", "key_responsibilities", "skills_knowledge_expertise",
+                                                     "benefits"))
+            jobs.append(job(j.get("id"), j.get("title"), j.get("url"), where, None, plain(text)))
+        return jobs
     raise LookupError(f"system '{system}' is not read by the pulse")
 
 
 def details(system, slug, job_id, url):
-    """The posting text for systems whose list has none (one more request per shown job)."""
+    """The posting text for systems whose list has none (one more request per shown job). Breezy, BambooHR
+    and Rippling give it only on the job page: their cards go out without text and the run reads the page."""
     if system == "workable":
         data = json.loads(fetch(f"https://apply.workable.com/api/v2/accounts/{slug}/jobs/{job_id}"))
         where = "; ".join(sorted({", ".join(x for x in (loc.get("city"), loc.get("country")) if x)
@@ -639,7 +780,8 @@ def details(system, slug, job_id, url):
 
 
 def read_board(board, titles, skip):
-    jobs = board_jobs(board["system"], board["slug"])
+    said = []
+    jobs = board_jobs(board["system"], board["slug"], said)
     cards = []
     for item in jobs:
         title = flat(item["title"], 200)
@@ -647,11 +789,12 @@ def read_board(board, titles, skip):
             continue
         cards.append({"key": f"web:{board['name']}/{item['id']}", "title": title,
                       "company": board.get("company") or board["name"],
-                      "url": item["url"] or "", "published": when(item["published"]), "where": flat(item["where"], 120),
+                      "url": item["url"] or "", "published": when(item["published"]), "where": place(item["where"], 120),
                       "text": item["text"] or "", "source": f"{board['name']} ({board['system']})",
                       "fetch": [board["system"], board["slug"], item["id"]] if not item["text"] else None})
     notes = [f"board {board['name']} (smartrecruiters {board['slug']}): only the first {SR_PAGES * 100} jobs were read"] \
         if board["system"] == "smartrecruiters" and len(jobs) >= SR_PAGES * 100 else []
+    notes += [f"board {board['name']} ({board['system']} {board['slug']}): {note}" for note in said]
     return cards, len(jobs), notes
 
 
@@ -669,7 +812,7 @@ def known(project, cards):
                              timeout=120, env=env)
     except (OSError, subprocess.SubprocessError) as exc:
         return {}, [f"history.py could not run: {flat(exc, 200)}"]
-    answers, problems = {}, []
+    found, problems = {}, []
     for line in run.stdout.splitlines():
         if line.startswith("attention:"):
             problems.append("history.py: " + line.removeprefix("attention:").strip())
@@ -677,7 +820,8 @@ def known(project, cards):
         parts = line.split(" | ", 2)
         if len(parts) >= 2 and parts[0] in ("skip", "retry", "applied", "rejected", "declined", "tracked", "seen",
                                             "reopened", "new"):
-            answers[parts[1]] = (parts[0], parts[2] if len(parts) > 2 else "")
+            found[same_key(parts[1])] = (parts[0], parts[2] if len(parts) > 2 else "")
+    answers = {c["key"]: found[same_key(c["key"])] for c in cards if same_key(c["key"]) in found}   # printed flat
     if run.returncode not in (0, 1):
         answers = {}
     missing = sum(1 for c in cards if c["key"] not in answers)
@@ -728,7 +872,11 @@ def main():
               file=sys.stderr)
         sys.exit(2)
 
-    feeds, skip, titles, boards, problems, notes = read_config(candidate)
+    try:
+        feeds, skip, titles, boards, problems, notes = read_config(candidate)
+    except (OSError, UnicodeDecodeError) as exc:          # an editor saved it as ANSI or UTF-16
+        print(f"error: {candidate} cannot be read as UTF-8 ({flat(exc, 160)}) - save it as UTF-8", file=sys.stderr)
+        sys.exit(2)
     if args.no_feeds:
         feeds = []
         problems = [p for p in problems if "Pulse" not in p]
@@ -744,8 +892,8 @@ def main():
                 if listed.get(name) is not None and not isinstance(listed[name], list):
                     print(f"error: {args.boards}: {name} must be a list of words", file=sys.stderr)
                     sys.exit(2)
-            if listed.get("title_words"):
-                titles = pattern([str(w) for w in listed["title_words"]])
+            if listed.get("title_words"):                 # only empty words: the watch list's apply
+                titles = pattern([str(w) for w in listed["title_words"]]) or titles
             extra = pattern([str(w) for w in listed.get("skip_words") or []])
             if extra:
                 skip = re.compile("|".join(p.pattern for p in (skip, extra) if p), re.I)
@@ -753,11 +901,15 @@ def main():
         if not isinstance(listed, list):
             print(f"error: {args.boards}: expected a list of boards or {{\"boards\": [...]}}", file=sys.stderr)
             sys.exit(2)
+        named = [isinstance(b, dict) and bool(str(b.get("name") or "").strip()) for b in listed]
         boards = [{"name": str(b.get("name") or "").strip(), "system": str(b.get("system") or "").strip().lower(),
                    "slug": str(b.get("slug") or "").strip(), "company": str(b.get("company") or "").strip()}
-                  for b in listed if isinstance(b, dict) and b.get("name")]
+                  for b, ok in zip(listed, named) if ok]
         problems = [p for p in problems if "Watch list" not in p] if titles else problems
         notes = [n for n in notes if "Watch list" not in n]
+        nameless = [flat(json.dumps(b, ensure_ascii=False), 80) for b, ok in zip(listed, named) if not ok]
+        if nameless:                                      # so that the user can add the name or drop the line
+            notes.append(f"{len(nameless)} board(s) without a name were left out: " + ", ".join(nameless))
         label = f"boards ({Path(args.boards).name})"
     readable = [b for b in boards if b["slug"] and b["system"] in SYSTEMS] if titles else []
     if args.boards and not titles:
@@ -766,11 +918,11 @@ def main():
     skipped = [b for b in boards if titles and b not in readable]
     if args.boards and skipped:                           # a boards file is read only here: name them once
         notes.append(f"{len(skipped)} board(s) not read by this script (no slug or another system): "
-                     + ", ".join(f"{b['name']} ({b['system'] or '?'})" for b in skipped[:20])
-                     + (" ..." if len(skipped) > 20 else ""))
+                     + ", ".join(f"{b['name']} ({b['system'] or '?'})" for b in skipped))
     else:
-        for b in skipped:
-            notes.append(f"{b['name']}: {b['system'] or 'no system'} board - left to the full runs")
+        for b in skipped:                                 # a system the script reads: its slug is missing
+            why = " without a slug in backticks" if b["system"] in SYSTEMS else ""
+            notes.append(f"{b['name']}: {b['system'] or 'no system'} board{why} - left to the full runs")
     cards, counts, jobs_total = [], [], 0
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=6)
     feed_jobs = {pool.submit(read_feed, url, args.hours): url for url in feeds}
@@ -833,7 +985,7 @@ def main():
                 try:
                     c["text"], where = future.result()
                     if where:
-                        c["where"] = flat(where + (" (remote)" if c["where"].endswith("(remote)") else ""), 120)
+                        c["where"] = place(where + (" (remote)" if c["where"].endswith("(remote)") else ""), 120)
                 except Exception as exc:                  # the card still goes out, without text
                     problems.append(f"{c['source']}: no text for {c['key']}: {flat(exc, 120)}")
     for c in show:
@@ -847,7 +999,7 @@ def main():
         print("HISTORY FAILED: some cards could not be checked against the history - do not score or notify from this run")
     for c in sorted(show, key=lambda c: c["published"] or "", reverse=True):
         cells = [c["history"].upper(), c["key"], flat(c["title"], 120), flat(c["company"], 60) or "?",
-                 c["published"] or "-", c["url"], flat(c["where"], 100) or "-"]
+                 c["published"] or "-", c["url"], place(c["where"], 100) or "-"]
         cells += [flat(c["history_note"], 160)] if c["history_note"] else []
         print(" | ".join(cell.replace("|", "/") for cell in cells))
     if not show:
@@ -861,8 +1013,12 @@ def main():
         print("note: " + note)
     for problem in problems:
         print("attention: " + problem)
-    if args.cards:
-        Path(args.cards).write_text(json.dumps(show, ensure_ascii=False, indent=1), encoding="utf-8")
+    if args.cards:                                        # half an emoji from a source becomes '?', not a traceback
+        try:
+            Path(args.cards).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.cards).write_text(json.dumps(show, ensure_ascii=False, indent=1), encoding="utf-8", errors="replace")
+        except OSError as exc:
+            print(f"attention: {args.cards} could not be written: {flat(exc, 120)}")
     if use_state and not failed:
         try:
             save_state(state_path, shown)
