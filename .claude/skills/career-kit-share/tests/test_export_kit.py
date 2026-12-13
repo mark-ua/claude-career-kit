@@ -783,7 +783,7 @@ class ToDir(KitCase):
         self.assertExported(self.run_kit("--to-dir", self.folder))
         clone = self.tmp / "clone"
         (clone / ".git").mkdir(parents=True)
-        (clone / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+        (clone / ".git" / "HEAD").write_bytes(b"ref: refs/heads/main\n")      # as git writes it, on Windows too
         self.assertExported(self.run_kit("--to-dir", clone))
         files = tree(clone)
         self.assertEqual(set(files), MINIMAL_ZIP | {".git/HEAD"})

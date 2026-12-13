@@ -3,6 +3,11 @@
 What each version of the kit changed, newest first. The version of a copy is in
 `.claude/skills/career-kit-share/kit.json`.
 
+## 2.11.1 - 2026-12-13
+
+- Tests: the export test for a folder that holds only `.git` also passes on Windows (it
+  wrote its own sample file with Windows line ends and then compared the bytes).
+
 ## 2.11.0 - 2026-12-13
 
 - New skill `career-interview-notes`: records a real interview call on a Mac as two
