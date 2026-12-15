@@ -3,6 +3,19 @@
 What each version of the kit changed, newest first. The version of a copy is in
 `.claude/skills/career-kit-share/kit.json`.
 
+## 2.12.0 - 2026-12-15
+
+- A hook that ships with the kit (`.claude/settings.json`, script
+  `career-kit-share/scripts/kit_freshness.py`) tells Claude when a skill's text changed
+  on disk after the open session loaded it - after `git pull` or an unzip over the kit -
+  so that Claude re-reads the skill instead of following the old copy. It runs on every
+  prompt, after a compaction and on resume, prints nothing when nothing changed, never
+  blocks a prompt, and reads only skill names and timestamps from the session transcript.
+  It judges by file dates and by content, so an unzip that keeps the archive's dates is
+  noticed too, unless it happens in the very turn that invoked the skill. On Windows it
+  needs Git Bash, which comes with Git for Windows.
+- README: start a new session after an update.
+
 ## 2.11.1 - 2026-12-13
 
 - Tests: the export test for a folder that holds only `.git` also passes on Windows (it

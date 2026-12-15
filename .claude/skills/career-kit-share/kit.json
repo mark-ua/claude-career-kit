@@ -1,6 +1,6 @@
 {
   "name": "career-kit",
-  "version": "2.11.1",
+  "version": "2.12.0",
   "skills": [
     "career-setup",
     "career-profile-upgrade",
@@ -17,6 +17,7 @@
     "CLAUDE.md": "career-kit-share/assets/CLAUDE.md",
     "LICENSE": "career-kit-share/assets/LICENSE.txt",
     ".gitattributes": "career-kit-share/assets/gitattributes.txt",
-    ".github/workflows/tests.yml": "career-kit-share/assets/tests.yml"
+    ".github/workflows/tests.yml": "career-kit-share/assets/tests.yml",
+    ".claude/settings.json": "career-kit-share/assets/settings.json"
   }
 }

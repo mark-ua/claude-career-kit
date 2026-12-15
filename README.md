@@ -123,7 +123,15 @@ experience: a skill you don't have goes on your study list, not into the resume.
 
 To update the kit later, run `git pull` in the cloned folder, or download the ZIP
 again and unzip it over the old one. Neither touches your `career/` folder.
-[CHANGELOG.md](CHANGELOG.md) says what each version changed.
+[CHANGELOG.md](CHANGELOG.md) says what each version changed. Then start a new Claude
+Code session: a session that is already open keeps the skill texts it has loaded. If you
+go on in an open session anyway, a small hook that ships with the kit
+(`.claude/settings.json`) tells Claude which skills changed since it loaded them, and
+Claude re-reads them before it goes on. The hook adds nothing otherwise; on Windows it
+needs Git Bash, which comes with Git for Windows. If the kit folder already holds a
+`.claude/settings.json` of your own, keep a copy: `git pull` refuses to overwrite it, and
+an unzip replaces it. Move it aside, update, and put your entries into
+`.claude/settings.local.json`, which the kit never touches.
 
 **Coming from version 1.x?** In version 2 four skills got the `career-` prefix. If you
 unzip over an old copy, delete the folders `profile-upgrade`, `resume-tailor`,

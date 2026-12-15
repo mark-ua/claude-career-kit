@@ -1,0 +1,27 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 10,
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/skills/career-kit-share/scripts/kit_freshness.py\" || py -3 \"$CLAUDE_PROJECT_DIR/.claude/skills/career-kit-share/scripts/kit_freshness.py\""
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 10,
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/skills/career-kit-share/scripts/kit_freshness.py\" || py -3 \"$CLAUDE_PROJECT_DIR/.claude/skills/career-kit-share/scripts/kit_freshness.py\""
+          }
+        ]
+      }
+    ]
+  }
+}
