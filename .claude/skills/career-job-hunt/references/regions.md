@@ -71,7 +71,8 @@ Rules that hold for every entry:
   (most of its Ukrainian jobs are Djinni's: the same job comes back as `seen`); Jobicy
   `geo=ukraine` returns Europe-wide and "Anywhere" jobs too - read `jobGeo`.
 - Open here when: the posting names Ukraine or "remote within Ukraine", a scope that
-  includes it ("Ukraine or Poland", Eastern Europe), or welcomes contractors abroad; a
+  includes it (Eastern Europe, "CEE", a list of countries with Ukraine in it), or welcomes
+  contractors abroad; a
   posting on DOU or Djinni without a location line (scoring.md, national boards). The usual
   contract is a private entrepreneur or B2B; "office in <city>" with no remote word is
   on-site. The English level on the card ("Upper-Intermediate") is a language requirement.
