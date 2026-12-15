@@ -8,12 +8,19 @@ filter through the page UI and note the new URL in the run notes.
 `<q>` = URL-encoded query, for example `Product%20Designer`.
 
 Public boards (readable without the user's session, also through a plain web fetch or
-RSS): DOU and Djinni, and the company job boards of a watch list (see "Watch list").
+RSS): DOU and Djinni, the national boards of each search region (`references/regions.md`),
+the remote boards (see "Remote boards") and the company job boards of a watch list (see
+"Watch list").
 LinkedIn needs the signed-in session. Indeed is read through its own connector where the
 user has connected it (see "Indeed"); its site works without a session but shows security
 checks more often.
 
+Which of these sources each search region uses, with which values (LinkedIn `geoId`, Indeed
+country site, remote-board country filters), and the national boards of each region:
+`references/regions.md`. This file says how to read a source; that one says where.
+
 ## Contents
+- Regions and their national boards: `references/regions.md`
 - LinkedIn, and the posts of the user's connections
 - Indeed
 - DOU
@@ -35,9 +42,10 @@ old `/jobs/search/` address still opens but redirects and silently drops `locati
   before every click and scroll (the script scrolls below included) and between page
   loads, with the browser's wait action; a random pause gets a new length each time.
 - Search: `https://www.linkedin.com/jobs/search-results/?keywords=<q>&geoId=<geo>&f_TPR=r604800`
-  - `geoId`: the location. Ukraine `102264497`, EMEA `91000007`. For any other place
-    choose it in the location dropdown next to the result count and copy the `geoId`
-    the site puts in the address.
+  - `geoId`: the location. Ukraine `102264497`, EMEA `91000007`; the values for the
+    other search regions are in `references/regions.md`. For any other place choose it
+    in the location dropdown next to the result count and copy the `geoId` the site puts
+    in the address.
   - `f_TPR=r604800` last 7 days (`r86400` 24 h, `r1209600` 14 days, `r2592000` 30).
   - Remote: click the "Remote" chip once and reuse the parameter the site adds to the
     address (observed: `f_SAL=f_SA_id_225001%3A272001`). `f_WT=2` no longer works.
@@ -267,15 +275,15 @@ Checked December 2026 with a plain request:
 
 | Board | Request | Fields |
 |---|---|---|
-| Himalayas | `https://himalayas.app/jobs/api/search?q=<query>&country=<country>&sort=recent&page=<n>` (20 per page; `sort=recent` gives newest first - without it the order is by relevance and a 72-hour window keeps almost nothing; `country=` keeps jobs open to that country, worldwide ones included; `q` also searches the text, so filter the titles) | `title`, `companyName`, `locationRestrictions` (a list of countries; empty = worldwide), `timezoneRestrictions`, `pubDate` (epoch seconds), `minSalary` / `maxSalary`, `applicationLink`, `guid` (the job's page, also its ID) |
-| Jobicy | `https://jobicy.com/api/v2/remote-jobs?count=50&geo=europe&tag=<query>` (legacy; the notice in the answer names the new endpoint `https://jobicy.com/api/jobs`) | `id`, `url`, `jobTitle`, `companyName`, `jobGeo`, `jobLevel`, `pubDate`, text in `jobDescription` |
+| Himalayas | `https://himalayas.app/jobs/api/search?q=<query>&country=<country>&sort=recent&page=<n>` (20 per page; `sort=recent` gives newest first - without it the order is by relevance and a 72-hour window keeps almost nothing; `country=` keeps jobs open to that country, worldwide ones included - the country's English name, `United%20States`; `q` also searches the text, so filter the titles) | `title`, `companyName`, `locationRestrictions` (a list of countries; empty = worldwide), `timezoneRestrictions`, `pubDate` (epoch seconds), `minSalary` / `maxSalary`, `applicationLink`, `guid` (the job's page, also its ID) |
+| Jobicy | `https://jobicy.com/api/v2/remote-jobs?count=50&geo=europe&tag=<query>` (legacy; the notice in the answer names the new endpoint `https://jobicy.com/api/jobs`, same parameters; `geo=` takes a country or region - `usa`, `uk`, `canada`, `europe` - and matches inclusively: a `geo=ukraine` search also returns Europe-wide jobs, so read `jobGeo`) | `id`, `url`, `jobTitle`, `companyName`, `jobGeo`, `jobLevel`, `pubDate`, text in `jobDescription` |
 | Remotive | `https://remotive.com/api/remote-jobs?category=design` (also `?search=<query>`) | `id`, `url`, `title`, `company_name`, `candidate_required_location`, `publication_date`, `salary`, text in `description` |
 | Working Nomads | `https://www.workingnomads.com/api/exposed_jobs/` (the latest jobs of all fields) | `url` (`/job/go/<id>/`), `title`, `company_name`, `category_name`, `location`, `pub_date`, text in `description` |
 | Landing.jobs | `https://landing.jobs/api/v1/jobs?limit=50&offset=<n>` | `id`, `url`, `title`, `remote`, `locations[]` (city, country code), `published_at`, `gross_salary_low` / `high` (EUR a year), text in `role_description` and `main_requirements` |
 | Arbeitnow | `https://www.arbeitnow.com/api/job-board-api` (mostly Germany, much of it in German) | `slug`, `url`, `title`, `company_name`, `remote`, `location`, `created_at` (epoch seconds), text in `description` |
 | freehire | `https://freehire.me/api/v1/jobs/search?category=<category>&countries=<ISO code, lowercase>&work_mode=remote&posted_within_days=<n>&limit=100` (an open aggregator of several hundred sources - company ATS boards and job boards; `/api/v1/agent/jobs/search` takes the same filters and adds the full text, `description_format=text`). Values of one filter are ORed, different filters ANDed; `regions`, `countries` and `cities` form one OR-group, so name only the place you mean. `source_exclude=<source>` (repeatable) drops boards that are read elsewhere. Valid values: `/api/v1/jobs/facets`. Check `meta.ignored_params` / `meta.ignored_values` - a misspelt filter is dropped silently. Free without a key for personal, non-commercial use (300 requests a minute); its `llms.txt` asks callers to name their project in the `User-Agent` | `public_slug` (key), `title`, `company.name`, `countries[]`, `regions[]`, `work_mode`, `posted_at`, `source`, `external_id` (for an ATS row `<board>:<job id>` - rebuild the employer's link from it), `reality` (`class`: fresh / stale / likely-evergreen, `repost_count`, `fake_freshness`), `apply_url` (a freehire redirect: give it to the user, do not fetch it - robots.txt disallows `/api/v1/go/`); `url` is often empty. The country list can be wrong ("Spain only" tagged with other countries) |
 | startup.jobs | RSS `https://startup.jobs/feeds/jobs?role=<role slug>&workplace=remote` | `title` ("<role> at <company>"), `link` (the job ID is the number at the end of its path), `pubDate`, `guid`; `description` is a one-line summary with the place on its last line. The job pages answer 403 to plain requests: the full text comes from freehire (`source=startupjobs`) or the employer's own board |
-| RemoteRocketship | page `https://www.remoterocketship.com/country/<country>/jobs/<role slug>/` (a plain GET; no API): JSON in `<script id="__NEXT_DATA__">` → `props.pageProps.initialJobOpenings` (20 a page, newest first), `initialTotalJobCount`, `initialWeeklyNewCount` | `id`, `slug`, `roleTitle`, `company.name` / `company.slug`, `location` (a country, "Europe", "Worldwide"), `locationType`, `created_at`, `url` (the employer's own ATS link), `isSenior` / `isLead`, `salaryRange`, `ghostScore`. robots.txt keeps `/api` and account pages closed - read only the public list pages |
+| RemoteRocketship | page `https://www.remoterocketship.com/country/<country>/jobs/<role slug>/` (a plain GET; no API): JSON in `<script id="__NEXT_DATA__">` → `props.pageProps.initialJobOpenings` (20 a page, newest first), `initialTotalJobCount`, `initialWeeklyNewCount` | `id`, `slug`, `roleTitle`, `company.name` / `company.slug`, `location` (a country, "Europe", "Worldwide"), `locationType`, `created_at`, `url` (the employer's own ATS link), `isSenior` / `isLead`, `salaryRange`, `ghostScore`. robots.txt keeps `/api` and account pages closed - read only the public list pages. On some days (December 2026) every page answers 403 with a Cloudflare challenge: skip it for that run |
 | EU Remote Jobs | page `https://euremotejobs.com/?s=<query>` (WordPress; the job feed answers 401) | each listing's region is a CSS class `job_listing_region-<region>` (e.g. `-worldwide`, `-emea`, a country); the job page `/job/<slug>/` carries JSON-LD `JobPosting` with `datePosted` and `applicantLocationRequirements`. Higher post IDs are newer |
 | RemoteFirstJobs | RSS `https://remotefirstjobs.com/rss/jobs/<category>.rss` | `title`, `link`, `pubDate`, text; no location field - read it from the text. Keyword-matched, so many titles are outside the field |
 | RemoteYeah | RSS `https://remoteyeah.com/rss.xml` (all fields, about 3-4 days of jobs: read at least twice a day) | `title`, company, category, tags, location, `pubDate`, `link`, text |

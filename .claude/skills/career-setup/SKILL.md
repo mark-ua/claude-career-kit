@@ -1,6 +1,6 @@
 ---
 name: career-setup
-description: First-time setup and maintenance of the career kit's personal data - creates and updates career/candidate.md and career/master-resume.json (the single source of truth that the career-profile-upgrade, career-resume-tailor, career-job-hunt, career-apply and career-interview-notes skills read). Use it when those files are missing, when a new person starts using the kit ("set up the career kit for me"), or when the user tells a new fact or preference about themselves without asking to change any website ("remember that I have experience with X", "I got a new certificate", "update my job search preferences") - in any language.
+description: First-time setup and maintenance of the career kit's personal data - creates and updates career/candidate.md and career/master-resume.json (the single source of truth that the career-profile-upgrade, career-resume-tailor, career-job-hunt, career-apply and career-interview-notes skills read). Use it when those files are missing, when a new person starts using the kit ("set up the career kit for me"), or when the user tells a new fact or preference about themselves without asking to change any website ("remember that I have experience with X", "I got a new certificate", "update my job search preferences", "search Europe first") - in any language.
 ---
 
 # Career setup
@@ -44,10 +44,24 @@ runs, such as a scheduled job search, use it.
    long questionnaire):
    - target roles and seniority; what they do *not* want;
    - location, time zone, work authorization, remote/hybrid/on-site, relocation;
+   - search regions: the countries or regions to search in, most important first. Show
+     the default - Ukraine, USA, Europe, UK and Ireland, Canada and Australia, Japan and
+     China - and ask, in their language, whether to keep it, reorder it, drop or add
+     entries ("only Europe and worldwide remote", "USA first"); when their own country is
+     not in it, propose it first. "Worldwide remote" (jobs open from anywhere) can be an
+     entry. Write the answer, or the default written out, as "Search regions" in
+     `candidate.md` - never the word "default". The order is the one the searches follow;
+     more than six entries means each is reached less often by scheduled runs. For an
+     entry the kit has no boards for (`.claude/skills/career-job-hunt/references/regions.md`)
+     ask for its national job boards and list them under "Job boards to search" with the
+     country in parentheses. An entry that equals a country on the exclusion list is a
+     contradiction: settle it now. A country inside a wider entry (Europe without one
+     country) goes under "Exclusions - countries / markets" and is left out of that entry;
    - employment types, schedule constraints, pay target and floor (and currency);
    - exclusions: employers, countries/markets, industries;
    - interest domains; which job boards to search (the kit knows LinkedIn, Indeed,
-     DOU and Djinni; others can be listed);
+     DOU, Djinni and the boards of each search region; others can be listed, with the
+     country in parentheses);
    - confidentiality: clients, projects or numbers that must not be named;
    - skills check: read the skills list back and ask which are strong, which are
      working-level, and which should **not** be claimed;
@@ -112,6 +126,14 @@ not edit any website from this skill: if the fact should also appear on LinkedIn
 Indeed, say that it is recorded and offer to run `career-profile-upgrade` for it. News
 about an application (an answer, an interview, a rejection) is not recorded here:
 `career-apply` keeps it in the tracker.
+
+Where to search is a preference too. "Also look in Canada", "drop Japan", "from now on USA
+first", "update my job search preferences": read the current "Search regions" back, ask
+whether the list and its order still hold, and write the new list in the user's order
+through the write protocol (the change-log line says what the list was and is). An older
+`candidate.md` without the line gets it the first time regions come up: `career-job-hunt`
+asks for the list before its first search and records it here through the write protocol;
+an unattended run uses the default and says so in its notes.
 
 ## Write protocol (used by every skill that changes these files)
 

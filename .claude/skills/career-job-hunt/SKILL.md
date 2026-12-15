@@ -1,7 +1,7 @@
 ---
 name: career-job-hunt
-description: Search LinkedIn, Indeed, DOU and Djinni for fresh vacancies that fit the user's skills and preferences, using their own Chrome (Claude in Chrome extension; Indeed through its own connector), and return a ranked list with links, a fit score, the stack and the main domain of each role. Leaves out what the user already applied to or turned down and says where they dealt with a company before. Use this whenever the user wants to find or check new jobs/vacancies for themselves - "find jobs for me", "look for fresh vacancies that fit me", "anything new on Djinni/DOU/LinkedIn?", "job search" - in any language, even if they name only one of the boards.
-argument-hint: "[boards: linkedin indeed dou djinni] [days: 7] [extra keywords or filters]"
+description: Search LinkedIn, Indeed, DOU, Djinni and the job boards of every country or region listed in the user's candidate.md for fresh vacancies that fit the user's skills and preferences, using their own Chrome (Claude in Chrome extension; Indeed through its own connector), and return a ranked list with links, a fit score, the stack, the main domain and the region of each role. Leaves out what the user already applied to or turned down and says where they dealt with a company before. Use this whenever the user wants to find or check new jobs/vacancies for themselves - "find jobs for me", "look for fresh vacancies that fit me", "anything new on Djinni/DOU/LinkedIn?", "jobs in Europe for me", "job search" - in any language, even if they name only one of the boards or one region.
+argument-hint: "[boards: linkedin indeed dou djinni] [regions: Europe USA] [days: 7] [extra keywords or filters]"
 ---
 
 # Job hunt
@@ -54,7 +54,18 @@ From the request, otherwise defaults:
 
 - **Boards:** the "Job boards to search" list in `candidate.md` (the reference file
   covers LinkedIn, Indeed, DOU and Djinni; for any other board use its own filters
-  and the same workflow), or the ones the user names.
+  and the same workflow) plus, for each region of the run, the national boards and the
+  remote boards `references/regions.md` names; when the user names a board, only that one.
+- **Regions:** the "Search regions" list in `candidate.md`, in its order (the first is the
+  most important), or the ones the request names ("Europe only", "jobs in Canada": this run
+  only; a place not in the list is searched this once and the report suggests adding it).
+  Interactive: all of them; scheduled: 2-3 in turn ("Scheduled run"). No such line (an
+  older file): the default - Ukraine, USA, Europe, UK and Ireland, Canada and Australia,
+  Japan and China; in a conversation ask for the user's list first and record it through
+  `career-setup`, unattended use the default and say so in the run notes. An entry that
+  equals an excluded country is left out and named in the run notes. Below, "the list" and
+  "entry" mean the regions of this run: a place the request names is an entry for this run,
+  written in the Region column as the request names it.
 - **Freshness:** posted within the last 7 days (first run on a board: 14).
 - **Filters:** work format, employment types and location scope exactly as written
   in `candidate.md` - do not assume remote-only.
@@ -78,23 +89,33 @@ quote it in the run notes.
 From all this build:
 
 - 4-8 **queries** (standard title variants + 1-2 skill-based or niche ones);
-- the **hard filters** (location/eligibility, work format, employment types,
+- the **hard filters** (location/eligibility per region, work format, employment types,
   excluded employers/countries/industries, languages, pay floor);
 - the **scoring profile** (confirmed skills, seniority, differentiators, interest
   domains, known gaps).
 
-### 2. Search each board
+### 2. Search each region and board
 
-Read `references/sources.md` for the URL patterns, filters and quirks of each board.
-For every board and query: open the filtered search (newest first where the board can
-sort by date), confirm on the page that the filters really applied, read the result
-cards, and collect title, company, location line, date, the card's own link and the
-board's job ID (some boards cannot be opened from the ID alone, and some show no ID until
-a card is opened).
+Take the regions of this run in their order. `references/regions.md` says which sources
+each entry has and with which values - its national boards first, LinkedIn with its
+`geoId`, Indeed on its country site or with the connector's location, the remote boards
+with its country filter; `references/sources.md` says how to read each source. A country
+under "Exclusions - countries / markets" is left out of an entry's filters. The posts of
+connections and the watch list are read once per run, not per region. An entry whose every
+source is blocked is skipped for this run and named in the run notes. Then, for every board
+and query: open the filtered search (newest first where the board can sort by date),
+confirm on the page that the filters really applied, read the result cards, and collect
+title, company, location line, date, the card's own link and the board's job ID (some
+boards cannot be opened from the ID alone, and some show no ID until a card is opened).
 
 On LinkedIn search the posts of the user's connections as well as Jobs, in every run
 (`references/sources.md`, "Posts of the user's connections"), unless `candidate.md` says
 not to.
+
+On LinkedIn at most 2 location scopes per run: in a scheduled run one per entry of the run;
+interactive, the first two entries of the list that use LinkedIn, or the ones the request
+names. The other entries get LinkedIn jobs only through their other sources; the per-region
+line in the run notes says "LinkedIn: no scope this run".
 
 When `candidate.md` has a watch list, read every company board on it in every run,
 scheduled runs included (`references/sources.md`, "Watch list"): one plain request per
@@ -103,8 +124,8 @@ board, matching titles only, no date window. Its cards go through the same pre-f
 Pre-filter on the card alone. Write the cards of a board to a JSON file outside the
 project (a scratch or temp folder) and run `history.py match` on it; act on each line as
 the table in "History" says. Then exclude a card that is clearly outside the field, clearly
-ineligible by location, or older than the window, and record it in `seen.json` so it is
-not re-read.
+open in no entry of the list and not open everywhere (`excluded: outside the regions:
+<where>`), or older than the window, and record it in `seen.json` so it is not re-read.
 
 ### 3. Read the promising ones
 
@@ -113,7 +134,8 @@ card had no job ID, run `history.py match` again with the real one) and read the
 posting, not a keyword excerpt - requirements hide in the parts a filter drops. Extract: responsibilities,
 must-have and nice-to-have requirements, stack, domain/industry, seniority,
 employment type, location and eligibility wording
-(countries, time zones, work authorization, "EU only", "US only"), language
+(countries, time zones, work authorization, "EU only", "US only") and from it the entry
+of the list the posting is open in, language
 requirements, salary, posting date, company type (product / outsourcing / agency /
 startup), the employer's country, and the direct link.
 
@@ -123,7 +145,8 @@ If the same job appears on several boards, keep one entry and list the other lin
 
 Read `references/scoring.md`. Apply hard filters first, then score 0-100 and label.
 Eligibility that cannot be confirmed from the text is flagged "needs checking" - it
-is not guessed in either direction.
+is not guessed in either direction. Each vacancy that is shown gets its region: the first
+entry of the list it is open in (`references/scoring.md`, "Eligibility per region").
 
 Use the history, without turning one case into a rule:
 
@@ -140,8 +163,8 @@ Use the history, without turning one case into a rule:
 ### 5. Save and report
 
 For every vacancy that is recommended or needs checking, save the posting text to
-`career/job-search/vacancies/<board>-<job id>.md` (title, company, URL, date read,
-then the full description). If only part of the text could be read, the first line of
+`career/job-search/vacancies/<board>-<job id>.md` (title, company, region, URL, date
+read, then the full description). If only part of the text could be read, the first line of
 the file says "EXCERPT" so that nobody tailors a resume from an incomplete posting.
 Postings disappear, and `career-resume-tailor` starts from this file instead of opening the
 page again.
@@ -151,12 +174,12 @@ the same day) and show the main table in chat.
 
 ```markdown
 # Job search - <date>
-Boards: ... · Window: last N days · Queries: N · Cards seen: N · Read in full: N · Recommended: N
+Boards: ... · Regions: <names in the list's order> · Window: last N days · Queries: N · Cards seen: N · Read in full: N · Recommended: N
 
 ## Recommended
-| # | Vacancy | Company | Fit | Stack | Domain | Format / location | Pay | Why it fits · risks | Source · posted |
-|---|---|---|---|---|---|---|---|---|---|
-| 1 | [Title](url) | Name (type, country) | 86 · strong | 5-8 key technologies | main domain | remote, contract, eligible countries | range or "not stated" | one line each | board · 2d |
+| # | Vacancy | Company | Fit | Stack | Domain | Region | Format / location | Pay | Why it fits · risks | Source · posted |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | [Title](url) | Name (type, country) | 86 · strong | 5-8 key technologies | main domain | Europe | remote, contract, eligible countries | range or "not stated" | one line each | board · 2d |
 
 ## Needs checking (eligibility or key detail unclear)
 (same columns, with what to clarify; the numbers continue from the table above)
@@ -173,6 +196,7 @@ Boards: ... · Window: last N days · Queries: N · Cards seen: N · Read in ful
 ## Run notes
 - waiting for the user's decision in the tracker: N (the oldest, the strongest)
 - per board: what worked, what was blocked, queries with zero results
+- per region: <name>: N cards · N read · N recommended (LinkedIn: no scope this run / blocked: <board> - <page to open>); ... · not searched: <names> (next scheduled run / not in the request) · outside the regions: N cards (<place> N) - add it?
 - patterns worth knowing (for example a requirement that keeps appearing in must-haves)
 ```
 
@@ -186,6 +210,11 @@ Rules for the table:
   candidate's skills. Mark the ones the candidate lacks, e.g. `Kubernetes (gap)`.
 - **Domain** = the business domain of the product (fintech, healthcare, e-commerce,
   gamedev, ...), plus "outsourcing" when the employer is a services company.
+- **Region** = the entry of "Search regions" the posting is open in, written as the list
+  writes it (`UK and Ireland`, not `UK`); the first in the list's order when it is open in
+  several; a posting open everywhere: the entry "Worldwide remote" when the list has one,
+  otherwise `worldwide`; in "Needs checking" the best reading with "?" (`USA?`). Where a
+  vacancy is open comes from the posting, not from the board it was found on.
 - Every row has a working direct link. No link, no row.
 - "Why it fits · risks" is concrete: the two strongest matches and the main gap or
   doubt. Earlier contact with the company comes first: "in contact: applied <date> via
@@ -196,7 +225,9 @@ Rules for the table:
 ### 6. Update `seen.json`
 
 One entry per card, keyed `<board>:<job id>` (`linkedin:…`, `indeed:…`, `dou:…`,
-`djinni:…`; a company's own job board: `web:<company>/<job id>`):
+`djinni:…`; a company's own job board: `web:<company>/<job id>`; a national board: the
+prefix its table in `references/regions.md` gives, `jobindex:…`; any other board: a short
+lowercase prefix from its domain, the same on every run and not yet used in the kit):
 
 ```json
 { "djinni:123456": { "title": "", "company": "", "url": "", "first_seen": "YYYY-MM-DD",
@@ -281,8 +312,8 @@ card as `new` and say so in the run notes.
 
 A scheduled task only starts this skill; it holds no copy of the user's data, so that
 `candidate.md`, the tracker and the logs stay the only source. Its prompt needs no more
-than: work in the kit's folder, run `career-job-hunt` unattended for the boards in
-`candidate.md` with a window of 2-3 days (posts: 7, see `references/sources.md`), send
+than: work in the kit's folder, run `career-job-hunt` unattended for the boards and regions
+in `candidate.md` with a window of 2-3 days (posts: 7, see `references/sources.md`), send
 nothing. In such a run:
 
 - nobody can answer: no questions, no waiting. A sign-in page, CAPTCHA or security check
@@ -291,19 +322,37 @@ nothing. In such a run:
   sent, no form is opened, nothing in the tracker is edited by hand;
 - another session may be using the browser or writing the same files: work in an own tab,
   close it at the end, and if a file changed in between read it again;
-- the report's second line starts with "Scheduled run" (in the report's language);
+- the report's second line starts with "Scheduled run" (in the report's language) and
+  carries `Regions <s>-<e>/<K>: <names>` - the positions and names of this run's entries,
+  in digits so that the token reads the same in every language;
+- regions in turn: the list has K entries, positions 1..K; a run takes k = 2 of them when
+  LinkedIn is among its boards (one location scope each), else 3; all when K ≤ k. Find the
+  newest `career/job-search/<date>.md` or `<date>-N.md` (highest date, then highest N; pulse
+  and board-list files do not count) whose second line starts with "Scheduled run" and holds
+  a `Regions <s>-<e>/<K>:` token; read it again right before choosing, another session may
+  have written one. Start at s = e + 1; start at 1 when e = K, when no such report exists,
+  when its K differs from today's, or when the name it gives for position e is not at
+  position e today. Take positions s..min(s + k - 1, K). An entry whose sources were all
+  blocked still counts as taken: it is named in the run notes and comes back in its turn. An
+  entry's window reaches back to the newest scheduled report in which it was searched (not
+  one where all its sources were blocked), at most 7 days (never searched before: 14) -
+  longer than the prompt's 2-3 days when the entry waited its turn; posts: 7. A prompt that
+  names regions searches only them and writes `Regions: <names> (fixed)`, which moves
+  nothing;
 - how often: as many scheduled runs a day as `candidate.md` sets, once when it says
   nothing. When today already has that many scheduled reports, stop. A site that
   `candidate.md` allows fewer runs a day is searched only by the first scheduled run of the
   day that reaches it (its usage log or today's reports show whether one did). A later run
-  of the same day may narrow the window to "since the earlier run" for the boards that run
-  covered, and keeps the full window for a board it could not reach;
-- the last message is short: counts, the top 1-3 new vacancies with links and earlier
+  of the same day may narrow the window to "since the earlier run" for the boards and
+  regions that run covered, and keeps the full window for a board or region it could not
+  reach;
+- the last message is short: counts, the regions of this run and the next ones, the top
+  1-3 new vacancies with links and earlier
   contact, due dates and `attention:` lines, how many applications wait for a follow-up
   or for closing (`quiet:` / `stale:`), boards that were blocked.
 
 Pulse runs and board-list runs (below) are not scheduled runs in this sense: their files do
-not count toward "how many scheduled runs a day".
+not count toward "how many scheduled runs a day" and never move the rotation of regions.
 
 ## Pulse
 
@@ -357,7 +406,8 @@ A pulse run:
 5. Report: append to `career/job-search/pulse-<YYYY-MM-DD>.md` (create it with the line
    `# Pulse - <date>`) a block `## HH:MM` with the main table's columns. Numbers are `P1`,
    `P2`, ...: read the file right before writing and take the next free number, so that two
-   pulses never share one. The user answers "apply to P3" and `career-apply` finds the row.
+   pulses never share one (Region from the posting, as in a full run). The user answers
+   "apply to P3" and `career-apply` finds the row.
    Cards below 55 go to one "Screened out" line.
 6. Notify: when cards reach the threshold in `candidate.md` ("Notify from score N"), send
    one push notification for the run (PushNotification), strongest first, at most 3:
@@ -414,8 +464,8 @@ hand or drop it from the file. A board-list run:
 
 ## Budget
 
-Per run, across all boards together: at most 20 search-result pages and about 25 full
-descriptions; on LinkedIn at most 2 location scopes and 2 pages of posts. Watch-list
+Per run, across all boards and regions together: at most 20 search-result pages and about
+25 full descriptions; on LinkedIn at most 2 location scopes and 2 pages of posts. Watch-list
 boards are not counted as pages (one request for a board's list, one per page where the
 system pages: SmartRecruiters, Rippling); their descriptions count. When
 `candidate.md` sets lower limits, pauses between actions or a usage log for a site, they
@@ -428,8 +478,17 @@ pre-filter but was not read goes under "Not read this run" and into `seen.json` 
 `unread: budget`. The budget is per run; how many scheduled runs a day: see
 "Scheduled run".
 
+Regions share the budget. An interactive run divides the 20 pages among all listed entries,
+evenly, the remainder to the first ones in the list (six entries: 4, 4, 3, 3, 3, 3); a
+scheduled run among its 2-3. Descriptions are not divided: the strongest cards of all
+regions are read first, but every region with cards gets at least 2. A national board's
+list page and a remote board's request count as result pages. The caps above do not grow
+with the list.
+
 ## References
 
+- `references/regions.md` - which sources each search region uses and with which values,
+  the national boards of each region, and the words that open or close a posting for it
 - `references/sources.md` - search URLs, filters and quirks for LinkedIn, Indeed,
-  DOU, Djinni, and how to read the company job boards of a watch list
-- `references/scoring.md` - hard filters, scoring rubric, labels
+  DOU, Djinni, the remote boards, and how to read the company job boards of a watch list
+- `references/scoring.md` - hard filters and eligibility per region, scoring rubric, labels

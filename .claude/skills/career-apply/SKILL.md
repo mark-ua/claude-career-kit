@@ -101,8 +101,8 @@ Entry points - start at the stage the request names, skip nothing after it:
 
 ### 1. Find
 
-Run the `career-job-hunt` workflow and show its table. Stop and ask which numbers to
-prepare. Recommend up to 3; do not choose for the user.
+Run `career-job-hunt` (the regions the request names, otherwise all) and show its table.
+Stop and ask which numbers to prepare. Recommend up to 3; do not choose for the user.
 
 ### 2. Pick (yes 1)
 
@@ -118,8 +118,8 @@ prepare. Recommend up to 3; do not choose for the user.
    → ask the user whether it was sent; if it was, write `"applied": "<date>"` into the
    vacancy's entry in `seen.json` and drop it. "application.json is missing" → its send log
    stands, and `check` refuses every package until the user restores the file.
-3. Check eligibility and the exclusion lists. For "Needs checking" rows say what is
-   unclear; the user decides.
+3. Check eligibility in the row's region (`career-job-hunt`, its `scoring.md`) and the
+   exclusion lists. For "Needs checking" rows say what is unclear; the user decides.
 4. Check the vacancy is still open (Indeed: its connector when connected; the search
    page's side pane only when the user chose the browser for Indeed; otherwise ask the
    user - `.claude/skills/career-job-hunt/references/sources.md`, "Indeed").

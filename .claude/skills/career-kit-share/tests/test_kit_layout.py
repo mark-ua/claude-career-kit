@@ -84,6 +84,15 @@ class Manifest(unittest.TestCase):
             with self.subTest(root_file=dest):
                 self.assertTrue((SKILLS / src).is_file(), src)
 
+    def test_root_copies_match_the_assets(self):
+        """A root file that exists next to the kit (README.md, CHANGELOG.md, ...) is byte-identical to its
+        source under career-kit-share/assets: the two are kept in step by hand between exports."""
+        root = SKILLS.parents[1]
+        for dest, src in KIT["root_files"].items():
+            if (root / dest).is_file() and (SKILLS / src).is_file():
+                with self.subTest(root_file=dest):
+                    self.assertEqual((root / dest).read_bytes(), (SKILLS / src).read_bytes())
+
     def test_line_ends_are_kept_as_lf_on_every_system(self):
         """The kit ships a .gitattributes that keeps LF line ends, so a Windows checkout passes the
         no-carriage-return test below (git on Windows converts to CRLF by default)."""
