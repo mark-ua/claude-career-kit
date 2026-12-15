@@ -74,8 +74,8 @@ Rules that hold for every entry:
   includes it (Eastern Europe, "CEE", a list of countries with Ukraine in it), or welcomes
   contractors abroad; a
   posting on DOU or Djinni without a location line (scoring.md, national boards). The usual
-  contract is a private entrepreneur or B2B; "office in <city>" with no remote word is
-  on-site. The English level on the card ("Upper-Intermediate") is a language requirement.
+  contract on these boards is a contractor agreement rather than employment; "office in
+  <city>" with no remote word is on-site. The English level on the card ("Upper-Intermediate") is a language requirement.
 - Blocked: Work.ua and Robota.ua (403, Cloudflare), Jooble (403; its API needs a key), GRC.ua
   (a script page), Happy Monday (readable, but mostly outside IT and without a job link on the
   card).
