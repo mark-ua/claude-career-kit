@@ -26,6 +26,15 @@
 ## Search preferences
 - Work format (remote / hybrid / on-site; relocation):
 - Eligible to work in / as (countries, contractor or employee):
+- Search regions (countries or regions to search, most important first; if you name none the default is Ukraine, USA, Europe, UK and Ireland, Canada and Australia, Japan and China; "Worldwide remote" can be one):
+<!-- One line, comma-separated, in your order of priority: the searches follow this order,
+     and an unattended search takes two or three entries per run. An entry is a country, a
+     group the kit knows (Europe; UK and Ireland; Canada and Australia; Japan and China) or
+     "Worldwide remote" (jobs open from anywhere). A note in brackets is a label only - the
+     name before it is what the reports show; to leave a country out of a wider entry, put
+     it under "Exclusions - countries / markets". The line is always written out in full,
+     never the word "default". Example (a product designer in Lisbon):
+     Search regions (...): Portugal, Europe, Worldwide remote, UK and Ireland, USA -->
 - Employment types (full-time, part-time, contract, B2B):
 - Schedule constraints / time-zone overlap:
 - Pay target and floor (currency, period):
@@ -34,7 +43,7 @@
 - Exclusions - industries:
 - Interest domains (score higher):
 - Domains to avoid (score lower):
-- Job boards to search (the kit has ready patterns for LinkedIn, Indeed, DOU, Djinni; others can be listed):
+- Job boards to search (the kit has ready patterns for LinkedIn, Indeed, DOU, Djinni and reads the boards of your search regions by itself; another board goes here with its country in parentheses, `Jobindex (Denmark)`):
 <!-- Optional, two entries that scripts read - add them as top-level bullets here, in
      this shape (the examples are indented only so that they stay inactive):
      Watch list: company job boards read in every search (career-job-hunt,

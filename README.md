@@ -16,7 +16,7 @@ English is the default.
 |---|---|---|
 | `career-setup` | Collects your facts from a resume, your LinkedIn or a short interview into a private `career/` folder. The skills for your own job search read from it | "Set up the career kit for me" |
 | `career-profile-upgrade` | Audits your LinkedIn and Indeed profiles for recruiter and ATS search, proposes changes, and applies the ones you approve in your own browser | "Check my LinkedIn" |
-| `career-job-hunt` | Searches LinkedIn (Jobs and your connections' posts), Indeed, DOU and Djinni for fresh vacancies and ranks them by fit. Each result has a link, score, stack, domain and risks. Leaves out what you already applied to or turned down | "Find fresh jobs for me" |
+| `career-job-hunt` | Searches LinkedIn (Jobs and your connections' posts), Indeed, DOU, Djinni and the boards of the regions you chose for fresh vacancies and ranks them by fit. Each result has a link, score, region, stack, domain and risks. Leaves out what you already applied to or turned down | "Find fresh jobs for me" |
 | `career-resume-tailor` | From a vacancy link, builds an ATS-safe PDF resume, a cover letter, a study list and a brief on the company and its CEO. Runs a mock interview on request | "Tailor my resume to this job: <link>" |
 | `career-apply` | Runs the whole path: finds vacancies, prepares a pack for the ones you pick, shows exactly what would be sent, and after your yes sends the resume and letter through the company's own site, Gmail, LinkedIn or Djinni (direct channels first), or hands you everything ready to send (by default on Indeed and DOU). Keeps a log and refuses repeats it knows about. Keeps one tracker of vacancies, applications and answers | "Find jobs and apply", "They replied, update the tracker" |
 | `career-profile-review` | Helps someone else. From their LinkedIn PDF it makes a personal update plan with ready-to-paste texts, plus an ATS-safe resume. It needs no access to their account | "Make an update plan and a resume from this LinkedIn PDF" |
@@ -108,9 +108,9 @@ experience: a skill you don't have goes on your study list, not into the resume.
    the hidden `.claude` folder next to it, so opening a folder one level up won't
    find them.
 4. Say **"set up the career kit for me"** or run `/career-setup`. Claude asks for
-   your resume or LinkedIn and a few questions: target roles, where you can work,
-   pay, exclusions, and what must stay confidential. Then it creates your `career/`
-   files.
+   your resume or LinkedIn and a few questions: target roles, where you can work and
+   which countries or regions to search in, pay, exclusions, and what must stay
+   confidential. Then it creates your `career/` files.
 5. Use it. For example:
    - "check my LinkedIn" (or `/career-profile-upgrade linkedin`)
    - "find fresh jobs for me" (or `/career-job-hunt`)
@@ -228,6 +228,13 @@ folder when you're done.
 **Does it work for other professions and countries?** Yes. Roles, keywords, work
 format and exclusions come from your `candidate.md`. Search patterns are ready for
 LinkedIn, Indeed, DOU and Djinni. For other boards, Claude uses their own filters.
+Setup asks which countries or regions to search in, in your order of priority, and shows
+the default list (Ukraine, USA, Europe, UK and Ireland, Canada and Australia, Japan and
+China); your own country can go first, "worldwide remote" can be a region, and you can say
+"only Europe" or "USA first" at any time. The kit knows the public job boards of each of
+these regions and which remote boards filter by country; every report says which region
+each vacancy is open in. For a region the kit has no boards for, name the job boards you
+use there during setup.
 
 **Which language does it speak?** The one you write in, with English as the default.
 Resumes and profile texts are in English unless a posting or profile is in another
@@ -245,7 +252,9 @@ reason is used when the next vacancies are scored.
 weekday morning"). It can also run several times a day, and a site with stricter limits
 can be kept to one of those runs: tell Claude how often, and it notes this in
 `career/candidate.md`. A scheduled run searches, writes the report and adds new vacancies to
-the tracker; it never sends anything. It needs the Claude app and Chrome to be open.
+the tracker; it never sends anything. Each scheduled run searches two or three of your
+regions with the full budget, and the next run continues down your list. It needs the
+Claude app and Chrome to be open.
 
 **Can it catch new vacancies faster?** Good roles often close within a day or two. Two
 things help, and Claude can set both up on request:

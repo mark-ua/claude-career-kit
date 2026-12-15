@@ -3,6 +3,30 @@
 What each version of the kit changed, newest first. The version of a copy is in
 `.claude/skills/career-kit-share/kit.json`.
 
+## 2.13.0 - 2026-12-15
+
+- Search regions: `career-setup` asks which countries or regions to search in, most
+  important first, and writes the list into `career/candidate.md` ("Search regions"). The
+  default, shown and changeable, is Ukraine, USA, Europe, UK and Ireland, Canada and
+  Australia, Japan and China; your own country can go first, "Worldwide remote" can be an
+  entry, and "only Europe" or "USA first" changes the list later.
+- `career-job-hunt` searches region by region. A new reference (regions.md in its
+  references folder) says which sources each region uses - its LinkedIn location, Indeed
+  country site, the country filters of the remote boards - and names the public job boards
+  of each region that answered plain requests in December 2026 (about forty, from Sweden's
+  JobTech API and Jobindex to Built In, Job Bank, CareerOne, Japan Dev and eChinacities),
+  with the boards that block plain requests or forbid them in robots.txt, so that no run
+  tries them. Eligibility is judged per region (the national-board rule now holds for any
+  region; a posting's region is read on the posting, never from the board), and every
+  report has a Region column and per-region counts in the run notes.
+- Budget: a search you start covers every region with a share of the result pages; a
+  scheduled run takes two or three regions in turn with the full budget and the next one
+  continues down the list, reading where it stopped from the previous report's second
+  line. The caps per run are unchanged. A `candidate.md` from an earlier version has no
+  list yet: a conversation asks for it once, a scheduled run uses the default and says so.
+- Tests: the new field is checked against the pulse script's reading of `candidate.md`,
+  and the default list is spelled the same in every file that names it.
+
 ## 2.12.0 - 2026-12-15
 
 - A hook that ships with the kit (`.claude/settings.json`, script
