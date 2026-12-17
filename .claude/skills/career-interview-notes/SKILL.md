@@ -1,17 +1,18 @@
 ---
 name: career-interview-notes
-description: Record a real job interview call on the user's Mac - their microphone and the other side's audio as two separate tracks - transcribe it locally, and write interview notes afterwards - every question asked, how the call went, the user's answers with an honest mark, facts about the process, a comparison against the vacancy's requirements, what to learn - plus a history and a question bank across all interviews. The skill uploads nothing and suggests nothing during the call. Use when the user is about to have, is in, or has just finished an interview and wants it recorded or written up - "start interview notes for X", "record the interview", "stop recording", "transcribe the interview", "write up yesterday's interview", "what do they ask at my interviews?" - in any language. For a mock interview use career-resume-tailor; for the thank-you note, the calendar and the tracker row use career-apply.
+description: Record a real job interview call on the user's Mac, only after the other side has agreed to it - their microphone and the other side's audio as two separate tracks - transcribe it locally, and write interview notes afterwards - every question asked, how the call went, the user's answers with an honest mark, facts about the process, a comparison against the vacancy's requirements, what to learn - plus a history and a question bank across all interviews. The skill uploads nothing and suggests nothing during the call. Use when the user is about to have, is in, or has just finished an interview and wants it recorded or written up - "start interview notes for X", "record the interview", "stop recording", "transcribe the interview", "write up yesterday's interview", "what do they ask at my interviews?" - in any language. For a mock interview use career-resume-tailor; for the thank-you note, the calendar and the tracker row use career-apply.
 argument-hint: "setup | start <company or application folder> [stage] | stop | notes <recording folder> | history"
 ---
 
 # Interview notes
 
 A recorder and a note-taker for real interviews. Before the call it checks the setup,
-during the call it records and keeps quiet, after the call it transcribes the recording on
-this machine and writes notes the user can learn from: what was asked, how it went, what the
-company said, how the questions map to the posting, and what to learn next. Over several
-interviews it keeps a history and a bank of real questions, which answers "what do they want
-at interviews, and how does it match the postings".
+during the call it records once the other side has agreed and keeps quiet, after the call
+it transcribes the recording on this machine and writes notes the user can learn from: what
+was asked, how it went, what the company said, how the questions map to the posting, and
+what to learn next. Over several interviews it keeps a history and a bank of real
+questions, which answers "what do they want at interviews, and how does it match the
+postings".
 
 **What it does not do.** It gives no hints, answers or screen reading while the interview is
 on. If the user asks for help with an interview question during a recording, say that this
@@ -22,10 +23,15 @@ for practice. Reading or coaching happens before or after, never during.
 
 - **The user starts and stops every recording** in chat. Never start one on a schedule, in
   an unattended run, or because a calendar event says an interview is on.
-- **Consent.** Before the call, remind the user in one line to tell the interviewer at the
-  start that they take notes with a transcription tool (in many places recording a call
-  without saying so is not allowed; it is also the honest thing). The user decides; note in
-  the notes file whether it was said, as the user tells it.
+- **Consent first.** A call is recorded only when the other side agrees to it. At the start
+  of the call the user tells them that it is recorded for the user's own notes - for example
+  "I would like to record this call for my own notes, is that OK with you?" - and records only
+  if they agree; someone who joins later is told too. Before the recorder starts, ask the
+  user whether the other side agreed, and start it only after a clear yes in chat - never
+  earlier, "to be ready". Without that yes nothing is recorded: the user can type remarks
+  during the call (`notes-live.md`), and the notes are written afterwards from those and
+  from memory. If someone objects later in the call, stop the recorder at once and offer to
+  delete what was recorded. The notes file says who agreed and when, as the user told it.
 - **Recorded and transcribed here.** The recording, the transcript and the notes live in
   `career/`; speech recognition runs on this machine (whisper.cpp), and this skill uploads
   and sends nothing. As with all `career/` files, Claude reads the transcript while it
@@ -93,19 +99,27 @@ head. From the project root:
    notes then compare against the posting only if the user gives its text or link.
 2. **Which stage.** From the user, or from `progress.md` and the tracker's Next step
    (`recruiter`, `technical`, `practical`, `manager`, `final`, ...).
-3. **Record.** The folder `<application folder>/interviews/<YYYY-MM-DD>-<stage>/`, then
-   `recorder.py start --out <that folder>` (or the terminal way from Setup). After about
-   10 seconds `recorder.py status --out <folder>`: while the user says a word and the
-   meeting tool plays its sounds, both peaks are above 0. Report in one line - "recording,
-   mic ok, system ok" - and fix anything that is not, before the call. A start that
-   failed (a permission that was not granted yet) leaves nothing behind: start again into
-   the same folder. A folder that already holds a recording is refused, because a
-   recording is never written over: a second part of the same call goes into a new
-   folder, `<YYYY-MM-DD>-<stage>-2`.
-4. **One line about consent** (Ground rules), then: "I am quiet until you say stop." Say
-   nothing else while the call is on. If the user types a remark during the call ("she
-   also asked about X in the chat"), append it with the time to `notes-live.md` in the
-   recording folder and answer with one word. No hints, no answers, no screenshots.
+3. **Ready, nothing recorded yet.** The folder is
+   `<application folder>/interviews/<YYYY-MM-DD>-<stage>/`. Before the call starts,
+   `recorder.py test --say` checks today's headphones and microphone (6 seconds into the
+   cache); once the call is on, skip it - it would record the call. Then, in one line: "At
+   the start of the call, tell them that you would like to record it for your own notes.
+   Write 'they agreed' here once they have; if they do not agree, nothing is recorded."
+4. **Their yes, then record.** Start only on the user's word that the other side agreed. A
+   bare "start" or "record" does not say it: ask "Did they agree to the recording?" and
+   wait. A no or a doubt: no recording (Ground rules). After the yes,
+   `recorder.py start --out <that folder>` (or the terminal way from Setup), and after about
+   10 seconds `recorder.py status --out <folder>`: while people speak, both peaks are above
+   0. Report in one line - "recording, mic ok, system ok", or which track is silent; the
+   user decides whether to fix it now. A start that failed (a permission that was not
+   granted yet) leaves nothing behind: start again into the same folder. A folder that
+   already holds a recording is refused, because a recording is never written over: a
+   second part of the same call goes into a new folder, `<YYYY-MM-DD>-<stage>-2`.
+5. Then: "I am quiet until you say stop." Say nothing else while the call is on. If the
+   user types a remark during the call ("she also asked about X in the chat"), append it
+   with the time to `notes-live.md` in the recording folder and answer with one word. No
+   hints, no answers, no screenshots. Someone objects to the recording: stop it at once
+   (Ground rules).
 
 ## Stop, transcribe
 
@@ -132,8 +146,7 @@ head. From the project root:
    clean and attribute speakers from context. If the audio was very short or silent, say so
    rather than writing notes from nothing.
 4. Ask the user only what the transcript cannot tell, in one message: the interviewers'
-   names and roles if not said aloud, whether the consent line was said, anything from the
-   meeting chat. Then write.
+   names and roles if not said aloud, anything from the meeting chat. Then write.
 
 ## Write the notes
 
@@ -141,7 +154,9 @@ Read `references/notes-format.md` and follow it. Inputs: the transcript and `not
 if any; from the application folder `vacancy.md`, `fit-analysis.md`, `progress.md` and the
 prep file (`<Company>_<Role>_prep.md`, one per language as `<Company>_<Role>_prep.<lang>.md`,
 or `prep.md` in an older pack); and `career/candidate.md` for the marks (what the
-candidate can honestly claim decides whether an answer was accurate). Write
+candidate can honestly claim decides whether an answer was accurate). A call that was not
+recorded (the other side did not agree) is written from `notes-live.md` and what the user
+remembers, every point marked "(from memory)". Write
 `<application folder>/interview-notes-<YYYY-MM-DD>.md`. In chat give the short version:
 the number of questions and their main topics, the marks in one line (how many ✅ 🟡 ❌),
 the facts about the next step, and the three things to learn. The rest is in the file.
@@ -161,8 +176,9 @@ Then, in this order:
 
 ## Without the recorder
 
-A file from Zoom, Teams, a phone or another system:
-`transcribe.py --mixed <file> --out <recording folder>`. One speaker stream, no labels; the
+A file from Zoom, Teams, a phone or another system, recorded with the other side's agreement
+as in Ground rules (ask the user once if they have not said so; without it, transcribe nothing
+and write the notes from memory): `transcribe.py --mixed <file> --out <recording folder>`. One speaker stream, no labels; the
 notes attribute speakers from context and say so in the header. Non-WAV files are converted
 with ffmpeg when it is installed (`brew install ffmpeg`).
 

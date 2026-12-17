@@ -18,9 +18,20 @@ FOLDER is career/applications/<date>_<company>_<role>. It holds application.json
   "subject": "Application: Product Designer - First Last",   (gmail)
   "message_file": "message.md",                               (null if the form has no text field)
   "attachments": ["First_Last_Designer_Northwind.pdf"],       (the resume, one file)
+  "extra_attachments": ["Northwind_Checkout_Redesign.pdf"],   (optional, see below)
   "form_answers": [{"question": "", "answer": ""}],
   "repeat_reason": "the user's words"     (only when the user insists on a repeat or a follow-up)
 }
+extra_attachments: files that go out besides the resume, only in a message on top of an application
+(a follow-up or a thank-you note: a folder <folder>_followup, _followup2, ... sent by gmail,
+linkedin-message or manual) - a portfolio or a work sample the user asked to add, PDF or DOCX, in the
+folder. Never a private note or the resume again. Their words, what goes out with them unseen
+(properties, XMP packets, the earlier properties a PDF update leaves, comments and their authors,
+tracked changes, field codes, picture descriptions, bookmarks) and their link targets are checked
+against forbid.json (what a program writes about itself - its name and version, its IDs, a
+vendor's schemas, a photo's camera, the fonts' registry - does not count); a local path in the
+properties or link targets, an e-mail address in the properties or comments, or a file embedded
+inside is refused.
 Status, approval and history are kept in send-log.json, which only this script writes.
 
 Status: prepared -> approved -> sending -> sent | failed | unconfirmed | handed-off.
@@ -33,6 +44,7 @@ import argparse
 import datetime as dt
 import hashlib
 import html
+import io
 import json
 import os
 import re
@@ -42,7 +54,7 @@ import time
 import unicodedata
 import zipfile
 from pathlib import Path
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 for _stream in (sys.stdout, sys.stderr):          # Windows consoles are often cp1252/cp866
     try:
@@ -55,7 +67,7 @@ CHECKER = Path(__file__).resolve().parents[2] / "career-resume-tailor" / "script
 sys.path.insert(0, str(CHECKER.parent))
 try:
     from check_resume import (ECHO_WORDS, LEGAL, LEGAL_AFTER, LEGAL_WORDS, bare_parts, echo_lifts, forbidden,
-                              keyword_terms, norm, term_groups)
+                              keyword_terms, norm, rejoined, term_groups, term_regex)
 except ImportError:
     sys.exit(f"error: {CHECKER} is missing or older than career-apply - install both skills from the same "
              "version of the kit")
@@ -72,8 +84,48 @@ DAILY_LIMIT = 5                                   # LinkedIn and Indeed together
 LIMITED = ("linkedin-easy-apply", "linkedin-message", "indeed")
 APPROVAL_HOURS = 24
 FIELDS = {"vacancy", "channel", "from", "recipient", "subject", "message_file", "attachments",
-          "form_answers", "repeat_reason"}
-EMAIL = re.compile(r"[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+          "extra_attachments", "form_answers", "repeat_reason"}
+EMAIL = re.compile(r"(?<![A-Za-z0-9_.+-])[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")   # one start per run
+FOLLOWUP_FOLDER = re.compile(r"_follow[-_]?up\d*$", re.I)       # a message on top of an application (tracker.py: the same)
+MESSAGE_CHANNELS = ("gmail", "linkedin-message", "manual")      # a thread that takes a file besides the resume
+EXTRA = "extra attachment "                                     # the label of such a file in the checks below
+# Where a file came from on this computer, as it can stay in the file's properties or links: a file: link or a network
+# share (smb://, afp://, \\server\share), a home folder (/Users/jane, /home/jane, C:\Users\jane, /mnt/c/Users/jane, ~/),
+# a disk (/Volumes/Work, /media/jane, /run/media/jane) or a Windows drive (D:\Clients\..., C:/Projects/...). A path counts
+# only at the start of a word or after "." (../Users/jane), so a web address (example.com/home/jobs) is none.
+LOCAL_PATH = re.compile(r"(?<![\w.+-])(?i:file|smb|afp|nfs|cifs):/+[^\s\"'<>]*"
+                        r"|(?<![^\s\"'(<>\[=,;.])(?:(?:/mnt/[a-z]|/run|[A-Za-z]:)?[\\/](?i:users|home|documents and settings"
+                        r"|volumes|media)[\\/][^\\/\s\"'<>]+|[A-Za-z]:[\\/][^\s\"'<>]+|~[\\/][^\s\"'<>]+"
+                        r"|\\\\[^\\\s\"'<>]+\\[^\s\"'<>]*)")
+EMAIL_SEEN = re.compile(r"(?<![A-Za-z0-9_.+-])[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"
+                        r"(?![A-Za-z0-9-])")
+# A picture's file name is no address: "Step 1@2x.png" ends in a file type, which no mail domain does.
+NOT_A_MAIL = re.compile(r"@(?:[\w-]+\.)*example\.(?:com|org|net)$"
+                        r"|\.(?:png|jpe?g|gif|svg|webp|heic|tiff?|bmp|psd|sketch|fig|pdf|docx?|xlsx?|pptx?|mp4)$", re.I)
+# What a program writes about itself - its name and version, the schemas it uses, its IDs for files, the camera and
+# the raw settings of a photo, the registry of its fonts - is the tool's, not the user's: a forbidden name in it
+# ("Microsoft Office Word", "Adobe XMP Core", "Intel Mac OS X", "adobe:docid:photoshop:...") counts for nothing. Those
+# strings are still read for paths and addresses. A schema counts as a tool's only on a known vendor's host, so a
+# client's own namespace, a template's name and font names are still read for forbidden terms.
+SCHEMA_HOSTS = (r"(?:adobe:ns:meta/?|https?://(?:[\w-]+\.)*(?:adobe\.com|microsoft\.com|openxmlformats\.org|purl\.org"
+                r"|w3\.org|apple\.com|iptc\.org|cipa\.jp|useplus\.org|google\.com|aiim\.org)(?:[/#][^\"']*)?)")
+TOOL_FIELDS = (r"CreatorTool|Producer|Application|AppVersion|softwareAgent|xmptk|parameters|DocumentID|InstanceID"
+               r"|OriginalDocumentID|documentID|instanceID|DocumentAncestors|format|ColorMode|ICCProfile|Make|Model"
+               r"|Software|LensModel|Lens|SerialNumber")
+TOOL_STRINGS = re.compile(
+    rf"""\b[\w:.-]+=(["']){SCHEMA_HOSTS}\1"""
+    rf"""|\b(?:[\w.-]+:)?(?:{TOOL_FIELDS})=(["']).*?\2"""
+    rf"""|<((?:[\w.-]+:)?(?:{TOOL_FIELDS}))\b[^>]*(?<!/)>.*?</\3>"""        # not <x:DocumentID/>: it has no end
+    r"""|<(crs:\w+)\b[^>]*(?<!/)>.*?</\4>|\bcrs:\w+=(["']).*?\5"""
+    r"""|adobe:docid:[^\s"'<>]*|xmp\.[id]id:[^\s"'<>]*|application/vnd\.[\w.+-]+"""
+    r"""|^(?:Producer|Creator): [^\n]*$"""
+    r"""|/(?:Producer|Creator|Registry|Ordering)\s*(?:\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)|/[^\s/<>\[\]()]*"""
+    r"""|<[0-9A-Fa-f\s]*>)""", re.S | re.M)
+TREE_LIMIT = 100_000                              # structure elements read for picture descriptions
+# Headings that make a file a resume (with the candidate's name on it): one of each group, as a line of its own.
+RESUME_HEADINGS = (re.compile(r"(?:professional |work |relevant )?experience|employment(?: history)?|work history"
+                              r"|career history", re.I),
+                   re.compile(r"education(?: and training)?|academic background", re.I))
 TRACKING = re.compile(r"utm_|gh_src$|trk|ref|src|source$|from$|tk$|lipi|alternatechannel|position$|pagenum", re.I)
 NOT_A_NAME = LEGAL | {"the", "com", "ооо", "тоо", "тзов", "прат", "пат", "зат", "ат", "ао", "пао", "пп", "чп", "фоп",
                       "ип"}                       # in Cyrillic the legal form comes first: ПрАТ «Нортвінд»
@@ -158,8 +210,8 @@ def read_app(folder):
     for field in ("channel", "from", "subject", "message_file", "repeat_reason"):
         if app.get(field) is not None and not isinstance(app[field], str):
             raise Broken(f"{folder.name}/application.json: {field} must be text")
-    if not all(isinstance(app.get(f) or [], list) for f in ("attachments", "form_answers")):
-        raise Broken(f"{folder.name}/application.json: attachments and form_answers must be lists")
+    if not all(isinstance(app.get(f) or [], list) for f in ("attachments", "extra_attachments", "form_answers")):
+        raise Broken(f"{folder.name}/application.json: attachments, extra_attachments and form_answers must be lists")
     if set(app) - FIELDS:
         raise Broken(f"{folder.name}/application.json: unknown fields {sorted(set(app) - FIELDS)}")
     return app
@@ -415,15 +467,353 @@ def is_employer(employer, text, first=""):
     return bool(words) and (alike(employer, company_key(text)) or words[0] == employer)
 
 
-def docx_text(path):
+def docx_text(path, fields=True):
+    """The words of a DOCX: the body, headers, footers, footnotes, endnotes and comments, deleted
+    revisions included (they stay in the file). fields=False leaves out field codes (HYPERLINK ..., INCLUDEPICTURE ...)."""
     try:
         with zipfile.ZipFile(path) as z:
             xml = [z.read(n).decode("utf-8") for n in z.namelist()
-                   if re.fullmatch(r"word/(document|header\d*|footer\d*)\.xml", n)]
-    except (OSError, ValueError, zipfile.BadZipFile) as exc:
+                   if re.fullmatch(r"word/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml", n)]
+    except Exception as exc:                      # a damaged or encrypted zip raises many kinds of errors
         raise Broken(f"{path.name} cannot be read as DOCX: {exc}") from exc
-    text = re.sub(r"<w:(?:br|tab)\b[^>]*>", " ", re.sub(r"</w:p>", "\n", "\n".join(xml)))
-    return html.unescape(re.sub(r"<[^>]+>", "", text))
+    return ooxml_text("\n".join(xml), fields)
+
+
+def ooxml_text(xml, fields=True, spaced=False):
+    """The text of WordprocessingML: runs joined as Word shows them, a line per paragraph. spaced: every tag is a
+    space (chart and diagram parts, where each value stands alone)."""
+    if not fields:
+        xml = re.sub(r"<w:instrText\b[^>]*>.*?</w:instrText>", " ", xml, flags=re.S)
+    text = re.sub(r"<w:(?:br|tab)\b[^>]*>", " ", re.sub(r"</w:p>", "\n", xml))
+    return html.unescape(re.sub(r"<[^>]+>", " " if spaced else "", text))
+
+
+def xmp_packets(text):
+    """The XMP packets in a text or in a file's bytes read as Latin-1 - a picture keeps its own, with the paths and
+    the author of the program that made it - and nothing else of the bytes around them."""
+    return re.findall(r"<\?xpacket begin.*?<\?xpacket end[^>]*>|<x:xmpmeta\b.*?</x:xmpmeta>", text, re.S)
+
+
+# Attributes of a DOCX that hold names, addresses or paths: the authors and initials of comments and changes, the
+# accounts in people.xml, field codes, link tips; the names, descriptions and titles of pictures (DrawingML and VML);
+# document variables; the names and tags of content controls.
+DOCX_ATTRS = re.compile(r"\b\w+:(?:author|initials|userId|providerId|instr|tooltip|title)=([\"'])(.*?)\1", re.S)
+DOCX_TAGS = ((re.compile(r"<\w+:(?:docPr|cNvPr)\b[^>]*>"), re.compile(r"\b(?:name|descr|title)=([\"'])(.*?)\1", re.S)),
+             (re.compile(r"<v:\w+\b[^>]*>"), re.compile(r"\balt=([\"'])(.*?)\1", re.S)),
+             (re.compile(r"<w:(?:docVar|alias|tag)\b[^>]*>"), re.compile(r"\bw:(?:name|val)=([\"'])(.*?)\1", re.S)))
+
+
+def docx_parts(path):
+    """file_parts() of a DOCX."""
+    words = docx_text(path, fields=False)
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = z.namelist()
+            if "word/document.xml" not in names:
+                raise Broken(f"{path.name} cannot be read as DOCX: it has no word/document.xml")
+            parts = {n: z.read(n).decode("utf-8", "replace") for n in names
+                     if re.fullmatch(r"docProps/[^/]+\.xml|customXml/[^/]+\.xml|word/.+\.xml|(?:.*/)?_rels/[^/]*\.rels", n)}
+            pictures = [packet for n in names if n.startswith("word/media/")
+                        for packet in xmp_packets(z.read(n).decode("latin-1"))]
+    except Broken:
+        raise
+    except Exception as exc:
+        raise Broken(f"{path.name} cannot be read as DOCX: {exc}") from exc
+    properties, links = list(pictures), []
+    for name, xml in parts.items():
+        if name.endswith(".rels"):
+            links += [html.unescape(target) for tag in re.findall(r"<Relationship\b[^>]*>", xml)
+                      if re.search(r"TargetMode=[\"']External", tag) for target in re.findall(r"\bTarget=[\"']([^\"']*)", tag)]
+        elif not name.startswith("word/"):
+            properties.append(html.unescape(xml))
+        else:
+            found = [value for _, value in DOCX_ATTRS.findall(xml)]
+            found += [value for tags, attrs in DOCX_TAGS for tag in tags.findall(xml) for _, value in attrs.findall(tag)]
+            fields = re.findall(r"<w:instrText\b[^>]*>(.*?)</w:instrText>", xml, re.S)   # a field code in pieces
+            found += fields
+            properties += [html.unescape(value) for value in found if value.strip()]
+            simple = [value for _, value in re.findall(r"\bw:instr=([\"'])(.*?)\1", xml, re.S)]
+            codes = html.unescape(" ".join(simple) + " " + "".join(fields))
+            links += re.findall(r'HYPERLINK\s+(?:\\\w\s+)*"([^"]+)"', codes)   # a field's link, shown as its text
+            if name == "word/comments.xml":
+                properties.append(ooxml_text(xml))          # read with the words too; an address in a note is checked
+            elif name == "word/glossary/document.xml":
+                words += "\n" + ooxml_text(xml)
+            elif re.fullmatch(r"word/(?:charts/chart|diagrams/data)\d*\.xml", name):
+                words += "\n" + ooxml_text(xml, spaced=True)
+    seen = "\n".join(ooxml_text(re.sub(r"<w:delText\b[^>]*>.*?</w:delText>", " ", xml, flags=re.S), fields=False)
+                     for name, xml in parts.items() if re.fullmatch(r"word/(?:document|header\d*|footer\d*|footnotes"
+                                                                    r"|endnotes)\.xml", name))
+    return {"words": words, "seen": seen, "properties": properties, "links": links, "pages": None, "raw": "",
+            "embedded": [n for n in names if n.startswith("word/embeddings/") and not n.endswith("/")],
+            "comments": bool(re.search(r"<w:comment\b", parts.get("word/comments.xml", ""))),
+            "changes": bool(re.search(r"<w:(?:ins|del)\b", parts.get("word/document.xml", "")))}
+
+
+def pdf_targets(item, out, depth=0):
+    """Where a PDF action leads - a web address, or a file for /GoToR, /Launch, /SubmitForm and the like - following
+    /Next, a /Win launch and a file specification."""
+    item = item.get_object() if hasattr(item, "get_object") else item
+    if depth > 20 or item is None:
+        return
+    if isinstance(item, (str, bytes)):
+        out.append(item.decode("latin-1") if isinstance(item, bytes) else str(item))
+    elif isinstance(item, list):
+        for part in item:
+            pdf_targets(part, out, depth + 1)
+    elif isinstance(item, dict):
+        for key in ("/URI", "/F", "/UF", "/DOS", "/Mac", "/Unix", "/Win", "/Next"):
+            if item.get(key) is not None:
+                pdf_targets(item[key], out, depth + 1)
+
+
+def pdf_actions(triggers, out):
+    """pdf_targets() of each action in an /AA dictionary (the actions on opening, closing, printing ...)."""
+    triggers = triggers.get_object() if hasattr(triggers, "get_object") else triggers
+    for action in (triggers.values() if isinstance(triggers, dict) else []):
+        pdf_targets(action, out)
+
+
+def pdf_unescape(text):
+    """PDF literal-string escapes undone: \\100 is "@", \\( is "(", \\\\ is one backslash."""
+    def one(match):
+        code = match.group(1)
+        if code[0] in "01234567":
+            return chr(int(code, 8) & 0xFF)
+        return {"n": "\n", "r": "\r", "t": "\t", "b": "\b", "f": "\f"}.get(code, code)
+    return re.sub(r"\\([0-7]{1,3}|.)", one, text, flags=re.S)
+
+
+def pdf_raw(data):
+    """A PDF as it lies on disk, without its streams (page content, pictures, fonts) but with the XMP packets in them
+    (a picture's own included), literal strings unescaped: an update appends new properties and leaves the old ones
+    in the file, where a reader no longer shows them."""
+    kept = []
+
+    def drop(match):
+        if "xmpmeta" in match.group(1) or "xpacket" in match.group(1):
+            kept.extend(xmp_packets(match.group(1)))
+        return " "
+    rest = re.sub(r"(?<!end)stream\r?\n(.*?)endstream", drop, data.decode("latin-1"), flags=re.S)
+    return "\n".join([pdf_unescape(rest), *kept])
+
+
+def pdf_tree_texts(tree, out, limit=TREE_LIMIT):
+    """The alternate and actual texts of a tagged PDF's structure tree - the descriptions of its pictures, which
+    Chrome writes in UTF-16 for any language - visiting at most `limit` elements. True when it stopped there."""
+    stack, seen = [tree], set()
+    while stack and len(seen) < limit:
+        item = stack.pop()
+        item = item.get_object() if hasattr(item, "get_object") else item
+        if item is None or id(item) in seen:
+            continue
+        seen.add(id(item))
+        if isinstance(item, dict):
+            for key in ("/Alt", "/ActualText", "/E"):
+                value = item.get(key)
+                value = value.get_object() if hasattr(value, "get_object") else value
+                if isinstance(value, (str, bytes)) and str(value).strip():
+                    out.append(value.decode("latin-1") if isinstance(value, bytes) else str(value))
+            if item.get("/K") is not None:
+                stack.append(item["/K"])
+        elif isinstance(item, list):
+            stack.extend(item)
+    return bool(stack)
+
+
+def pdf_meta(reader):
+    """(properties, links, embedded, comments, unread) of a parsed PDF: the document information, the XMP packet, the
+    text and authors of comments on its pages, bookmarks, the descriptions of its pictures; where links and actions
+    lead; files embedded or attached to a page; whether it carries comments; whether its structure was too large to
+    read every picture description."""
+    properties = [f"{str(key).lstrip('/')}: {value.get_object() if hasattr(value, 'get_object') else value}"
+                  for key, value in (reader.metadata or {}).items()]
+    root = reader.trailer["/Root"].get_object()
+    xmp = root.get("/Metadata")
+    if xmp is not None:
+        properties.append(xmp.get_object().get_data().decode("utf-8", "replace"))
+    links, embedded, comments = [], list(reader.attachments), False
+    for page in reader.pages:
+        annots = page.get("/Annots")
+        annots = annots.get_object() if annots is not None else []
+        for ref in annots if isinstance(annots, list) else []:
+            note = ref.get_object() if hasattr(ref, "get_object") else ref
+            if not isinstance(note, dict):        # a null entry
+                continue
+            kind = note.get("/Subtype")
+            for key in ("/Contents", "/RC", "/Subj") + (() if kind in ("/Link", "/Widget") else ("/T",)):
+                value = note.get(key)
+                value = value.get_object() if hasattr(value, "get_object") else value
+                if isinstance(value, (str, bytes)) and str(value).strip():
+                    properties.append(value.decode("latin-1") if isinstance(value, bytes) else str(value))
+                    comments = comments or (key == "/Contents" and kind not in ("/Link", "/Widget", "/Popup"))
+            if kind == "/FileAttachment":
+                spec = note.get("/FS")
+                spec = spec.get_object() if hasattr(spec, "get_object") else spec
+                embedded.append(str(spec.get("/UF") or spec.get("/F") or "a file") if isinstance(spec, dict)
+                                else str(spec or "a file"))
+            pdf_targets(note.get("/A"), links)
+            pdf_actions(note.get("/AA"), links)
+    pdf_targets(root.get("/OpenAction"), links)
+    pdf_actions(root.get("/AA"), links)
+
+    def titles(items):
+        for item in items:
+            if isinstance(item, list):
+                titles(item)
+            elif getattr(item, "title", None):
+                properties.append(str(item.title))
+    titles(reader.outline)
+    unread = pdf_tree_texts(root.get("/StructTreeRoot"), properties)
+    return properties, [unquote(link) for link in links], embedded, comments, unread   # "acme%20bank" is "acme bank"
+
+
+def pdf_parts(path):
+    """file_parts() of a PDF. Each earlier version that an update left in the file is read as well."""
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        raise Broken(f"{path.name} cannot be checked: pypdf is missing - run outbox.py with the kit's venv "
+                     "interpreter") from None
+    try:
+        reader = PdfReader(path)
+        if reader.is_encrypted and not reader.decrypt(""):
+            raise Broken(f"{path.name} is protected by a password - attach a copy without one")
+        words = "\n".join(page.extract_text() or "" for page in reader.pages)
+        properties, links, embedded, comments, unread = pdf_meta(reader)
+        data = path.read_bytes()
+        for end in [m.end() for m in re.finditer(rb"%%EOF", data)][:-1][:30]:     # earlier versions
+            try:
+                earlier = PdfReader(io.BytesIO(data[:end]))
+                old = pdf_meta(earlier) if not earlier.is_encrypted else ([], [], [], False, False)
+            except Exception:                     # the first part of a linearized file is no whole PDF
+                continue
+            properties += old[0]
+            links += old[1]
+            embedded += [name for name in old[2] if name not in embedded]
+        return {"words": words, "seen": words, "properties": properties, "links": links, "pages": len(reader.pages),
+                "raw": pdf_raw(data), "embedded": embedded, "comments": comments, "changes": False, "unread": unread}
+    except Broken:
+        raise
+    except Exception as exc:                      # pypdf raises its own types for a damaged file
+        raise Broken(f"{path.name} cannot be read as a PDF ({type(exc).__name__}) - export it again") from exc
+
+
+def file_parts(path):
+    """What goes out with a PDF or DOCX besides what a reader sees on the page, as a dict: words; seen (the words a
+    reader sees: no comments, no deleted text); properties (the
+    document information, XMP packets - a picture's own too -, document properties, comments and the authors of
+    comments and changes, field codes, picture descriptions, bookmarks, and those of earlier versions a PDF update
+    left inside); links (where links and actions lead); raw (a PDF's bytes outside its streams, unescaped); embedded
+    (files inside it); pages (None for a DOCX); comments and changes (whether it carries comments or tracked
+    changes). Raises Broken when the file cannot be read."""
+    return docx_parts(path) if path.suffix.lower() == ".docx" else pdf_parts(path)
+
+
+def looks_like_resume(words, who):
+    """The candidate's name and the headings of a resume, "Experience" and "Education", each on a line of its own."""
+    flat = " ".join(words.split()).casefold()
+    lines = {re.sub(r"[\s:.]+$", "", " ".join(line.split())) for line in words.splitlines()}
+    return (any(" ".join(name.split()).casefold() in flat for name in who)
+            and all(any(heading.fullmatch(line) for line in lines) for heading in RESUME_HEADINGS))
+
+
+def check_extras(folder, app, files):
+    """Problems, notes and the texts for the forbid.json check of the files in extra_attachments."""
+    problems, notes, texts = [], [], []
+    extras = app.get("extra_attachments") or []
+    if not extras:
+        return problems, notes, texts
+    if not FOLLOWUP_FOLDER.search(folder.name):
+        problems.append("extra_attachments: only a message on top of an application (a folder <folder>_followup) "
+                        "carries files besides the resume - an application sends the resume and the letter only")
+    elif app.get("channel") not in MESSAGE_CHANNELS:
+        problems.append(f"extra_attachments go only with a message: channel {', '.join(MESSAGE_CHANNELS)}")
+    resumes = {inside(folder, n) for n in files} - {None}
+    resumes |= {p.with_suffix(".pdf") for p in resumes if p.with_suffix(".pdf").is_file()}
+    digests = {hashlib.sha256(p.read_bytes()).digest() for p in resumes}
+    who = set()                                   # build_resume.py titles a resume "<name> - Resume"
+    for source in (folder / "resume.json", folder.parent.parent / "master-resume.json"):
+        try:
+            data = read_json(source) if source.is_file() else {}
+        except Broken:
+            data = {}
+        if isinstance(data, dict) and isinstance(data.get("name"), str) and data["name"].strip():
+            who.add(data["name"].strip())
+    again = "is the resume again - the resume goes in attachments, where it is checked"
+    attached = [p for p in (inside(folder, n) for n in files) if p]
+    listed, total = {str(n).casefold() for n in files}, sum(p.stat().st_size for p in attached)
+    for name in extras:
+        path = inside(folder, name)
+        if not path or path.suffix.lower() not in (".pdf", ".docx"):
+            problems.append(f"extra attachment must be a .pdf or .docx in this folder: {name}")
+            continue
+        if name.casefold() in listed:             # Clean.docx and Clean.DOCX are one file on macOS and Windows
+            problems.append(f"{name} is listed twice")
+            continue
+        listed.add(name.casefold())
+        if PRIVATE_FILE.match(re.sub(r"case[-_ ]?stud(?:y|ies)", "case", path.stem, flags=re.I)):
+            problems.append(f"{name} looks like a private note - it is never sent")   # a case study is a work sample
+            continue
+        if path.stem.casefold() in {p.stem.casefold() for p in resumes} \
+                or hashlib.sha256(path.read_bytes()).digest() in digests:
+            problems.append(f"{name} {again}")    # a copy, or the same resume in the other format
+            continue
+        try:
+            part = file_parts(path)
+        except Broken as exc:
+            problems.append(str(exc))
+            continue
+        words, properties, links, raw = part["words"], part["properties"], part["links"], part["raw"]
+        if any(re.search(rf"(?:^Title: |<dc:title>){re.escape(n)} - Resume", t, re.M) for n in who for t in properties):
+            problems.append(f"{name} {again}")
+            continue
+        if looks_like_resume(words, who):
+            notes.append(f"{name} looks like a resume or holds one (your name with Experience and Education "
+                         "headings) - a resume goes in attachments; if it is a work sample with an About page, the "
+                         "audit checks that page against the master resume")
+        shown = list(dict.fromkeys(m.group(0) for m in LOCAL_PATH.finditer(words)))
+        visible = set(EMAIL_SEEN.findall(part["seen"])) | {m for link in links for m in EMAIL_SEEN.findall(link)}
+        paths = list(dict.fromkeys([m.group(0) for t in properties + links for m in LOCAL_PATH.finditer(t)]
+                                   + [m.group(0) for m in LOCAL_PATH.finditer(raw) if m.group(0) not in shown]))
+        mails = [m for m in dict.fromkeys([m for t in properties for m in EMAIL_SEEN.findall(t)]   # not react@18.2.0
+                                          + EMAIL_SEEN.findall(raw))
+                 if m not in visible and not NOT_A_MAIL.search(m)]   # what the page shows, placeholders, file names
+        if paths:
+            problems.append(f"{name}: a local path in its properties or links {paths[:3]} - clear the document "
+                            "properties, save its pictures again without their metadata, or export it again")
+        if mails:
+            problems.append(f"{name}: an e-mail address in its properties or comments {mails[:3]} - clear the "
+                            "document properties (author, last modified by) and comments, or export it again")
+        if part["embedded"]:
+            problems.append(f"{name} has files embedded in it {part['embedded'][:3]} - save it again without them"
+                            + (", or send it as a PDF" if part["pages"] is None else ""))
+        if shown:
+            notes.append(f"{name}: its text shows a local path {shown[:3]} - a printed page header or footer adds "
+                         "one; keep it only if it is meant to be there")
+        if part["comments"]:
+            notes.append(f"{name} has comments in it - they go along with the file; delete the ones not meant for "
+                         "the employer")
+        if part["changes"]:
+            notes.append(f"{name} has tracked changes - deleted text stays inside the file; accept or reject them first")
+        if part.get("unread"):
+            notes.append(f"{name}: its structure is too large to read every picture description - look at them yourself")
+        if len(words.split()) < 30:
+            notes.append(f"{name}: little text can be read in it - the check does not see words in pictures; "
+                         "look at every page")
+        size = path.stat().st_size
+        total += size
+        size = f"{size / 1_000_000:.1f} MB" if size >= 1_000_000 else f"{max(1, round(size / 1000))} KB"
+        pages = part["pages"]
+        shape = f"{pages} page{'s' if pages > 1 else ''}, " if pages else ""
+        notes.append(f"also attached: {name} ({shape}{size}) - list it in the package; the audit reads it whole")
+        texts.append((f"{EXTRA}{name}", f"{words}\n{rejoined(words)}" if pages else words))
+        texts.append((f"{EXTRA}{name} (properties and links)",       # each part on its own: no cut runs into the next
+                      "\n".join([*(TOOL_STRINGS.sub(" ", part) for part in properties + [raw]), *links])))
+    if app.get("channel") == "gmail" and total > 25_000_000:
+        notes.append(f"the files come to {total / 1_000_000:.0f} MB - Gmail sends more than 25 MB as a Drive link, "
+                     "not as attachments; send fewer or smaller files")
+    return problems, notes, texts
 
 
 def check_pdf(folder, pdf):
@@ -448,9 +838,9 @@ def check_pdf(folder, pdf):
 
 def package_code(folder, app):
     h = hashlib.sha256(json.dumps(app, sort_keys=True, ensure_ascii=False).encode("utf-8", "surrogatepass"))
-    for name in [app.get("message_file"), *(app.get("attachments") or [])]:
+    for name in [app.get("message_file"), *(app.get("attachments") or []), *(app.get("extra_attachments") or [])]:
         path = inside(folder, name)
-        h.update(f"|{name}|".encode("utf-8"))
+        h.update(f"|{name}|".encode("utf-8", "surrogatepass"))
         h.update(hashlib.sha256(path.read_bytes()).digest() if path else b"missing")
     return h.hexdigest()[:12]
 
@@ -570,9 +960,13 @@ def check(folder, app):
             texts.append((name, docx_text(path)))
             notes.append(f"{name}: only its words were checked - open it and look at it")
 
+    found, warned, more = check_extras(folder, app, files)
+    problems, notes, texts = problems + found, notes + warned, texts + more
+
     for label, text in texts:
         flat = norm(text)
         compact = re.sub(r"[\W_]+", "", flat.casefold())
+        resume_file = label.lower().endswith(".docx") and not label.startswith(EXTRA)
         for group, terms in groups.items():
             hits = []
             for entry in terms:
@@ -582,14 +976,16 @@ def check(folder, app):
                                              (group == "disclosure" and len(squeezed) >= 5 and re.search(r"\w[\s-]+\w", part)
                                               and squeezed in compact)):
                         hits.append(part)
-            if hits and group == "claim" and not label.lower().endswith(".docx"):
+            if hits and group == "claim" and not resume_file:
                 notes.append(f"{label}: names {hits}, which must not be claimed - fine only as an honest "
                              "\"no\" or as the vacancy's own title")
             elif hits:
-                problems.append(f"{label}: forbidden terms present: {hits}")
+                where = context_of(hits[0], flat) if label.endswith("(properties and links)") else ""
+                problems.append(f"{label}: forbidden terms present: {hits}" + (f' - near "{where}"' if where else ""))
         marks = sorted({m.group(0) for m in PLACEHOLDER.finditer(flat)
                         if not (label == "subject" and re.search(r"\d", m.group(0)))})
-        if marks and label not in ("attachment name", "recipient") and not label.lower().endswith(".docx"):
+        if (marks and label not in ("attachment name", "recipient") and not resume_file
+                and not label.startswith(EXTRA)):  # a work sample may show code: <div>, {{ name }}, [x]
             problems.append(f"{label}: unfilled placeholders or tags {marks}")
         if re.search(r"\(\s*unconfirmed\s*\)", flat, re.I):
             problems.append(f'{label}: contains "(unconfirmed)"')
@@ -611,6 +1007,18 @@ def check(folder, app):
 
     dup_problems, dup_notes = duplicates(folder, vacancy, (app.get("repeat_reason") or "").strip())
     return problems + dup_problems, list(dict.fromkeys(notes + dup_notes))
+
+
+def context_of(term, text):
+    """The words around the first place a term is found, so that a hit in a file's properties can be found too - also
+    where it is written as one word ("WoodgroveBankSans", "woodgrovebank.example")."""
+    for alt in term.split("|"):
+        glued = "".join(re.findall(r"[^\W_]+", alt))
+        for pattern in (term_regex(alt), re.compile(re.escape(glued), re.I) if len(glued) >= 5 else None):
+            found = pattern.search(text) if pattern else None
+            if found:
+                return " ".join(text[max(0, found.start() - 40):found.end() + 40].split())
+    return ""
 
 
 def show(problems, notes):

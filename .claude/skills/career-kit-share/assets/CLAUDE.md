@@ -21,8 +21,8 @@ private data lives in `career/`.
 
 - `career/` holds personal data. Never commit, upload or paste it anywhere, and never
   copy facts from it into skill files. It is listed in `.gitignore`. The only exception
-  is the exact text, resume file or calendar event that the user approved in
-  `career-apply` or `career-profile-upgrade`.
+  is the exact text, files or calendar event that the user approved in `career-apply` or
+  `career-profile-upgrade`.
 - Facts about the user come only from `career/candidate.md`,
   `career/master-resume.json` and the user's answers; facts about another person (`career-profile-review`) only
   from what that person sent. Nothing is invented.

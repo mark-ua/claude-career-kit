@@ -3,6 +3,29 @@
 What each version of the kit changed, newest first. The version of a copy is in
 `.claude/skills/career-kit-share/kit.json`.
 
+## 2.14.0 - 2026-12-16
+
+- `career-interview-notes` records a call only if the other side agrees. You tell them at
+  the start that the call is recorded for your own notes, and Claude asks you to confirm
+  their yes before it starts the recorder, never earlier. Without a yes nothing is
+  recorded, and the notes are written from your remarks and from memory; if someone objects
+  later in the call, the recording stops. The README says so where it presents the skill.
+- `career-apply`: a follow-up or a thank-you note can carry a file besides the resume when
+  you ask for it - a portfolio or a work sample, PDF or DOCX, listed in `extra_attachments`
+  and shown at the yes like everything else (until now the guard took one file, the
+  resume). `outbox.py` refuses such a file in an application itself and with a form
+  channel, and refuses a private note or the resume itself. It checks the file's words and
+  what goes out with it unseen - properties, the XMP of its pictures, comments and their
+  authors, tracked changes, field codes, picture descriptions, bookmarks, the old
+  properties a PDF keeps after an update - and its link targets against `forbid.json` (what
+  the programs that made the file write about themselves does not count), and
+  refuses a local path in its properties or links, an e-mail address in its properties or
+  comments, and a file embedded in it. `CLAUDE.md` allows the files you approved to leave
+  `career/`, not only the resume.
+- `outbox.py` also reads the footnotes, endnotes and comments of a DOCX resume, and refuses
+  a damaged one with a message instead of stopping with an error.
+- Tests: 62 for the extra files, with DOCX and PDF files written by the standard library.
+
 ## 2.13.0 - 2026-12-15
 
 - Search regions: `career-setup` asks which countries or regions to search in, most

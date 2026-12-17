@@ -7,6 +7,7 @@ is still unclear, hand off. Never press a final button you are not sure about.
 ## Contents
 - Choosing
 - Common to every channel
+- Extra files
 - Gmail, and follow-up by e-mail
 - Company site
 - LinkedIn Easy Apply
@@ -45,9 +46,42 @@ One vacancy, one channel.
   file-upload tool with the absolute path (macOS `/Users/...`, Windows `C:\...`).
   Do not click "Attach" or "Upload": that opens a system dialog the extension cannot
   see. Wait until the page shows the file name and the upload is finished. If the tool
-  refuses the path or finds no input, the user attaches the file by hand.
+  refuses the path or finds no input, the user attaches the file by hand. Attach every file
+  the package lists - the resume, then each extra file - and no other.
 - Close nothing that asks "Discard?" or "Leave site?"; tell the user instead.
 - Boxes ticked in advance ("Follow company", newsletters, job alerts): untick them.
+
+## Extra files
+
+A message on top of an application (a follow-up, a reply, a thank-you note: a folder
+`<folder>_followup`, `_followup2`, ...) may carry files besides the resume when the user asks
+for them: a portfolio, a work sample, an overview of a project. Only in a message (`gmail`,
+`linkedin-message`, or `manual` for a chat the user writes in); an application itself sends
+the resume and the letter only.
+
+- Copy the file into the package folder and list its name in `extra_attachments`. PDF or
+  DOCX only. A name that looks like a private note (prep, notes, interview, study, brief,
+  vacancy, cover letter, fit analysis; a case study is fine) is refused: name the file for
+  what it is, such as `Northwind_Checkout_Redesign.pdf`. The resume goes in `attachments`,
+  never here.
+- `check` reads the file against `forbid.json`: its words, what goes out with it unseen - the
+  properties (title, author, company, XMP packets, the earlier properties a PDF keeps after
+  an update), comments and their authors, tracked changes, field codes, picture descriptions,
+  bookmarks - and where its links lead (what the programs that made the file write about
+  themselves, such as their names and IDs, does not count). It refuses a local path
+  (`/Users/...`, `C:\Users\...`, `/Volumes/...`, a `file:` or `smb:` link) in the properties
+  or link targets, an e-mail address in the properties or comments (an address shown on the
+  page or in a `mailto:` link is fine), a file embedded in it, and the resume (a copy, the
+  other format, or the title the kit gives a resume). A path printed on a page - a header or
+  footer that the browser adds when it prints - comments, tracked changes, a file with little
+  readable text, a file that looks like a resume (the candidate's name with "Experience" and
+  "Education" headings: an About page, or a resume that belongs in `attachments`) and e-mail
+  files over 25 MB in all are notes: look at every page. Fix a refused file where it was made
+  (clear its properties, accept the changes, export it again) and tell the user what changed;
+  a private note under a new name is still a private note.
+- The package at yes 2 names each file with its link, and a PDF's page count ("Also
+  attached"); the audit reads each one in full. A changed file is a new package: new code,
+  new yes.
 
 ## Gmail (`gmail`)
 
@@ -58,10 +92,11 @@ One vacancy, one channel.
 2. Search Sent for the recipient's address: an earlier application to the same role
    means stop and ask - unless this package is a message on top of that application
    (see "Follow-up by e-mail" below).
-3. Compose. Fill To, Subject, body; leave Cc and Bcc empty. Attach the PDF. Never put
-   personal data or text in a URL (`?to=...&body=...`): type it into the fields.
+3. Compose. Fill To, Subject, body; leave Cc and Bcc empty. Attach the PDF and each extra
+   file the package lists. Never put personal data or text in a URL (`?to=...&body=...`):
+   type it into the fields.
 4. Read back From, To (autocomplete may have replaced the address), subject, body and
-   attachment. A signature Gmail adds by itself is part of the message: if it was not
+   attachments. A signature Gmail adds by itself is part of the message: if it was not
    in the approved text, show it or remove it.
 5. Send once. Before running `finish`, wait about a minute and look at Sent and then at
    the inbox and Spam. The message in Sent is **not** proof of delivery: it appears there
@@ -85,10 +120,10 @@ e-mail, so the thread stays together. Steps 1, 4, 5 and 6 above apply; instead o
 and 3: find that e-mail in Sent (the recipient and subject from the application's
 `application.json`), open it, press Reply (not Reply all, not Forward), keep the subject
 Gmail fills in ("Re: ..."; the package's `subject` is that text), check that To is the
-same single address, type the body and attach the resume. The earlier e-mail is shown
-quoted under the reply: leave it, and say at yes 2 that it goes along quoted. If the
-earlier e-mail cannot be found in Sent, stop and ask; do not start a new thread on your
-own.
+same single address, type the body and attach the resume and each extra file the package
+lists. The earlier e-mail is shown quoted under the reply: leave it, and say at yes 2 that
+it goes along quoted. If the earlier e-mail cannot be found in Sent, stop and ask; do not
+start a new thread on your own.
 
 ## Company site (`company-site`)
 
@@ -144,10 +179,10 @@ question on the last page changes the package → new yes.
   (the note is limited to 200-300 characters).
 - Read the earlier conversation first; if HR already answered or declined, stop and
   ask.
-- Paste the short form, attach the PDF (if the conversation takes no files, leave
-  `attachments` empty and say so in the package), read back the name at the top, send
-  once. Pressing Enter may send: insert line breaks with the text in one operation.
-  Evidence: the bubble with time and file in the conversation.
+- Paste the short form, attach the PDF and each extra file (if the conversation takes no
+  files, leave `attachments` and `extra_attachments` empty and say so in the package), read
+  back the name at the top, send once. Pressing Enter may send: insert line breaks with the
+  text in one operation. Evidence: the bubble with time and files in the conversation.
 - If the vacancy also has Easy Apply, that is normally the better channel: a message
   alone may never reach the company's hiring system.
 

@@ -20,7 +20,7 @@ English is the default.
 | `career-resume-tailor` | From a vacancy link, builds an ATS-safe PDF resume, a cover letter, a study list and a brief on the company and its CEO. Runs a mock interview on request | "Tailor my resume to this job: <link>" |
 | `career-apply` | Runs the whole path: finds vacancies, prepares a pack for the ones you pick, shows exactly what would be sent, and after your yes sends the resume and letter through the company's own site, Gmail, LinkedIn or Djinni (direct channels first), or hands you everything ready to send (by default on Indeed and DOU). Keeps a log and refuses repeats it knows about. Keeps one tracker of vacancies, applications and answers | "Find jobs and apply", "They replied, update the tracker" |
 | `career-profile-review` | Helps someone else. From their LinkedIn PDF it makes a personal update plan with ready-to-paste texts, plus an ATS-safe resume. It needs no access to their account | "Make an update plan and a resume from this LinkedIn PDF" |
-| `career-interview-notes` | Records a real interview call on your Mac (your microphone and the other side as two tracks), transcribes it on your machine and writes notes afterwards: every question, how it went, your answers with an honest mark, the next steps, how the questions match the posting, what to learn. Keeps a question bank across interviews. Gives no hints during the call | "Start interview notes for <company>", "What do they ask at my interviews?" |
+| `career-interview-notes` | Records a real interview call on your Mac only if the other side agrees: you tell them at the start that the call is recorded for your own notes, and Claude asks you to confirm their yes before it starts the recorder. Your microphone and the other side are two tracks; it transcribes them on your machine and writes notes afterwards: every question, how it went, your answers with an honest mark, the next steps, how the questions match the posting, what to learn. Keeps a question bank across interviews. Gives no hints during the call | "Start interview notes for <company>", "What do they ask at my interviews?" |
 | `career-kit-share` | Packages a clean copy of the kit for a friend and checks that none of your personal data is in it | "Prepare a copy of the kit for a colleague" |
 
 ## The path of one application
@@ -189,14 +189,16 @@ skill twice. `git pull` removes the old files for you.
   all its details. Afterwards it rereads the page to verify.
 - **Nothing is sent without your yes.** Only `career-apply` sends, and only after you
   have seen the recipient, the exact text, the files and the form answers. Only the
-  resume and the letter go out; your prep notes stay with you. Forms that need an
+  resume and the letter go out, plus, in a follow-up or a thank-you note, a file you choose
+  to add, such as a portfolio PDF; your prep notes stay with you. Forms that need an
   account, sign-ins, security checks and sensitive questions are left to you.
 - **Truth only.** No invented skills, titles, dates or numbers.
 - **Recording interviews.** `career-interview-notes` records a call only when you tell it
-  to, keeps the audio and the transcript in `career/`, and sends nothing anywhere. Tell
-  the interviewer that you take notes with a transcription tool - in many places
-  recording a call without saying so is not allowed. Claude gives you no hints during
-  the call; the notes come afterwards.
+  to, and only if the other side agrees: tell them at the start that the call is recorded
+  for your own notes, and Claude asks you to confirm their yes before it starts the
+  recorder. If they say no, nothing is recorded, and Claude writes the notes from what you
+  remember. The audio and the transcript stay in `career/` and are sent nowhere. Claude
+  gives you no hints during the call; the notes come afterwards.
 
 ## Helping someone else
 
