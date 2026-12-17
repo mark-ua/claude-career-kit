@@ -1,6 +1,6 @@
 {
   "name": "career-kit",
-  "version": "2.14.1",
+  "version": "2.15.0",
   "skills": [
     "career-setup",
     "career-profile-upgrade",
@@ -14,10 +14,28 @@
   "root_files": {
     "README.md": "career-kit-share/assets/README.md",
     "CHANGELOG.md": "career-kit-share/assets/CHANGELOG.md",
+    "AGENTS.md": "career-kit-share/assets/AGENTS.md",
     "CLAUDE.md": "career-kit-share/assets/CLAUDE.md",
     "LICENSE": "career-kit-share/assets/LICENSE.txt",
     ".gitattributes": "career-kit-share/assets/gitattributes.txt",
     ".github/workflows/tests.yml": "career-kit-share/assets/tests.yml",
     ".claude/settings.json": "career-kit-share/assets/settings.json"
+  },
+  "entry_points": ".agents/skills",
+  "instruction_files": {
+    "AGENTS.md": [
+      "37b56eb37adf3177856aa3f6d876b80dfe11b6db35e5b3b91f089f96232f1aea"
+    ],
+    "CLAUDE.md": [
+      "1bc5710017ba9c7e5cb6b10a9a31d86f5174d93354931057b3d906358d1290c0",
+      "20df7411df869642feadc79bb3d3ef291e94b1fbc441378c27e7ad246b776aa5",
+      "3174c939d8be63a9b76c0a55a7d3fa8c27399de96dc025eee6de37ae1935e1cc",
+      "9969297c8414af48ae8bae3ec28b6d1bad5dac1b182797575cdfba013640cb13",
+      "a4fad4b21929a04a09d403211a0bbb9882024c4be95dbfeaa62c87cc4b339cc4",
+      "a8407602010954480567b013b0be93dc8f9b6ea7073dbc52831eec3839a3b3cf",
+      "d63feb4d5714d5fdce21885d239cb79499d00482213a9c68e4c7592313cf42d3",
+      "dcb381bf0a7923a26e7537ff3a8beb98741eaa16c5d4e1e8da19f74422549182",
+      "f21a59e4a974b75eceb68813f775b0a4d4f20c7d48593edbcaa271028449842f"
+    ]
   }
 }

@@ -64,8 +64,7 @@ posting date, and who posted it. Sources, in this order:
    fetch tool that hands back a summary or paraphrase is not enough: requirements
    must be matched against their exact wording, so read the page text in the browser
    instead;
-3. the user's Chrome through the Claude in Chrome extension (load the
-   `chrome-browser` skill first if available) for boards that need a login or block
+3. the user's own browser (USER_BROWSER in AGENTS.md) for boards that need a login or block
    fetches. If a security check or CAPTCHA appears, do not try to pass it or get around
    it - ask the user;
 4. if none of these works, ask the user to paste the posting text.
@@ -215,7 +214,7 @@ for the vacancy link and run steps 1-6 first.
 
 ## Base resume
 
-`/career-resume-tailor base` builds the general resume - for uploading to job boards or
+`career-resume-tailor base` builds the general resume - for uploading to job boards or
 sending when there is no specific vacancy.
 
 - Start from `career/master-resume.json`; aim it at the first target title in
@@ -328,3 +327,5 @@ Check:
   Word, or the user wants it. The DOCX is a plain copy (links are not clickable) and
   is not covered by the checker - open it and read it before sending.
 - The JSON schema is documented at the top of `build_resume.py`.
+
+End of career-resume-tailor.

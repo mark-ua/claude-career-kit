@@ -191,7 +191,8 @@ question on the last page changes the package → new yes.
 Indeed's terms (Site Rules, last updated September 2026) forbid submitting job applications
 "by automated means, in bulk or otherwise, other than by automated tools that the Site
 explicitly offers", and its connector for AI assistants has no tool that applies. So the
-default is a hand-off: the package is prepared and approved as always, and the user opens
+default is a hand-off: the package is prepared, audited (where a REVIEWER is available) and
+shown as always, handed over with no `approve` (career-apply, stage 5), and the user opens
 the vacancy and submits it (channel `manual`). Only when the user has been told this and
 still asks for it: channel `indeed`, one application, the steps below.
 

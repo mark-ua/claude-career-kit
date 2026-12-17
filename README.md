@@ -1,14 +1,30 @@
-# Claude Career Kit
+# AI Career Kit
+
+*Formerly Claude Career Kit: the same repository, the same commands.*
 
 [![tests](https://github.com/mark-ua/claude-career-kit/actions/workflows/tests.yml/badge.svg)](https://github.com/mark-ua/claude-career-kit/actions/workflows/tests.yml)
 
-Claude Code skills for a job search, from the first search to a sent application. They
+Agent skills for a job search, from the first search to a sent application. They
 help you get a profile recruiters can find, fresh vacancies ranked by real fit, a resume
 tailored to each job, interview prep, and applications that leave only after your yes.
 Everything works from one private folder of facts about you.
 
-The kit works in any language. Claude answers in the language you write in, and
+The kit works in any language. The agent answers in the language you write in, and
 English is the default.
+
+## Works with
+
+| Agent | Status | What works |
+|---|---|---|
+| [Claude Code](https://code.claude.com/docs) (desktop app or CLI) | supported | everything in this README |
+| [OpenAI Codex](https://developers.openai.com/codex) (ChatGPT desktop app, CLI, IDE) | preview | setup, the job search on public boards and watch lists, tailored resumes and letters, interview prep, profile reviews, and application packages handed to you to send yourself. In this version Codex does not send applications. The browser skills need the ChatGPT desktop app with its browser extension; the CLI and the IDE have no browser |
+
+Both agents work from the same folder and the same `career/` data, so you can switch: a
+search started in one can go on in the other. A yes you gave in one agent's chat does not
+carry over - the other agent shows you the package again. The shared rules are in
+[AGENTS.md](AGENTS.md); `CLAUDE.md` imports them for Claude Code and adds what is
+Claude's own. Other agents that read `AGENTS.md` and skills in `.agents/skills` may work
+too, but they have not been tried.
 
 ## What's inside
 
@@ -20,7 +36,7 @@ English is the default.
 | `career-resume-tailor` | From a vacancy link, builds an ATS-safe PDF resume, a cover letter, a study list and a brief on the company and its CEO. Runs a mock interview on request | "Tailor my resume to this job: <link>" |
 | `career-apply` | Runs the whole path: finds vacancies, prepares a pack for the ones you pick, shows exactly what would be sent, and after your yes sends the resume and letter through the company's own site, Gmail, LinkedIn or Djinni (direct channels first), or hands you everything ready to send (by default on Indeed and DOU). Keeps a log and refuses repeats it knows about. Keeps one tracker of vacancies, applications and answers | "Find jobs and apply", "They replied, update the tracker" |
 | `career-profile-review` | Helps someone else. From their LinkedIn PDF it makes a personal update plan with ready-to-paste texts, plus an ATS-safe resume. It needs no access to their account | "Make an update plan and a resume from this LinkedIn PDF" |
-| `career-interview-notes` | Records a real interview call on your Mac only if the other side agrees: you tell them at the start that the call is recorded for your own notes, and Claude asks you to confirm their yes before it starts the recorder. Your microphone and the other side are two tracks; it transcribes them on your machine and writes notes afterwards: every question, how it went, your answers with an honest mark, the next steps, how the questions match the posting, what to learn. Keeps a question bank across interviews. Gives no hints during the call | "Start interview notes for <company>", "What do they ask at my interviews?" |
+| `career-interview-notes` | Records a real interview call on your Mac only if the other side agrees: you tell them at the start that the call is recorded for your own notes, and the agent asks you to confirm their yes before it starts the recorder. Your microphone and the other side are two tracks; it transcribes them on your machine and writes notes afterwards: every question, how it went, your answers with an honest mark, the next steps, how the questions match the posting, what to learn. Keeps a question bank across interviews. Gives no hints during the call | "Start interview notes for <company>", "What do they ask at my interviews?" |
 | `career-kit-share` | Packages a clean copy of the kit for a friend and checks that none of your personal data is in it | "Prepare a copy of the kit for a colleague" |
 
 ## The path of one application
@@ -36,23 +52,23 @@ flowchart LR
     E -. refused .-> C
 ```
 
-1. **Find.** Claude searches the job boards and shows a ranked, numbered list.
+1. **Find.** The agent searches the job boards and shows a ranked, numbered list.
 2. **You pick** the numbers. Nothing leaves your computer yet.
 3. **Prepare.** For each pick: a tailored PDF resume, a cover letter, a study list and a
    company brief.
 4. **You approve** the exact package: channel, recipient, text, file, form answers.
-   Before it goes out, a second Claude that did not write it audits it against your facts.
+   Before it goes out, a second agent that did not write it audits it against your facts.
 5. **Send**, one at a time. A script refuses a package that changed after your yes, a
    known repeat, a resume that failed its checks, or your current employer.
 6. **Log and track.** What was sent, where and when. One file,
    `career/applications/tracker.md`, then shows the vacancies that wait for your decision
    and every application: its status, the latest news, the next step and the date it is
-   due. Show Claude an answer ("they replied, update the tracker") or edit the file
-   yourself. After 10 days without an answer Claude offers a short follow-up where there is a
+   due. Show the agent an answer ("they replied, update the tracker") or edit the file
+   yourself. After 10 days without an answer the agent offers a short follow-up where there is a
    thread to write in - e-mail, a LinkedIn conversation, a Djinni chat (at most two per
    application, each with your yes); after 45 days it offers to close the row, and after
    an interview it offers a thank-you note. When an answer sets a date for a call or an
-   interview, Claude offers to put it in your calendar with a reminder that morning - the
+   interview, the agent offers to put it in your calendar with a reminder that morning - the
    employer's own invitation first, otherwise a standard `.ics` file that Calendar, Outlook
    or Google Calendar imports after your yes.
 
@@ -65,8 +81,10 @@ their pages without notice. Watch your first sends closely.
 
 ```
 your kit folder/
-├── README.md, CLAUDE.md
+├── README.md, AGENTS.md     AGENTS.md: the rules every agent follows
+├── CLAUDE.md                imports AGENTS.md for Claude Code
 ├── .claude/skills/          the skills (no personal data)
+├── .agents/skills/          short entry points to the same skills, for Codex
 └── career/                  YOUR data: stored only on your computer, ignored by git
     ├── candidate.md             goals, preferences, what may and may not be said
     ├── master-resume.json       every job, bullet and skill: the "truth bank"
@@ -92,6 +110,8 @@ experience: a skill you don't have goes on your study list, not into the resume.
 
 ## Quick start
 
+With Claude Code:
+
 1. Install **Claude Code** (desktop app or CLI). For the browser skills, also install
    the [Claude in Chrome](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn)
    extension in Google Chrome or Microsoft Edge. In the CLI, connect the browser by
@@ -107,7 +127,7 @@ experience: a skill you don't have goes on your study list, not into the resume.
 3. In Claude Code, open **the folder that contains this README**. The skills live in
    the hidden `.claude` folder next to it, so opening a folder one level up won't
    find them.
-4. Say **"set up the career kit for me"** or run `/career-setup`. Claude asks for
+4. Say **"set up the career kit for me"** or run `/career-setup`. The agent asks for
    your resume or LinkedIn and a few questions: target roles, where you can work and
    which countries or regions to search in, pay, exclusions, and what must stay
    confidential. Then it creates your `career/` files.
@@ -121,11 +141,38 @@ experience: a skill you don't have goes on your study list, not into the resume.
    - "start interview notes for <company>" right before a real call (a Mac only; run
      `/career-interview-notes setup` some days earlier)
 
+With Codex (preview):
+
+1. Install Codex: the ChatGPT desktop app, or the Codex CLI or IDE extension. For the
+   browser skills, use the desktop app with the ChatGPT browser extension.
+2. Get the kit as in step 2 above, and open **the folder that contains this README** as
+   the project. Codex finds the skills in the hidden `.agents` folder there and reads
+   `AGENTS.md`. Do not use Codex's `/import` for this kit: the kit already brings its own
+   entry points, and an imported copy would go stale.
+3. Say "set up the career kit for me", or name a skill with `$`: `$career-setup`,
+   `$career-job-hunt`, `$career-apply status`.
+4. Codex prepares application packages and hands them to you: you send them yourself.
+   Commands that need the network (installing packages, reading public job boards) ask
+   for your permission first.
+
+**Updating from 2.14 or older to 2.15?** Do this check first. Version 2.15 adds
+`AGENTS.md` and the folder `.agents/skills/`, and `CLAUDE.md` becomes a short file that
+imports `AGENTS.md`. Look in the kit folder for an `AGENTS.md` of your own, your own edits
+to `CLAUDE.md`, and `career-*` folders in `.agents/skills/` (Codex's `/import` makes them).
+Copy anything you want to keep to another place and remove it from the kit folder before
+you update. `git pull` refuses only when one of your files stands exactly where the kit
+puts its own; other files you keep in those folders stay and get mixed with the kit's. With
+a ZIP, unpack the new version next to the old folder, compare, and move `career/` over. To
+go back to 2.14.1 in a clone, run `git checkout 714879d` - only when `outbox.py list` shows
+no package `approved`, `sending`, `unconfirmed` or BROKEN - and `git checkout main` (or the
+branch you were on) to return; with a ZIP, unpack 2.14.1 into a new folder and move
+`career/` there.
+
 To update the kit later, run `git pull` in the cloned folder, or download the ZIP
 again and unzip it over the old one. Neither touches your `career/` folder.
-[CHANGELOG.md](CHANGELOG.md) says what each version changed. Then start a new Claude
-Code session: a session that is already open keeps the skill texts it has loaded. If you
-go on in an open session anyway, a small hook that ships with the kit
+[CHANGELOG.md](CHANGELOG.md) says what each version changed. Then start a new Claude Code session
+(or a new Codex chat): a session that is already open keeps the skill texts it has loaded. If you
+go on in an open Claude Code session anyway, a small hook that ships with the kit
 (`.claude/settings.json`) tells Claude which skills changed since it loaded them, and
 Claude re-reads them before it goes on. The hook adds nothing otherwise; on Windows it
 needs Git Bash, which comes with Git for Windows. If the kit folder already holds a
@@ -140,18 +187,21 @@ skill twice. `git pull` removes the old files for you.
 
 ## Requirements
 
-- **Claude Code**, desktop app or CLI. It needs a Claude subscription or an API
-  account.
+- **An AI agent:** Claude Code (desktop app or CLI; it needs a Claude subscription or an
+  API account), or OpenAI Codex as a preview (the ChatGPT desktop app, the Codex CLI or
+  the IDE extension, with a ChatGPT plan or an API key).
 - **[Claude in Chrome](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn)
   extension**, for `career-profile-upgrade`, `career-job-hunt`, sending with
   `career-apply`, and `career-resume-tailor` when a posting is behind a login. It needs
   a paid Claude plan: if Claude Code is signed in with an API key, the browser
   connection stays off. It does not work from WSL. Claude works in your Chrome, in
-  sessions you are already signed in to. It doesn't type passwords or pass "I am not
+  sessions you are already signed in to. With Codex the browser skills need the ChatGPT
+  desktop app and its browser extension; to upload a resume into a form, turn on "Allow
+  access to file URLs" for the extension. It doesn't type passwords or pass "I am not
   a robot" checks; you do those.
 - **The Indeed connector (optional)**, to search Indeed the way Indeed permits for AI
   assistants: add "Indeed" in Claude's connector settings and sign in to Indeed there.
-  Without it Claude asks before it reads Indeed in the browser.
+  Without it the agent asks before it reads Indeed in the browser.
 - **Python 3.10 or newer**, to build the PDF resumes and plans and to check them before
   anything is sent (`python3` on macOS/Linux, `py -3` on Windows). Setup installs the
   dependencies after you agree. On a Mac, the `python3` that comes with Apple's developer tools can be 3.9: install
@@ -179,12 +229,13 @@ skill twice. `git pull` removes the old files for you.
   decision. Some uses don't need your accounts on these sites at all:
   `career-profile-review`, `career-resume-tailor` with a pasted posting (both may
   search the public web), and `career-setup` from a resume file.
-- **Your data is stored locally.** `career/` is in `.gitignore`. Claude reads these
-  files while it works, so their content goes to Claude like the rest of the
+- **Your data is stored locally.** `career/` is in `.gitignore`. The agent reads these
+  files while it works, so their content goes to its provider (Anthropic for Claude,
+  OpenAI for Codex) like the rest of the
   conversation. If the kit folder sits in iCloud Drive, OneDrive or Dropbox (including
   a synced "Documents" folder), that cloud gets a copy too. Keep the kit somewhere
   else if you don't want that.
-- **Nothing is published without your yes.** Before a profile edit, Claude shows the
+- **Nothing is published without your yes.** Before a profile edit, the agent shows the
   before and after and waits for you, unless you asked for one specific entry and gave
   all its details. Afterwards it rereads the page to verify.
 - **Nothing is sent without your yes.** Only `career-apply` sends, and only after you
@@ -195,9 +246,9 @@ skill twice. `git pull` removes the old files for you.
 - **Truth only.** No invented skills, titles, dates or numbers.
 - **Recording interviews.** `career-interview-notes` records a call only when you tell it
   to, and only if the other side agrees: tell them at the start that the call is recorded
-  for your own notes, and Claude asks you to confirm their yes before it starts the
-  recorder. If they say no, nothing is recorded, and Claude writes the notes from what you
-  remember. The audio and the transcript stay in `career/` and are sent nowhere. Claude
+  for your own notes, and the agent asks you to confirm their yes before it starts the
+  recorder. If they say no, nothing is recorded, and the agent writes the notes from what you
+  remember. The audio and the transcript stay in `career/` and are sent nowhere. The agent
   gives you no hints during the call; the notes come afterwards.
 
 ## Helping someone else
@@ -210,9 +261,9 @@ skill twice. `git pull` removes the old files for you.
 3. anything that must not be mentioned, for example because their current employer
    can see the profile.
 
-Tell them that Claude, an AI assistant, will read what they send.
+Tell them that an AI assistant will read what they send.
 
-Claude makes two files in `career/reviews/<date>_<name>/`:
+The agent makes two files in `career/reviews/<date>_<name>/`:
 
 - **a LinkedIn update plan**: what to change, where to find it in LinkedIn, and
   ready-to-paste texts with character counts. It comes as a PDF to read and a DOCX to
@@ -229,7 +280,7 @@ folder when you're done.
 
 **Does it work for other professions and countries?** Yes. Roles, keywords, work
 format and exclusions come from your `candidate.md`. Search patterns are ready for
-LinkedIn, Indeed, DOU and Djinni. For other boards, Claude uses their own filters.
+LinkedIn, Indeed, DOU and Djinni. For other boards, the agent uses their own filters.
 Setup asks which countries or regions to search in, in your order of priority, and shows
 the default list (Ukraine, USA, Europe, UK and Ireland, Canada and Australia, Japan and
 China); your own country can go first, "worldwide remote" can be a region, and you can say
@@ -242,7 +293,7 @@ use there during setup.
 Resumes and profile texts are in English unless a posting or profile is in another
 language.
 
-**How do I add a new fact about myself?** Tell Claude, for example "remember that I
+**How do I add a new fact about myself?** Tell the agent, for example "remember that I
 have experience with X" or "add certificate Y to my profiles".
 
 **Does it remember what I skipped?** Yes. A search leaves out the jobs you applied to, were
@@ -250,16 +301,16 @@ rejected for or turned down, on any board, and says where you were in contact wi
 company before. Turn a vacancy down with a reason ("skip 3, too much travel"): the
 reason is used when the next vacancies are scored.
 
-**Can the search run every day?** Yes. Ask Claude to schedule it ("run the job search every
+**Can the search run every day?** Yes. Ask the agent to schedule it ("run the job search every
 weekday morning"). It can also run several times a day, and a site with stricter limits
-can be kept to one of those runs: tell Claude how often, and it notes this in
+can be kept to one of those runs: tell the agent how often, and it notes this in
 `career/candidate.md`. A scheduled run searches, writes the report and adds new vacancies to
 the tracker; it never sends anything. Each scheduled run searches two or three of your
 regions with the full budget, and the next run continues down your list. It needs the
-Claude app and Chrome to be open.
+Claude app and Chrome to be open (with Codex, scheduled runs of the kit have not been tried yet).
 
 **Can it catch new vacancies faster?** Good roles often close within a day or two. Two
-things help, and Claude can set both up on request:
+things help, and the agent can set both up on request:
 - a **watch list** in `career/candidate.md`: the job boards of companies that rarely open a
   fitting role. Every search reads them through their public APIs (Ashby, Lever,
   Greenhouse, Workable and others), so a role is seen the day it opens;
@@ -272,7 +323,7 @@ A fresh strong match can then take the **fast lane** in `career-apply`: the resu
 letter go out first, still audited and only after your yes, and interview prep comes when
 an interview is agreed.
 
-**Can I edit the tracker?** Yes. Claude and its script keep your text; notes belong in the
+**Can I edit the tracker?** Yes. The agent and its script keep your text; notes belong in the
 Progress and Next step columns. Keep the three tables, their columns, the IDs and the
 English status values: the script finds the rows by them. Headings and notes can be in
 any language. To drop a vacancy set its status to `skipped` or `closed` instead of
@@ -295,11 +346,11 @@ python3 -B -m unittest discover -s .claude/skills/career-kit-share/tests
 ```
 
 With the kit's interpreter (`career/.venv/bin/python`, on Windows
-`career/.venv/Scripts/python.exe`) the tests that build PDFs run too. What Claude does in
+`career/.venv/Scripts/python.exe`) the tests that build PDFs run too. What the agent does in
 the browser cannot be tested this way: sites change their pages without notice, which is
 why the skills read every page back and stop when it looks different.
 
 ## License
 
 MIT, see [LICENSE](LICENSE). This project is not affiliated with LinkedIn, Indeed,
-DOU, Djinni or Anthropic.
+DOU, Djinni, Anthropic or OpenAI.

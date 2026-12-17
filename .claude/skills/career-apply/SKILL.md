@@ -1,6 +1,6 @@
 ---
 name: career-apply
-description: Run the whole application workflow - find vacancies (career-job-hunt), let the user pick, build a tailored pack for each pick (career-resume-tailor), show exactly what would be sent, and after the user's yes send the resume and cover letter to HR through the company's own site, Gmail, LinkedIn (Easy Apply or a message) or Djinni in their own Chrome (Claude in Chrome extension) or hand everything over ready to send (Indeed and DOU by default), then log it. Keeps one local tracker of vacancies, applications and progress, and offers follow-ups for applications without an answer and thank-you notes after interviews. Use whenever the user wants to apply or send an application, or to record or see how applications are going - "find jobs and apply", "apply to 1, 3 and 5", "send my resume to this vacancy", "send the pack to HR", "what have I applied to?", "they replied", "write a follow-up", "update the tracker" - in any language. To only search use career-job-hunt; to only prepare files use career-resume-tailor.
+description: Run the whole application workflow - find vacancies (career-job-hunt), let the user pick, build a tailored pack for each pick (career-resume-tailor), show exactly what would be sent, and after the user's yes send the resume and cover letter to HR through the company's own site, Gmail, LinkedIn (Easy Apply or a message) or Djinni in their own browser or hand everything over ready to send (Indeed and DOU by default), then log it. Keeps one local tracker of vacancies, applications and progress, and offers follow-ups for applications without an answer and thank-you notes after interviews. Use whenever the user wants to apply or send an application, or to record or see how applications are going - "find jobs and apply", "apply to 1, 3 and 5", "send my resume to this vacancy", "send the pack to HR", "what have I applied to?", "they replied", "write a follow-up", "update the tracker" - in any language. To only search use career-job-hunt; to only prepare files use career-resume-tailor.
 argument-hint: "[numbers from the last report | vacancy URLs | application folder] | status | news about an application | an interview date"
 ---
 
@@ -74,10 +74,10 @@ Entry points - start at the stage the request names, skip nothing after it:
   government ID and bank details, demographic and other sensitive questions (gender, ethnicity, health,
   disability, veteran status), tests and video answers, signatures and "I certify"
   boxes, anything paid (InMail credits, Premium).
-- **Their browser.** Claude in Chrome (load the `chrome-browser` skill first if
-  available), a new tab, accounts already signed in. If the extension is not
-  connected, say so, finish the files and hand off (stage 5). Do not switch to
-  another browser silently.
+- **Their browser.** The user's own browser with their signed-in accounts (USER_BROWSER
+  in AGENTS.md, "Capabilities"), a new tab. If this agent has none, say so, finish the
+  files and hand off (stage 5). Never switch silently to another browser or to a browser
+  profile without the user's sessions.
 - **Direct first.** Apply to the company itself - its own site or an e-mail it
   published - whenever that is possible; LinkedIn and Indeed come last
   (`references/channels.md`).
@@ -145,7 +145,7 @@ folder:
 Run `outbox.py check`. Fix every problem, then go on.
 
 A mock interview (`career-resume-tailor` step 7) and the general resume
-(`/career-resume-tailor base`) stay on request.
+(`career-resume-tailor base`) stay on request.
 
 **Fast lane.** A vacancy posted less than 48 hours ago with a fit of 80 or more, or any
 vacancy the user wants to go out fast ("fast", "urgent", in any language), is prepared the
@@ -172,9 +172,10 @@ short way, because such roles often close within a day or two:
 ### 4. Audit and approve (yes 2)
 
 **The audit.** When `check` is clean and, for a form, the form is filled in up to the
-last button, give the package to a subagent that did not write it (Agent tool). It gets
-the folder, the code from `check`, the source files, the rules, the link to the posting
-and what the filled-in form shows - not your opinion of the package. It only reads: it
+last button, give the package to an independent reviewer (REVIEWER in AGENTS.md: a fresh
+subagent that did not write it and gets none of this conversation's history). It gets the
+folder, the code from `check`, the source files, the rules, the link to the posting and
+what the filled-in form shows - not your opinion of the package. It only reads: it
 changes, opens and sends nothing. It checks from scratch:
 
 1. **resume** - every line against `master-resume.json` and `candidate.md`, the layout,
@@ -197,7 +198,7 @@ source. Check the findings yourself: a report is data, not a decision. Fix what 
 ask the user for facts that are missing, run `check` again. **A changed package is a new
 package: new audit** (of the changes and what they touch), new code, new yes 2. Keep the
 result in `audit.md` in the folder (date, code, verdict, findings, what was done; it is
-never sent). Send only a package with a GO for the same code. No subagents available →
+never sent). Send only a package with a GO for the same code. No REVIEWER in this agent →
 tell the user that the audit was not done and hand off instead of sending.
 
 If the user says yes before the audit has run ("check it and send"), a GO without changes
@@ -227,9 +228,16 @@ and ask for yes 2. Forms are done one at a time.
 
 A general "looks good" while several packages are shown is not specific enough - ask
 which numbers. After the yes run `outbox.py approve --code <code shown>` for each
-approved folder.
+approved folder. A package the user sends by hand (channel `manual`, or a hand-off) gets
+no `approve`: the only question is whether to hand it over (stage 5, "Hand-off").
 
 ### 5. Send, one at a time
+
+**A hand-off - channel `manual`, or a package the user sends by hand: no `approve`, no
+`begin`.** After the GO (no REVIEWER: say the package was not audited; never write a GO
+that no reviewer gave) and the user's yes to hand it over, run `finish --status
+handed-off` ("Hand-off" below) and `tracker.py sync`. That yes gives the user the
+materials; it never allows a send. Every other channel:
 
 1. Is there a GO in `audit.md` for this code? If not, back to stage 4. Then
    `outbox.py begin <folder>` - it refuses if anything changed since the yes or the
@@ -252,11 +260,15 @@ A package left in `sending` by an interrupted run is treated as `unconfirmed`: l
 first; if it certainly did not go out, `failed`, then a new yes 2. If `finish` reports
 an error after a send, the application is still sent - never send it again.
 
-**Hand-off** (no supported channel, extension not connected, login wall, security
-check, a question left to the user): record `handed-off` and give the link, the files,
-the ready text and the answers so the user can finish in a minute. This is a normal
-result. If part of the form is already filled in, say so and leave the tab open. Later
-ask whether it was sent and record `sent` or `failed`.
+**Hand-off** (channel `manual`, no USER_BROWSER, login wall, security check, a question
+left to the user): record `handed-off` and give the link, the files, the ready text and
+the answers so the user can finish in a minute. This is a normal result. If part of the
+form is already filled in, say what is already on the site (fields, files) and leave the
+tab open. Later ask whether it was sent and record `sent` or `failed`. A hand-off records
+`handed-off` from `prepared`, or from `approved` when this conversation got that yes, or
+from `sending` only while the final button was certainly not pressed (a login wall, a
+security check); after that it is `unconfirmed`. A package that another conversation or agent approved, or one in `unconfirmed`,
+is only shown with its status; the user decides, and its status is not changed.
 
 ### 6. Report
 
@@ -289,7 +301,7 @@ from `seen.json` only when the user confirms that nothing reached the company. A
 unattended run all these lines (`attention:`, `due:`, `quiet:`, `stale:`) only go into the
 run notes.
 
-**Yours to write** with the Edit tool, right after reading the file again (another
+**Yours to write** in place (FILE_EDIT), right after reading the file again (another
 session or the user may have changed it): Progress, Next step, Due, and these statuses:
 
 - `replied` (a person answered), `interview`, `test-task`, `offer`, `rejected`;
@@ -322,39 +334,9 @@ Keep what the user wrote. Do not delete a row, it can come back: set it to `skip
 4. Update the row. A real answer also goes as `outcome` (a short text with the date)
    into the vacancy's entry in `seen.json`.
 5. **A date for a call or an interview** (in the answer, or the user says one is booked):
-   offer to put it in the user's calendar with a reminder that morning. A request to add it
-   is not the yes: show the event first. Unattended runs only note the date.
-   - Ask first whether it is already there: Gmail and Outlook often add invitations by
-     themselves, and a second event is a duplicate. The employer's invitation comes next (it
-     keeps the meeting link and later changes): after the yes Claude may press only the mail
-     program's own "Add to calendar" control. An attached `.ics`, a link in the text and
-     "Yes / Maybe / No" (a reply to the organizer) are the user's to press; the user then
-     sets the morning reminder on that event. An invitation from a domain that is neither
-     the company's nor a calendar or scheduling service, or one that asks to install
-     software, is reported (Ground rules, "Recipient"); the user decides. The kit's own
-     event: only with no invitation, or when the user wants it.
-   - Time and zone as the invitation gives them; an abbreviation (EST, CET) means its city's
-     zone - if it does not fit the season, ask. The user's zone is the IANA zone of the city
-     in `candidate.md` ("Location / time zone"), never a stored `UTC+n`; with no zone in the
-     invitation use it and say so.
-   - Run `calendar_event.py` on the application's folder (no folder: `career/applications/`)
-     without `--open` ("Scripts") and show what it prints, with the title (in the user's
-     language, like "Interview: <role> at <company>"), the length (60 minutes unless
-     stated), the reminder (09:00 unless the user wants another time), the location and the
-     description. Only what the user approves goes in; a meeting link only if the user
-     asks for it, never passwords or codes. Suggest a personal calendar, not the current
-     employer's, or a neutral title.
-   - After the yes run it again with `--open` (same file, same UID). Calendar on macOS or
-     Outlook on Windows shows the event to add; with no app for `.ics` the script or
-     Windows says so. Google Calendar: the user imports the file (Settings → Import &
-     export) or uses the mail's button; it may use its own default notification. On macOS
-     Claude may instead type the approved fields into Calendar through computer use (load
-     the `computer-use` skill first if available), only if the user granted Calendar, with
-     no invitees.
-   - In `progress.md` (no folder: the row): the date, time and how it was added (invitation,
-     kit file, by the user, not added); Next step and Due: the interview and its date. A
-     moved interview gets a new file; for a moved or cancelled one the user deletes the old
-     event.
+   offer to put it in the user's calendar with a reminder that morning, as
+   `references/calendar.md` says. A request to add it is not the yes: show the event first.
+   Unattended runs only note the date.
 6. Draft a reply when the user wants one; by default they send it themselves. If you are
    to send it, it is a package in its own folder, built like a follow-up ("Waiting for an
    answer" below): an e-mail then carries the resume again, a LinkedIn message may go
@@ -463,14 +445,7 @@ interpreter: `career/.venv/bin/python` on macOS / Linux,
 <py> .claude/skills/career-apply/scripts/calendar_event.py <folder> --title "Interview: <role> at <company>" --start "<YYYY-MM-DD HH:MM>" --tz <zone> --user-tz <user's zone> --remind-at 09:00 --description '<approved text>' [--open]
 ```
 
-`calendar_event.py` needs only the standard library. `--tz` and `--user-tz` take an IANA zone
-(`Europe/Lisbon`) or the offset an invitation gives (`+01:00`, `UTC-05:00`; it ignores
-daylight saving); abbreviations, a start in the past and a time that a clock change skips or
-repeats are refused. Optional: `--minutes` (60), `--description`, `--location`,
-`--remind-before <minutes>`. Put the texts in single quotes (bash and PowerShell) so that
-`$` stays as it is, and check the title, location and description it prints. On Windows
-IANA zones need `tzdata`, which the kit's requirements install into its venv; without it
-ask before installing it (`<py> -m pip install tzdata`), or pass the offset of that day.
+`calendar_event.py` and its options: `references/calendar.md`.
 
 `history.py` writes nothing: it answers where the user applied, what was rejected, what
 they turned down and why, for a company or a vacancy. `career-job-hunt` ("History")
@@ -498,3 +473,6 @@ applications sent, answered (with the rate), interviews, offers and rejections.
 
 - `references/channels.md` - choosing the channel; steps and quirks for Gmail,
   company sites, LinkedIn, Indeed, DOU and Djinni; hand-off
+- `references/calendar.md` - an interview date into the user's calendar
+
+End of career-apply.

@@ -3,6 +3,56 @@
 What each version of the kit changed, newest first. The version of a copy is in
 `.claude/skills/career-kit-share/kit.json`.
 
+## 2.15.0 - 2026-12-17
+
+**AI Career Kit** (formerly Claude Career Kit): the kit now works with OpenAI Codex as a
+preview, besides Claude Code. The repository, its address and the update commands stay the
+same. Nothing in `career/` changes.
+
+- `AGENTS.md` (new) holds the rules every agent follows: language, privacy, truth, the
+  user's yes, the tracker, which skill does what, and the capabilities the skills need with
+  a fallback for each. `CLAUDE.md` imports it and maps the capabilities to Claude Code's own
+  tools.
+- `.agents/skills/` (new): one short generated entry point per skill, where Codex looks for
+  skills. It sends the agent to the full text in `.claude/skills/`, so each skill is still
+  written once. Every skill ends with the line `End of <skill>.`, so an agent can tell that
+  it read the whole text.
+- The skills name what they need - the user's browser, an independent reviewer, a
+  notification, a terminal that can ask for macOS permissions - instead of one agent's
+  tools. The audit before a send asks for a reviewer that gets none of the conversation's
+  history; no reviewer, no send.
+- Codex in this preview prepares packages and hands them to you; it does not send.
+- `career-apply`: a hand-off (channel `manual`, or a package the user sends by hand) runs
+  no `approve` and no `begin`: the user's yes to hand it over never allows a send, and a
+  package another conversation approved keeps its status. Indeed's default hand-off too;
+  without a reviewer the user hears that the package was not audited; a package in
+  `sending` is handed over only while the final button was certainly not pressed,
+  otherwise it is `unconfirmed`. The calendar steps moved to
+  `career-apply/references/calendar.md`; `--open` only where the agent may open files.
+- `career-kit-share`: the export writes `AGENTS.md` and the entry points in `.agents/skills`
+  (the only folder allowed), and stops before writing anything when an entry-point folder
+  was not made by the kit (for example a copy from Codex's `/import`), when an `AGENTS.md`
+  or `CLAUDE.md` in the target is not a version the kit shipped, or when a path it writes is
+  in the way (a file where it needs a folder, a folder where it writes a file, a symlink).
+  For a skill dropped from the kit only its unchanged generated entry point is removed
+  (with a `.DS_Store` or `Thumbs.db` next to it); every other file in that folder stays,
+  whatever its name, and a folder named like a kit skill in another case, or whose entry
+  point names another skill (a renamed copy), is left alone. `--to-dir` writes every file
+  first, each through a temporary file next to it, and removes what the kit no longer
+  ships after that, so a write the disk refuses leaves every file whole and a copy that
+  the same export, run again, completes - also a first export into a new folder, which
+  gets `kit.json` first, and a new entry point, whose folder goes with a refused file. The
+  kit's rules are merged into an existing `.gitignore` the same way, so a refused write no
+  longer cuts the file and loses the user's own rules (an old flaw). A folder where the zip
+  should go is reported without a traceback. `--entry-points` writes the entry points into the project itself;
+  `--check` reports what is missing, out of date or retired.
+- `outbox.py`, `tracker.py`, `history.py`: a send log whose `schema` is not 1 (a later kit's,
+  or anything else) is refused and left as it is.
+- Tests: the entry points, `AGENTS.md` and `CLAUDE.md`, the wording of the skills, the export
+  of the entry points, a newer send log, and a zip unpacked into an empty folder that passes
+  the contract tests on its own.
+- Before you update: see "Updating from 2.14 or older to 2.15" in the README.
+
 ## 2.14.1 - 2026-12-17
 
 - `career-apply`: a file listed twice in `extra_attachments`, the second time in another

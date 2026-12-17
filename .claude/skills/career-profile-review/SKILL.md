@@ -20,7 +20,7 @@ their account, no password, no access to their profile.
 ## Ground rules
 
 - **Their data, their consent.** Work only from what the person sent or agreed to
-  share, and make sure the user has told them that an AI assistant (Claude) will read
+  share, and make sure the user has told them that an AI assistant will read
   it. It goes into `career/reviews/<YYYY-MM-DD>_<first-last>/`, which is private,
   ignored by git and never exported. Never copy their facts into the user's own files
   (`candidate.md`, `master-resume.json`, `trends.md`) or into a skill.
@@ -166,7 +166,7 @@ Reread the plan and the resume as an experienced recruiter would, against
 `profile.md`: no claim without a source, no invented numbers, titles and dates the
 same in the plan, the resume and the profile, nothing the current employer should not
 read, placeholders only where the person really has to supply something. If a
-subagent tool is available, a second reader briefed only with `profile.md`,
+REVIEWER is available (AGENTS.md), a second reader briefed only with `profile.md`,
 `plan.json` and `resume.json` catches what the author misses. Fix and rebuild.
 
 ### 7. Build and hand over
@@ -216,3 +216,5 @@ Windows); if the venv does not exist yet, set it up as described in
 
 `build_plan.py` prints every paste block with its character count and the list of
 placeholders left in the texts - read that list before handing the plan over.
+
+End of career-profile-review.

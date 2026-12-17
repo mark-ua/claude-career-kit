@@ -1348,12 +1348,16 @@ class RealKit(unittest.TestCase):
             names = set(z.namelist())
         for name in ["README.md", "CLAUDE.md", "LICENSE", ".gitignore", "career/.gitkeep"]:
             self.assertIn(name, names)
+        entry = self.kit.get("entry_points")
         for skill in self.kit["skills"]:
             self.assertIn(Z_SKILLS + skill + "/SKILL.md", names)
+            if entry:
+                self.assertIn(f"{entry}/{skill}/SKILL.md", names)
         allowed_roots = set(self.kit["root_files"]) | {".gitignore", "career/.gitkeep"}
         for name in names:
-            self.assertTrue(name in allowed_roots or name.startswith(Z_SKILLS), name)
-            self.assertIn(name.split("/")[2] if name.startswith(Z_SKILLS) else "career-kit-share",
+            in_entry = bool(entry) and name.startswith(entry + "/")
+            self.assertTrue(name in allowed_roots or name.startswith(Z_SKILLS) or in_entry, name)
+            self.assertIn(name.split("/")[2] if name.startswith(Z_SKILLS) or in_entry else "career-kit-share",
                           self.kit["skills"])
 
 

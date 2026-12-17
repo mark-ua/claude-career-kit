@@ -1,6 +1,6 @@
 ---
 name: career-profile-upgrade
-description: Audit, optimize and update the user's LinkedIn and Indeed profiles in their own Chrome (Claude in Chrome extension) so the profile ranks high in recruiter and ATS searches and converts views into messages - and add new facts (a certification, job, skill, project, course) to the profiles on request. Use this whenever the user wants to check, improve, refresh or "upgrade" their own LinkedIn or Indeed profile, raise visibility for recruiters/HR, or asks to put something on their profile - "check my LinkedIn", "update my Indeed profile", "add this certificate to my page", "optimize my profile" - in any language. For someone else's profile use career-profile-review.
+description: Audit, optimize and update the user's LinkedIn and Indeed profiles in their own browser so the profile ranks high in recruiter and ATS searches and converts views into messages - and add new facts (a certification, job, skill, project, course) to the profiles on request. Use this whenever the user wants to check, improve, refresh or "upgrade" their own LinkedIn or Indeed profile, raise visibility for recruiters/HR, or asks to put something on their profile - "check my LinkedIn", "update my Indeed profile", "add this certificate to my page", "optimize my profile" - in any language. For someone else's profile use career-profile-review.
 argument-hint: "[linkedin|indeed|all] [profile URL] [what to add or change]"
 ---
 
@@ -45,9 +45,9 @@ after the step in "Account risk"); for an "add" request ask once where it should
   account, security and privacy settings, passwords, verification codes, CAPTCHAs and
   security checks, accepting terms, messages, connection requests, demographic
   fields. Ask the user to do those.
-- **Their browser, their session.** Work through Claude in Chrome (load the
-  `chrome-browser` skill first if available) in a new tab, in the account that is
-  already signed in. If the extension is not connected, say so and do not switch to
+- **Their browser, their session.** Work in the user's own browser (USER_BROWSER in
+  AGENTS.md) in a new tab, in the account that is
+  already signed in. If this agent has none, say so and do not switch to
   another browser silently; in "add" mode still record the fact locally (step B3)
   and tell the user the profiles were not touched.
 - **Account risk - tell the user once, on the first run.** Limits for LinkedIn in
@@ -165,7 +165,7 @@ For each approved item follow "Applying edits". Afterwards:
    changelog so the next run picks it up.
 7. **Ripple check - propose only:** further skills to add, a headline or About
    mention if the fact is significant, pinned/top skills, and the resume file
-   uploaded to Indeed (rebuild it with `/career-resume-tailor base`).
+   uploaded to Indeed (rebuild it with `career-resume-tailor base`).
 
 ## Applying edits
 
@@ -204,3 +204,5 @@ on which platform (verified), what was not applied and why, and any ripple propo
 - `references/linkedin.md` - sections, limits, edit paths, audit checklist, UI quirks
 - `references/indeed.md` - profile/resume/preferences structure, checklist, UI quirks
 - `references/trends-baseline.md` - durable principles + how to refresh `career/trends.md`
+
+End of career-profile-upgrade.

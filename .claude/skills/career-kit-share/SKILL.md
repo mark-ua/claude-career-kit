@@ -7,8 +7,9 @@ description: Prepare a clean, shareable copy of the career skills kit (career-se
 
 The kit is built so that the skills hold **no personal data**: everything about the
 owner lives in `career/`. Sharing is a copy of the skills plus the kit's root files
-(README, CHANGELOG, CLAUDE.md, LICENSE, .gitignore, the tests workflow for GitHub), after
-two checks that nothing personal slipped into a skill file:
+(README, CHANGELOG, AGENTS.md, CLAUDE.md, LICENSE, .gitignore, the tests workflow for
+GitHub) and a generated entry point per skill in `.agents/skills/` for Codex and other
+agents, after two checks that nothing personal slipped into a skill file:
 
 - the **script** catches known identifiers (name, e-mail, phone, handles, profile
   URLs and personal domains, employers, schools, the names of people reviewed with
@@ -48,8 +49,9 @@ itself is written in English.
      checkout) instead of a zip. The folder must be new, empty (a `.git` folder alone
      is fine) or hold an earlier copy of the kit. The kit's own skill folders and
      root files are replaced, the kit's rules are added to `.gitignore`, and
-     everything else - `.git`, other skills, `career/` - is left alone. Add `--out`
-     to get a zip as well.
+     everything else - `.git`, other skills, `career/` - is left alone. If the disk
+     refuses a file halfway, every file in the folder is still whole: fix the cause and
+     run the same export again. Add `--out` to get a zip as well.
    - `--project <root>` (default: current directory)
    - `--extra-term "<text>"` (repeatable) - extra terms for this run. The names of
      people reviewed with `career-profile-review` are taken from `career/reviews/`
@@ -60,6 +62,10 @@ itself is written in English.
    - `--mark-reviewed` - record the export as read through, see step 3
    - `--show-terms` - list the private terms that were checked. The list is personal
      data: do not paste it anywhere.
+   - `--entry-points` - write only the entry points in `.agents/skills/` into this project
+     (for an agent that reads them here); `--entry-points --check` reports the ones that
+     are missing, out of date or retired. An entry-point folder the kit did not make, and an
+     `AGENTS.md` or `CLAUDE.md` it never shipped, stop the export before anything is written.
 
    The script blocks the export and writes nothing when it finds a private term in a
    file's text or in a file name, a file of an unknown type, a file that is not
@@ -109,8 +115,8 @@ itself is written in English.
 4. **Report** the zip path or folder, the skills included with the kit version, and
    what is *not* included (`career/` - personal data, resumes, applications, search
    history, interview recordings, profile reviews). Remind the user that the recipient
-   needs Claude Code (desktop app or CLI), the Claude in Chrome extension for the browser
-   skills, and Python 3.10+; optional: Indeed's connector, and for `career-interview-notes`
+   needs an AI agent - Claude Code, or OpenAI Codex as a preview - a browser connection for
+   the browser skills (README, "Requirements"), and Python 3.10+; optional: Indeed's connector, and for `career-interview-notes`
    a Mac with macOS 14.2+, whisper.cpp and a model (README, "Requirements"). After a
    `not checked on its own` line, an employer's name before its number ("Proseware" of
    "Proseware 365") is checked only with the number: ask whether the employer is also
@@ -138,5 +144,7 @@ it. `assets/tests.yml` runs the tests on GitHub for every push (the export puts 
 
 Unzip the file into a folder of its own (with the `unzip` command:
 `unzip <file>.zip -d career-kit`) or clone the repository, open **the folder that
-contains `README.md`** in Claude Code, and say "set up the career kit for me" (or
-`/career-setup`) in any language. The README inside explains the rest.
+contains `README.md`** in Claude Code or Codex, and say "set up the career kit for me"
+in any language. The README inside explains the rest.
+
+End of career-kit-share.

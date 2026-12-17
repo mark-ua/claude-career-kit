@@ -1,6 +1,6 @@
 ---
 name: career-job-hunt
-description: Search LinkedIn, Indeed, DOU, Djinni and the job boards of every country or region listed in the user's candidate.md for fresh vacancies that fit the user's skills and preferences, using their own Chrome (Claude in Chrome extension; Indeed through its own connector), and return a ranked list with links, a fit score, the stack, the main domain and the region of each role. Leaves out what the user already applied to or turned down and says where they dealt with a company before. Use this whenever the user wants to find or check new jobs/vacancies for themselves - "find jobs for me", "look for fresh vacancies that fit me", "anything new on Djinni/DOU/LinkedIn?", "jobs in Europe for me", "job search" - in any language, even if they name only one of the boards or one region.
+description: Search LinkedIn, Indeed, DOU, Djinni and the job boards of every country or region listed in the user's candidate.md for fresh vacancies that fit the user's skills and preferences, using their own browser (Indeed through its own connector), and return a ranked list with links, a fit score, the stack, the main domain and the region of each role. Leaves out what the user already applied to or turned down and says where they dealt with a company before. Use this whenever the user wants to find or check new jobs/vacancies for themselves - "find jobs for me", "look for fresh vacancies that fit me", "anything new on Djinni/DOU/LinkedIn?", "jobs in Europe for me", "job search" - in any language, even if they name only one of the boards or one region.
 argument-hint: "[boards: linkedin indeed dou djinni] [regions: Europe USA] [days: 7] [extra keywords or filters]"
 ---
 
@@ -25,9 +25,9 @@ result - say so rather than padding the list with weak ones.
   explicit request, handled by `career-apply`. On cookie and consent banners choose
   the most private option (reject what is not essential); new terms are for the user
   to accept.
-- **Their browser.** Use Claude in Chrome (load the `chrome-browser` skill first if
-  available), in a new tab, with the accounts that are already signed in. If the
-  extension is not connected, say so; offer to run only the boards that are public
+- **Their browser.** Use the user's own browser (USER_BROWSER in AGENTS.md), in a new
+  tab, with the accounts that are already signed in. If this agent has none, say so;
+  offer to run only the boards that are public
   through a web fetch, and Indeed through its connector when it is connected (see
   `references/sources.md`), and wait for the answer. Do not
   type passwords or pass CAPTCHA / Cloudflare / "additional verification" pages -
@@ -269,7 +269,7 @@ answer"). When the user turns a vacancy down, set its row to `skipped` with the 
 Close with a two-line suggestion: which 1-3 vacancies are worth an application first
 and that the user can answer with the numbers to apply to: `career-apply` prepares the
 resume, cover letter and prep for each, shows them, and sends them after a yes.
-`/career-resume-tailor <url>` only prepares the files. If the run revealed a recurring
+`career-resume-tailor` with the link only prepares the files. If the run revealed a recurring
 gap (the same missing skill in many must-haves), mention it once. In an unattended run
 nothing follows the report.
 
@@ -410,11 +410,10 @@ A pulse run:
    "apply to P3" and `career-apply` finds the row.
    Cards below 55 go to one "Screened out" line.
 6. Notify: when cards reach the threshold in `candidate.md` ("Notify from score N"), send
-   one push notification for the run (PushNotification), strongest first, at most 3:
+   one notification for the run (NOTIFY in AGENTS.md), strongest first, at most 3:
    `P<n> <title> · <company> · <score> - <the main reason>`. Nothing at the threshold, no
-   notification. A deferred PushNotification is loaded through ToolSearch first; if it is
-   still missing or says the notification was not sent, put the same line first in the
-   final message.
+   notification. If the agent has no NOTIFY, or it says the notification was not sent,
+   put the same line first in the final message.
 7. Up to 10 descriptions per pulse; more cards are recorded `unread: budget` and the next
    pulse or full run reads them. A pulse never opens a browser, signs in, applies, messages
    or sends anything, even when the user is around.
@@ -492,3 +491,5 @@ with the list.
 - `references/sources.md` - search URLs, filters and quirks for LinkedIn, Indeed,
   DOU, Djinni, the remote boards, and how to read the company job boards of a watch list
 - `references/scoring.md` - hard filters and eligibility per region, scoring rubric, labels
+
+End of career-job-hunt.

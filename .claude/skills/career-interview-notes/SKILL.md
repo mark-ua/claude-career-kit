@@ -34,7 +34,7 @@ for practice. Reading or coaching happens before or after, never during.
   delete what was recorded. The notes file says who agreed and when, as the user told it.
 - **Recorded and transcribed here.** The recording, the transcript and the notes live in
   `career/`; speech recognition runs on this machine (whisper.cpp), and this skill uploads
-  and sends nothing. As with all `career/` files, Claude reads the transcript while it
+  and sends nothing. As with all `career/` files, the AI agent reads the transcript while it
   works, and a kit folder in a cloud-synced place (iCloud Drive, OneDrive, Dropbox, a synced
   Documents folder) copies the recordings to that cloud: mention this once before the first
   recording. Audio is large (about 230 MB per hour for both tracks): after the notes are
@@ -74,11 +74,11 @@ head. From the project root:
    sentence through the speakers. macOS asks once for **Microphone** and for **System Audio
    Recording Only** (under Screen & System Audio Recording) and grants them to the app that
    launched the recorder - so where the recorder is started matters:
-   - **Claude desktop app:** run every `recorder.py` command in the app's Terminal panel
-     (the `run_in_terminal` tool, then `read_terminal` for the output), not in the Bash
-     tool. The panel belongs to the Claude app, which can ask for and hold the permissions;
-     the Bash tool's own helper cannot ask and is refused without a dialog.
-   - **Claude Code in a terminal:** the Bash tool is fine; the terminal app gets the prompts.
+   - **TERMINAL_APP** (AGENTS.md): run every `recorder.py` command where the agent starts a
+     process that macOS lets ask for these permissions (the Claude desktop app: its Terminal
+     panel). A sandboxed shell of the agent cannot ask and is refused without a dialog.
+   - **An agent working in a terminal app:** its shell is fine; the terminal app gets the
+     prompts.
    - **Anything else:** `recorder.py start --via-terminal` opens Terminal.app with the start
      line, or the user pastes the line from `recorder.py command --out <dir>`.
    From then on start the recorder the same way every time, because the permission belongs
@@ -210,7 +210,7 @@ them with the kit's `<py>` (`career/.venv/bin/python`, `career-setup` step 8) in
 | `... transcribe.py --mixed <file> --out <folder>` | transcript of one mixed file |
 
 Exit code 0 is fine; 1 means something is missing or failed and the message says what to do.
-`status` and `stop` work however the recorder was started. The recording survives Claude's
+`status` and `stop` work however the recorder was started. The recording survives the agent's
 turn ending; a sleep (the lid closed) costs part of the call ("Stop, transcribe", step 1),
 so the Mac stays awake with the lid open until the call ends.
 
@@ -228,3 +228,5 @@ so the Mac stays awake with the lid open until the call ends.
 
 - `references/notes-format.md` - the notes, the history and the question bank: sections,
   marks, merging rules.
+
+End of career-interview-notes.

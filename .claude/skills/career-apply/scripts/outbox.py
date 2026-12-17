@@ -32,7 +32,8 @@ against forbid.json (what a program writes about itself - its name and version, 
 vendor's schemas, a photo's camera, the fonts' registry - does not count); a local path in the
 properties or link targets, an e-mail address in the properties or comments, or a file embedded
 inside is refused.
-Status, approval and history are kept in send-log.json, which only this script writes.
+Status, approval and history are kept in send-log.json, which only this script writes. Its
+"schema" is 1 or absent; a log with a newer or any other schema is refused, never rewritten.
 
 Status: prepared -> approved -> sending -> sent | failed | unconfirmed | handed-off.
 forbid.json may be a list (every term blocks) or {"claim": [...], "disclosure": [...]}:
@@ -83,6 +84,7 @@ FINISH_FROM = {                                   # which results can be recorde
 DAILY_LIMIT = 5                                   # LinkedIn and Indeed together: account risk
 LIMITED = ("linkedin-easy-apply", "linkedin-message", "indeed")
 APPROVAL_HOURS = 24
+LOG_SCHEMA = 1                                    # the send-log.json format this script reads; a newer one is refused
 FIELDS = {"vacancy", "channel", "from", "recipient", "subject", "message_file", "attachments",
           "extra_attachments", "form_answers", "repeat_reason"}
 EMAIL = re.compile(r"(?<![A-Za-z0-9_.+-])[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")   # one start per run
@@ -222,6 +224,12 @@ def read_log(folder):
     if not path.exists():
         return {"status": "prepared", "history": []}
     log = read_json(path)
+    schema = log.get("schema", LOG_SCHEMA) if isinstance(log, dict) else LOG_SCHEMA
+    if isinstance(schema, int) and not isinstance(schema, bool) and schema > LOG_SCHEMA:
+        raise Broken(f"{path} was written by a newer version of the kit (schema {schema}) - update the kit "
+                     "before you touch this application; nothing was changed")
+    if not isinstance(schema, int) or isinstance(schema, bool) or schema != LOG_SCHEMA:
+        raise Broken(f"{path} has an unknown schema ({schema!r}) - do not send; tell the user; nothing was changed")
     if (not isinstance(log, dict) or log.get("status") not in STATUSES
             or not isinstance(log.get("history"), list)
             or not all(isinstance(h, dict) for h in log["history"])):
