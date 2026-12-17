@@ -744,14 +744,14 @@ def check_extras(folder, app, files):
     attached = [p for p in (inside(folder, n) for n in files) if p]
     listed, total = {str(n).casefold() for n in files}, sum(p.stat().st_size for p in attached)
     for name in extras:
+        if str(name).casefold() in listed:        # Clean.docx and Clean.DOCX are one file on macOS and Windows;
+            problems.append(f"{name} is listed twice")   # checked by name first, so Linux says the same
+            continue
+        listed.add(str(name).casefold())
         path = inside(folder, name)
         if not path or path.suffix.lower() not in (".pdf", ".docx"):
             problems.append(f"extra attachment must be a .pdf or .docx in this folder: {name}")
             continue
-        if name.casefold() in listed:             # Clean.docx and Clean.DOCX are one file on macOS and Windows
-            problems.append(f"{name} is listed twice")
-            continue
-        listed.add(name.casefold())
         if PRIVATE_FILE.match(re.sub(r"case[-_ ]?stud(?:y|ies)", "case", path.stem, flags=re.I)):
             problems.append(f"{name} looks like a private note - it is never sent")   # a case study is a work sample
             continue

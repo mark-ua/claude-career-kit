@@ -3,6 +3,13 @@
 What each version of the kit changed, newest first. The version of a copy is in
 `.claude/skills/career-kit-share/kit.json`.
 
+## 2.14.1 - 2026-12-17
+
+- `career-apply`: a file listed twice in `extra_attachments`, the second time in another
+  case (`Portfolio.pdf`, `PORTFOLIO.PDF`), is now refused as listed twice on every system.
+  On Linux, where file names are case-sensitive, the refusal said the second file was not
+  in the folder, and one test failed there.
+
 ## 2.14.0 - 2026-12-16
 
 - `career-interview-notes` records a call only if the other side agrees. You tell them at
