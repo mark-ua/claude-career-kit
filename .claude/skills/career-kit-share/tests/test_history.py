@@ -86,7 +86,13 @@ class Project:
         message = f"Hello Pat,\n\nAbout the {title} role at {company}.\n\nJane Roe\n"
         (folder / "message.md").write_bytes(message.encode("utf-8"))
         write_json(folder / "forbid.json", [])
-        if status:
+        if status == "handed-off":                # since 2.16 only handoff records it, with the code check printed
+            shown = run(OUTBOX, "check", folder, cwd=self.root)
+            code = re.search(r"^code: ([0-9a-f]{12})$", shown.stdout, re.M)
+            assert code, shown.stdout + shown.stderr
+            done = run(OUTBOX, "handoff", folder, "--code", code.group(1), "--evidence", "user reported", cwd=self.root)
+            assert done.returncode == 0, done.stdout + done.stderr
+        elif status:
             done = run(OUTBOX, "finish", folder, "--status", status, "--evidence", "user reported", cwd=self.root)
             assert done.returncode == 0, done.stdout + done.stderr
         return folder

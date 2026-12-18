@@ -148,9 +148,19 @@ class Behaviour(unittest.TestCase):
     def test_a_package_in_sending_is_handed_off_only_before_the_final_button(self):
         """Once the final button may have been pressed, the package is unconfirmed, never handed over to
         be sent again."""
-        self.assertIn("or from `sending` only while the final button was certainly not pressed (a login wall, "
-                      "a security check); after that it is `unconfirmed`.", self.apply)
+        self.assertIn("A package in `sending` is handed off only while the final button was certainly not pressed "
+                      "(a login wall, a security check): record `failed` first, then hand it off. If the button may "
+                      "have been pressed, it is `unconfirmed`, never handed off.", self.apply)
         self.assertNotIn("from `approved` or `sending` when this conversation got that yes", self.apply)
+
+    def test_only_handoff_records_a_hand_off(self):
+        """Since 2.16 the skill and channels.md hand off through outbox.py handoff with the code shown, never finish."""
+        channels = flat(SKILLS / "career-apply" / "references" / "channels.md")
+        for text in (self.apply, channels):
+            self.assertNotIn("finish --status handed-off", text)
+        self.assertIn("`outbox.py handoff <folder> --code <code shown> --evidence \"<why>\"`", channels)
+        self.assertIn("`handoff` refuses a package that changed after it was shown", self.apply)
+        self.assertIn("`outbox.py audit <folder> --code <the code the reviewer got> --verdict GO`", self.apply)
 
     def test_a_hand_off_leaves_another_conversations_package_as_it_is(self):
         self.assertIn("A package that another conversation or agent approved, or one in `unconfirmed`, is only "

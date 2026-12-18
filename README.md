@@ -58,7 +58,8 @@ flowchart LR
    company brief.
 4. **You approve** the exact package: channel, recipient, text, file, form answers.
    Before it goes out, a second agent that did not write it audits it against your facts.
-5. **Send**, one at a time. A script refuses a package that changed after your yes, a
+5. **Send**, one at a time. A script refuses a package without the auditor's GO, one that
+   changed after the audit or your yes (also when only the facts it rests on changed), a
    known repeat, a resume that failed its checks, or your current employer.
 6. **Log and track.** What was sent, where and when. One file,
    `career/applications/tracker.md`, then shows the vacancies that wait for your decision
@@ -154,6 +155,12 @@ With Codex (preview):
 4. Codex prepares application packages and hands them to you: you send them yourself.
    Commands that need the network (installing packages, reading public job boards) ask
    for your permission first.
+
+**Updating from 2.15 to 2.16?** Nothing to move. Settle every package in `sending` or
+`unconfirmed` first. A package you approved before the update is shown again and needs a
+new yes: its code now also covers the facts it rests on. To go back to 2.15.0 in a clone, run
+`git checkout v2.15.0` - only when `outbox.py list` shows no package `approved`, `sending`,
+`unconfirmed` or BROKEN - and `git checkout main` (or the branch you were on) to return.
 
 **Updating from 2.14 or older to 2.15?** Do this check first. Version 2.15 adds
 `AGENTS.md` and the folder `.agents/skills/`, and `CLAUDE.md` becomes a short file that
@@ -346,9 +353,10 @@ python3 -B -m unittest discover -s .claude/skills/career-kit-share/tests
 ```
 
 With the kit's interpreter (`career/.venv/bin/python`, on Windows
-`career/.venv/Scripts/python.exe`) the tests that build PDFs run too. What the agent does in
-the browser cannot be tested this way: sites change their pages without notice, which is
-why the skills read every page back and stop when it looks different.
+`career/.venv/Scripts/python.exe`) the tests that build PDFs run too. A few tests run the
+previous version's `outbox.py` from the git history; they are skipped in a ZIP copy. What
+the agent does in the browser cannot be tested this way: sites change their pages without
+notice, which is why the skills read every page back and stop when it looks different.
 
 ## License
 

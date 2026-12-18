@@ -120,7 +120,9 @@ class ResumeAttached(unittest.TestCase):
         return found.group(1)
 
     def approve(self, folder):
-        return self.ok(self.outbox("approve", folder, "--code", self.code(folder)))
+        code = self.code(folder)
+        self.ok(self.outbox("audit", folder, "--code", code, "--verdict", "GO"))   # the reviewer's GO, then the yes
+        return self.ok(self.outbox("approve", folder, "--code", code))
 
     def ok(self, result):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -216,12 +218,14 @@ class ResumeAttached(unittest.TestCase):
         self.refused(result, "5 LinkedIn / Indeed applications were already started today")
 
     def test_the_manual_channel_is_approved_and_handed_off_never_begun(self):
-        """channel manual: the text is approved, begin refuses, the package is handed off."""
+        """channel manual: begin refuses; handoff with the code shown records handed-off and ends the yes."""
         folder = self.package(channel="manual")
         self.approve(folder)
         self.refused(self.outbox("begin", folder), "channel is manual - hand off instead of sending")
-        self.ok(self.outbox("finish", folder, "--status", "handed-off", "--evidence", "the user pastes it"))
-        self.assertEqual(read_json(folder / "send-log.json")["status"], "handed-off")
+        self.ok(self.outbox("handoff", folder, "--code", self.code(folder), "--evidence", "the user pastes it"))
+        log = read_json(folder / "send-log.json")
+        self.assertEqual(log["status"], "handed-off")
+        self.assertNotIn("approval", log)
 
     @unittest.skipUnless(has("docx"), "needs python-docx")
     def test_a_docx_resume_is_checked_by_its_words_and_needs_its_pdf(self):

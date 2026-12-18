@@ -96,6 +96,7 @@ class TheTimeOfTheYes(base.TrackerCase):
         """A follow-up approved by outbox.py `hours` ago in real time, on a computer two hours further east."""
         follow = p.message(FOLDER + "_followup", repeat="the user asked for a follow-up")
         code = re.search(r"^code: (\w+)$", p.outbox("check", follow).stdout, re.M).group(1)
+        self.ok(p.outbox("audit", follow, "--code", code, "--verdict", "GO"))
         self.ok(p.outbox("approve", follow, "--code", code))
         east = dt.datetime.now().astimezone().utcoffset() + dt.timedelta(hours=2)
         given = (dt.datetime.now(dt.timezone.utc) + east - dt.timedelta(hours=hours)).replace(tzinfo=None)
@@ -133,7 +134,8 @@ class TheTimeOfTheYes(base.TrackerCase):
         """A handed-off follow-up the user did not send is recorded as failed; the row then waits for a follow-up again."""
         p = self.application_waiting()
         follow = p.message(FOLDER + "_followup", repeat="the user asked for a follow-up")
-        self.ok(p.outbox("finish", follow, "--status", "handed-off", "--evidence", "the user pastes it in the chat"))
+        code = re.search(r"^code: (\w+)$", p.outbox("check", follow).stdout, re.M).group(1)
+        self.ok(p.outbox("handoff", follow, "--code", code, "--evidence", "the user pastes it in the chat"))
         self.assertEqual(len(lines(self.ok(p.sync()), "note:")), 1)
         self.ok(p.outbox("finish", follow, "--status", "failed", "--evidence", "the user did not send it"))
         result = self.ok(p.sync())

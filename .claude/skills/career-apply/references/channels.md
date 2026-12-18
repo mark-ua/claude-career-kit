@@ -236,6 +236,7 @@ the user to sign in, or hand off.
 
 ## Manual (`manual`)
 
-Prepare everything the same way, get the user's yes on the text, then hand off:
-`finish --status handed-off --evidence "<why>"`. When the user reports that they sent it, run
-`finish --status sent --evidence "user reported"`.
+Prepare everything the same way, show the package and its code, ask whether to hand it
+over, then hand off:
+`outbox.py handoff <folder> --code <code shown> --evidence "<why>"` (career-apply, stage 5).
+When the user reports that they sent it, run `finish --status sent --evidence "user reported"`.

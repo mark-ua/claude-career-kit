@@ -7,6 +7,7 @@ with the standard library, so the DOCX tests run everywhere; reading a PDF needs
 tests skip themselves without it. The last test sends a thank-you e-mail with a real resume built by
 build_resume.py and skips itself without reportlab, pypdf and pdfplumber.
 """
+import datetime as dt
 import hashlib
 import json
 import os
@@ -575,16 +576,22 @@ class Package(ExtraCase):
         self.ok(self.finish(folder, "sent", "the sent bubble with both files"))
         self.assertEqual(self.status(folder), "sent")
 
-    def test_a_package_without_extra_files_keeps_the_code_of_2_13(self):
-        """The code of a package without extra_attachments is computed as before, so a yes given before the
-        update still holds."""
+    def test_a_yes_given_before_2_16_is_asked_again(self):
+        """Since 2.16 the code stands for the package and its sources, so a yes to the code of 2.13-2.15 (the package
+        alone) no longer matches: begin refuses and the package is shown again."""
         folder = self.package()
         app = read_json(folder / "application.json")
         digest = hashlib.sha256(json.dumps(app, sort_keys=True, ensure_ascii=False).encode("utf-8"))
         for name in [app["message_file"], *app["attachments"]]:
             digest.update(f"|{name}|".encode("utf-8"))
             digest.update(hashlib.sha256((folder / name).read_bytes()).digest())
-        self.assertEqual(self.code(folder), digest.hexdigest()[:12])
+        old = digest.hexdigest()[:12]
+        self.assertNotEqual(self.code(folder), old)
+        stamp = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+        write_json(folder / "send-log.json", {"status": "approved", "approval": {
+            "at": stamp[:19], "utc_offset": stamp[19:], "code": old}, "history": [{"at": stamp[:19], "status": "approved"}]})
+        self.refused(self.begin(folder), "the package changed after the user's yes - show it again and ask again")
+        self.assertEqual(self.status(folder), "approved")
 
 
 @unittest.skipUnless(has("pypdf"), "needs pypdf")
@@ -930,7 +937,8 @@ class ThankYouEmail(unittest.TestCase):
         check = run(OUTBOX, "check", folder, cwd=self.root)
         self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
         code = check.stdout.rsplit("code: ", 1)[1].strip()
-        for args in (("approve", folder, "--code", code), ("begin", folder)):
+        for args in (("audit", folder, "--code", code, "--verdict", "GO"), ("approve", folder, "--code", code),
+                     ("begin", folder)):
             result = run(OUTBOX, *args, cwd=self.root)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 

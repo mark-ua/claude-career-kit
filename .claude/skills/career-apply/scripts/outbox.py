@@ -3,9 +3,11 @@
 
 Usage (from the project root, with the kit's venv interpreter):
     python outbox.py check   FOLDER                   prints the problems, notes and package code
+    python outbox.py audit   FOLDER --code CODE --verdict GO|NO-GO   the reviewer's verdict on that code
     python outbox.py approve FOLDER --code CODE       after the user said yes to exactly that package
     python outbox.py begin   FOLDER                   right before the final button; refuses if unsafe
-    python outbox.py finish  FOLDER --status sent|failed|unconfirmed|handed-off --evidence TEXT
+    python outbox.py finish  FOLDER --status sent|failed|unconfirmed --evidence TEXT
+    python outbox.py handoff FOLDER --code CODE --evidence TEXT   after the user's yes to hand it over
     python outbox.py list    [--project ROOT]
 
 FOLDER is career/applications/<date>_<company>_<role>. It holds application.json:
@@ -32,10 +34,21 @@ against forbid.json (what a program writes about itself - its name and version, 
 vendor's schemas, a photo's camera, the fonts' registry - does not count); a local path in the
 properties or link targets, an e-mail address in the properties or comments, or a file embedded
 inside is refused.
-Status, approval and history are kept in send-log.json, which only this script writes. Its
-"schema" is 1 or absent; a log with a newer or any other schema is refused, never rewritten.
+Status, approval, the audit's verdict and history are kept in send-log.json, which only this
+script writes. Its "schema" is 1 or absent; a log with a newer or any other schema is refused,
+never rewritten. Fields added later to schema 1 ("audit", "package" and "sources" in "approval",
+"via", "code" and "approval_withdrawn" in a hand-off's history entry) are only added: an older kit
+reads such a log. "no_go_codes" keeps every NO-GO until an audit of the same code says GO, also
+when another version was audited in between; "no_go_at" in "approval" marks a yes that a NO-GO
+for its code came after: begin then needs a new yes.
 
-Status: prepared -> approved -> sending -> sent | failed | unconfirmed | handed-off.
+Status: prepared -> approved -> sending -> sent | failed | unconfirmed; prepared, approved or
+failed -> handed-off (only through handoff, with the code shown).
+The code stands for the package and its sources: application.json, the message and the files that
+go out, and what the audit reads besides them - candidate.md, master-resume.json, the folder's
+resume.json, vacancy.md and forbid.json, the kit's version and, for a message on top of an
+application, that application's package. A change to any of them is a new code: a new audit, a
+new yes. begin needs a GO from the audit for the code it sends.
 forbid.json may be a list (every term blocks) or {"claim": [...], "disclosure": [...]}:
 "claim" terms block the resume and are notes elsewhere, because "I have not used X" is
 an honest sentence; every other term blocks everywhere.
@@ -65,6 +78,7 @@ for _stream in (sys.stdout, sys.stderr):          # Windows consoles are often c
 
 sys.dont_write_bytecode = True                    # no __pycache__ inside the skill folders
 CHECKER = Path(__file__).resolve().parents[2] / "career-resume-tailor" / "scripts" / "check_resume.py"
+KIT_JSON = Path(__file__).resolve().parents[2] / "career-kit-share" / "kit.json"
 sys.path.insert(0, str(CHECKER.parent))
 try:
     from check_resume import (ECHO_WORDS, LEGAL, LEGAL_AFTER, LEGAL_WORDS, bare_parts, echo_lifts, forbidden,
@@ -77,10 +91,12 @@ CHANNELS = ("company-site", "gmail", "linkedin-easy-apply", "linkedin-message", 
 STATUSES = ("prepared", "approved", "sending", "sent", "failed", "unconfirmed", "handed-off")
 TAKEN = ("sending", "sent", "unconfirmed")        # may already be with the employer
 FINISH_FROM = {                                   # which results can be recorded from where
-    "prepared": ("handed-off", "sent"), "approved": ("handed-off", "sent", "failed"),   # failed: it will not go out
-    "sending": ("sent", "failed", "unconfirmed", "handed-off"),
+    "prepared": ("sent",), "approved": ("sent", "failed"),   # failed: it will not go out
+    "sending": ("sent", "failed", "unconfirmed"),
     "unconfirmed": ("sent", "failed"), "handed-off": ("sent", "failed"),
-    "failed": ("handed-off", "sent", "failed"), "sent": ("sent", "failed")}
+    "failed": ("sent", "failed"), "sent": ("sent", "failed")}
+HANDOFF_FROM = ("prepared", "approved", "failed")  # handed-off is reached only through handoff, with the code shown
+VERDICTS = ("GO", "NO-GO")
 DAILY_LIMIT = 5                                   # LinkedIn and Indeed together: account risk
 LIMITED = ("linkedin-easy-apply", "linkedin-message", "indeed")
 APPROVAL_HOURS = 24
@@ -844,13 +860,140 @@ def check_pdf(folder, pdf):
         return [f"{pdf.name}: the resume checker failed ({last}) - use the kit's venv interpreter"], []
 
 
-def package_code(folder, app):
+def package_digest(folder, app):
+    """What goes out: application.json and the files it names, as one SHA-256."""
     h = hashlib.sha256(json.dumps(app, sort_keys=True, ensure_ascii=False).encode("utf-8", "surrogatepass"))
     for name in [app.get("message_file"), *(app.get("attachments") or []), *(app.get("extra_attachments") or [])]:
         path = inside(folder, name)
+        if name and path is None:                 # check() names it for the package itself; this is the one it follows
+            raise Broken(f"{folder.name}: {name} is listed in application.json but is missing or not a plain file "
+                         "in the folder - restore it, then run check again")
         h.update(f"|{name}|".encode("utf-8", "surrogatepass"))
         h.update(hashlib.sha256(path.read_bytes()).digest() if path else b"missing")
-    return h.hexdigest()[:12]
+    return h.hexdigest()
+
+
+def file_digest(path):
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return "missing"
+    if not path.is_file():
+        raise Broken(f"{path.name} is not a readable source file")
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def kit_version():
+    data = read_json(KIT_JSON)
+    version = data.get("version") if isinstance(data, dict) else None
+    if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        raise Broken("cannot determine the version in kit.json")
+    return version
+
+
+def sources(folder):
+    """What the audit reads besides the package, each as a digest ("missing" when absent): the candidate's facts, the
+    folder's resume data, posting and forbidden terms, the kit's version, and for a message on top of an application
+    (<folder>_followup) the package of that application - nothing in the message may go beyond what it said."""
+    career = folder.parent.parent
+    found = {name: file_digest(path) for name, path in (
+        ("candidate.md", career / "candidate.md"), ("master-resume.json", career / "master-resume.json"),
+        ("resume.json", folder / "resume.json"), ("vacancy.md", folder / "vacancy.md"),
+        ("forbid.json", folder / "forbid.json"))}
+    found["the kit's version"] = kit_version()
+    followup = FOLLOWUP_FOLDER.search(folder.name)
+    if followup:
+        base = folder.name[:followup.start()]
+        if not base or base in (".", ".."):
+            raise Broken("invalid follow-up folder name")
+        first = folder.with_name(base)
+        try:
+            (first / "application.json").lstat()
+        except FileNotFoundError:
+            found["the application it follows"] = "missing"  # original sent outside the kit
+        else:
+            found["the application it follows"] = package_digest(first, read_app(first))
+    return found
+
+
+def capture(folder, app):
+    """Derive the displayed code and the diagnostic fields from the same reads."""
+    digest = package_digest(folder, app)
+    found = sources(folder)
+    h = hashlib.sha256(digest.encode("ascii"))
+    h.update(json.dumps(found, sort_keys=True).encode("utf-8"))
+    return h.hexdigest(), {"package": digest[:16], "sources": {k: v[:16] for k, v in found.items()}}
+
+
+def package_code(folder, app):
+    return capture(folder, app)[0][:12]
+
+
+def confirm(folder, expected):
+    # The outbox lock serializes commands, not edits by other programs.
+    if capture(folder, read_app(folder))[0] != expected:
+        raise Broken("a file changed during the command - run check and show the package again")
+
+
+def what_changed(record, now):
+    names = []
+    if isinstance(record.get("package"), str) and record["package"] != now["package"]:
+        names.append("the package")
+    old = record.get("sources") if isinstance(record.get("sources"), dict) else {}
+    names += [name for name in sorted(set(old) | set(now["sources"]))
+              if old and old.get(name) != now["sources"].get(name)]
+    return f" ({', '.join(names)} changed)" if names else ""
+
+
+def record_time(record, *, legacy=False):
+    """Read the exact format we write. Old approvals can omit the offset."""
+    local, offset = record.get("at"), record.get("utc_offset")
+    if not isinstance(local, str) or len(local) != 19:
+        return None
+    if legacy and "utc_offset" not in record:
+        offset = ""
+    elif not isinstance(offset, str) or not offset:
+        return None
+    try:
+        given = dt.datetime.fromisoformat(local + offset)
+    except ValueError:
+        return None
+    return given if given.isoformat(timespec="seconds") == local + offset else None
+
+
+def recorded_audit(log, code, now):
+    """An absent record permits a manual hand-off. A damaged record does not."""
+    blocked = log.get("no_go_codes", [])
+    if not isinstance(blocked, list) or not all(isinstance(c, str) and re.fullmatch(r"[0-9a-f]{12}", c)
+                                               for c in blocked):
+        raise Broken("damaged no_go_codes in send-log.json")
+    audit = log.get("audit", {})
+    if "audit" in log:
+        if (not isinstance(audit, dict) or audit.get("verdict") not in VERDICTS
+                or not isinstance(audit.get("code"), str) or not re.fullmatch(r"[0-9a-f]{12}", audit["code"])
+                or record_time(audit) is None
+                or not isinstance(audit.get("package"), str) or not isinstance(audit.get("sources"), dict)
+                or (audit["code"] == code and any(audit.get(k) != v for k, v in now.items()))):
+            raise Broken("no GO from the audit for this package - damaged audit in send-log.json")
+    if code in blocked:
+        return {"code": code, "verdict": "NO-GO"}
+    return audit
+
+
+def remember_verdict(log, code, verdict):
+    # Carry forward a refusal written before no_go_codes existed. Never revive an old GO.
+    blocked = set(log.get("no_go_codes", []))
+    previous = log.get("audit", {})
+    if previous.get("verdict") == "NO-GO":
+        blocked.add(previous["code"])
+    if verdict == "NO-GO":
+        blocked.add(code)
+    else:
+        blocked.discard(code)
+    if blocked:
+        log["no_go_codes"] = sorted(blocked)
+    else:
+        log.pop("no_go_codes", None)
 
 
 def check(folder, app):
@@ -1097,15 +1240,30 @@ def run(args):
         problems, notes = check(folder, app)
         if log["status"] != "prepared":
             notes.insert(0, f"status is {log['status']}")
+        if not problems:
+            full, now = capture(folder, app)
+            code = full[:12]
+            audit = recorded_audit(log, code, now)
+            approval = log.get("approval")
+            if (log["status"] == "approved" and isinstance(approval, dict) and approval.get("code") == code
+                    and "no_go_at" in approval):     # right after "status is approved"
+                notes.insert(1, "the audit said NO-GO after the user's yes to this code - begin needs a new yes, "
+                                "also after a later GO")
         show(problems, notes)
         if not problems:
-            print(f"code: {package_code(folder, app)}")
+            print(f"audit: {audit.get('verdict')} for this code" if audit.get("code") == code else
+                  "audit: none for this code" + (f" - the verdict recorded is for {audit.get('code')}"
+                                                 f"{what_changed(audit, now)}" if audit else ""))
+            print(f"code: {code}")                # the last line: what an agent reads as the code
         sys.exit(1 if problems else 0)
 
     with Lock(folder.parent):
         app, log = read_app(folder), read_log(folder)
         status = log["status"]
         if args.cmd == "finish":
+            if args.status == "handed-off":
+                sys.exit("refused: a hand-off is recorded only by outbox.py handoff <folder> --code <code shown> "
+                         "--evidence <why>, after check, the package shown and the user's yes to hand it over")
             if args.status not in FINISH_FROM[status]:
                 sys.exit(f"refused: status is {status}; {args.status} is not possible from there")
             record(folder, log, args.status, args.evidence)
@@ -1119,6 +1277,9 @@ def run(args):
                              "again; fix seen.json and run the same finish command once more")
             return
 
+        if args.cmd == "handoff" and status == "sending":
+            sys.exit("refused: status is sending - first find out whether the final button was pressed: finish "
+                     "--status failed if it certainly was not (then hand it off), unconfirmed if it may have been")
         if status in TAKEN:
             sys.exit(f"refused: status is {status} - it may already be with the employer; never resend")
         if status == "handed-off":
@@ -1126,29 +1287,69 @@ def run(args):
                      "finish --status failed --evidence <what they said>")
         if args.cmd == "begin" and status != "approved":
             sys.exit(f"refused: status is {status} - the user's yes to this package is needed first")
+        if args.cmd == "handoff" and status not in HANDOFF_FROM:
+            sys.exit(f"refused: status is {status} - a hand-off is recorded only from {', '.join(HANDOFF_FROM)}")
         problems, notes = check(folder, app)
-        code = package_code(folder, app)
         if problems:
             show(problems, notes)
             sys.exit("refused: fix the problems, show the package again and ask again")
-        if args.cmd == "approve":
+        full, now = capture(folder, app)
+        code = full[:12]
+        audit = recorded_audit(log, code, now)
+        stamp = dt.datetime.now().astimezone().isoformat(timespec="seconds")   # local time and its offset
+        if args.cmd == "audit":
             if args.code != code:
-                sys.exit("refused: the package is not the one that was shown (code differs) - run check, "
-                         "show it again and ask again")
-            stamp = dt.datetime.now().astimezone().isoformat(timespec="seconds")   # local time and its offset
-            log["approval"] = {"at": stamp[:19], "utc_offset": stamp[19:], "code": code}
+                sys.exit("refused: the package or one of its sources changed after check printed that code - run "
+                         "check and audit the package as it is now")
+            confirm(folder, full)
+            remember_verdict(log, code, args.verdict)
+            approval = log.get("approval")
+            if args.verdict == "NO-GO" and isinstance(approval, dict) and approval.get("code") == code:
+                approval["no_go_at"] = stamp[:19]    # the user said yes to a package the audit then refused
+            log["audit"] = {"at": stamp[:19], "utc_offset": stamp[19:], "code": code, "verdict": args.verdict,
+                            **now}
+            save(folder / "send-log.json", log)
+            return print(f"audit recorded: {args.verdict} for {code}")
+        if audit.get("code") == code and audit.get("verdict") != "GO":
+            sys.exit("refused: the audit said NO-GO for this package - fix the findings, run check, audit it again")
+        if args.cmd in ("approve", "handoff") and args.code != code:
+            sys.exit("refused: the package is not the one that was shown (code differs) - run check, "
+                     "show it again and ask again")
+        if args.cmd in ("approve", "handoff"):
+            confirm(folder, full)
+        if args.cmd == "approve":
+            log["approval"] = {"at": stamp[:19], "utc_offset": stamp[19:], "code": code,
+                               **now}
             record(folder, log, "approved")
             return print(f"approved: {code}")
+        if args.cmd == "handoff":                 # the yes to hand it over is no yes to send: an approval ends here
+            withdrawn = log.pop("approval", None) is not None and status == "approved"
+            record(folder, log, "handed-off", args.evidence, via="handoff", code=code,
+                   **({"approval_withdrawn": True} if withdrawn else {}))
+            return print(f"handed off: {code} - the user sends it; the kit sends nothing")
 
         approval = log.get("approval") or {}
         if app.get("channel") == "manual":
-            sys.exit("refused: channel is manual - hand off instead of sending")
+            sys.exit("refused: channel is manual - hand off instead of sending (outbox.py handoff)")
+        if not isinstance(approval, dict):
+            raise Broken("damaged approval in send-log.json")
         if approval.get("code") != code:
-            sys.exit("refused: the package changed after the user's yes - show it again and ask again")
-        given = dt.datetime.fromisoformat(approval["at"] + str(approval.get("utc_offset") or ""))
+            sys.exit(f"refused: the package changed after the user's yes{what_changed(approval, now)}"
+                     " - show it again and ask again")
+        if "no_go_at" in approval:  # even a damaged marker cannot revive the old yes
+            sys.exit("refused: the audit said NO-GO after the user's yes - show the package again with what the "
+                     "audit found and ask again")
+        given = record_time(approval, legacy=True)
+        if given is None:
+            raise Broken("damaged approval time in send-log.json")
         age = (dt.datetime.now().astimezone() if given.tzinfo else dt.datetime.now()) - given
         if not dt.timedelta(0) <= age < dt.timedelta(hours=APPROVAL_HOURS):
             sys.exit("refused: the yes is older than a day - ask again")
+        if audit.get("code") != code:
+            sys.exit("refused: no GO from the audit for this package"
+                     + (f" (the verdict recorded is for {audit.get('code')}{what_changed(audit, now)})"
+                        if audit else "")
+                     + " - audit it (REVIEWER) and record the verdict with outbox.py audit")
         today, started = str(dt.date.today()), 0
         for path in app_folders(folder.parent):
             other = read_log(path)
@@ -1159,6 +1360,7 @@ def run(args):
         if app["channel"] in LIMITED and started >= DAILY_LIMIT:
             sys.exit(f"refused: {DAILY_LIMIT} LinkedIn / Indeed applications were already started today - use the "
                      "company's site or e-mail, or continue tomorrow")
+        confirm(folder, full)
         record(folder, log, "sending", channel=app["channel"])
         for n in notes:
             print(f"note: {n}")
@@ -1168,14 +1370,19 @@ def run(args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("check", "approve", "begin", "finish"):
+    for name in ("check", "audit", "approve", "begin", "finish", "handoff"):
         p = sub.add_parser(name)
         p.add_argument("folder")
-        if name == "approve":
-            p.add_argument("--code", required=True, help="the code that check printed for the package shown")
+        if name in ("audit", "approve", "handoff"):
+            p.add_argument("--code", required=True, help="the code that check printed for the package shown "
+                                                         "(audit: the code the reviewer checked)")
+        if name == "audit":
+            p.add_argument("--verdict", required=True, choices=VERDICTS)
         if name == "finish":
-            p.add_argument("--status", required=True, choices=STATUSES[3:])
-            p.add_argument("--evidence", required=True, help="what was seen on the site, without quotation marks")
+            p.add_argument("--status", required=True, choices=STATUSES[3:])   # handed-off: refused, see handoff
+        if name in ("finish", "handoff"):
+            p.add_argument("--evidence", required=True, help="what was seen on the site, or why it is handed "
+                                                             "off, without quotation marks")
     sub.add_parser("list").add_argument("--project", default=".")
     args = ap.parse_args()
     try:

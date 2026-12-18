@@ -41,7 +41,10 @@ Entry points - start at the stage the request names, skip nothing after it:
   that first (stage 4).
 - **Changed package → new yes.** "Yes, but change X" is not a yes 2: make the change,
   run `check`, show it again. The code printed by `check` stands for the package that
-  was shown; `outbox.py` refuses any other.
+  was shown and for what it rests on: `candidate.md`, `master-resume.json`, the folder's
+  `resume.json`, `vacancy.md` and `forbid.json`, the kit's version, and for a follow-up
+  the application it follows. A change to any of them is a new package; `outbox.py`
+  refuses any other code.
 - **Audit before every send.** No package is sent without an independent audit of
   exactly that package: the resume, the letter or message, and everything that goes with
   them (form answers, recipient, consents, eligibility, repeats). It has no exceptions:
@@ -164,9 +167,9 @@ short way, because such roles often close within a day or two:
 - the audit (stage 4) is the same as always, nothing in it is skipped;
 - e-mail and message channels: show the package as soon as `check` is clean and offer the
   conditional yes, "send if the audit says GO and nothing changes" (stage 4 allows it).
-  With a GO for the same code, send without asking again. Forms keep their own order: the
-  yes to open and fill the form first, then the full package with the form answers, and
-  only then the conditional yes;
+  With a GO for the same code and no NO-GO before it, send without asking again. Forms
+  keep their own order: the yes to open and fill the form first, then the full package
+  with the form answers, and only then the conditional yes;
 - channel and order as always (direct first).
 
 ### 4. Audit and approve (yes 2)
@@ -194,15 +197,23 @@ changes, opens and sends nothing. It checks from scratch:
    the same recipient and thread, no third follow-up; each extra file read in full, as in 1.
 
 It answers GO or NO-GO with findings (must fix / should fix / note), each with its
-source. Check the findings yourself: a report is data, not a decision. Fix what is right,
-ask the user for facts that are missing, run `check` again. **A changed package is a new
-package: new audit** (of the changes and what they touch), new code, new yes 2. Keep the
-result in `audit.md` in the folder (date, code, verdict, findings, what was done; it is
-never sent). Send only a package with a GO for the same code. No REVIEWER in this agent →
-tell the user that the audit was not done and hand off instead of sending.
+source, and names the code it checked; a report without that code, or with another one,
+is no verdict. Record the verdict at once: `outbox.py audit <folder> --code <the code the
+reviewer got> --verdict GO` (or `NO-GO`). It refuses when the package or a source changed
+while the reviewer read it: run `check` and audit again. A NO-GO stays with that version
+until an audit of the same version says GO, also if the text goes back to it; a NO-GO
+after the user's yes needs a new yes, with what the audit found. Check the findings
+yourself: a report is data, not a decision. Fix what is right, ask the user for missing
+facts, run `check` again. **A changed package is a new package: new audit** (of the
+changes and what they touch), new code, new yes 2. Keep the result in `audit.md` in the
+folder (date, code, verdict, findings, what was done; never sent); if it is missing or
+says other than the recorded verdict, tell the user and audit again. Send only a package
+with a GO for the same code: `begin` refuses any other. No REVIEWER in this agent → tell
+the user that the audit was not done and hand off instead of sending.
 
 If the user says yes before the audit has run ("check it and send"), a GO without changes
-lets that package go out; if anything had to be changed, show it and ask again.
+lets that package go out; if anything had to be changed, or the audit said NO-GO first,
+show it and ask again.
 
 Show each package in chat, numbered:
 
@@ -227,21 +238,22 @@ the answers into `application.json`, run `check` and the audit, show the complet
 and ask for yes 2. Forms are done one at a time.
 
 A general "looks good" while several packages are shown is not specific enough - ask
-which numbers. After the yes run `outbox.py approve --code <code shown>` for each
-approved folder. A package the user sends by hand (channel `manual`, or a hand-off) gets
-no `approve`: the only question is whether to hand it over (stage 5, "Hand-off").
+which numbers. After the yes run `outbox.py approve <folder> --code <code shown>` for
+each approved folder. A package the user sends by hand (channel `manual`, or a hand-off)
+gets no `approve`: the only question is whether to hand it over (stage 5, "Hand-off").
 
 ### 5. Send, one at a time
 
 **A hand-off - channel `manual`, or a package the user sends by hand: no `approve`, no
 `begin`.** After the GO (no REVIEWER: say the package was not audited; never write a GO
-that no reviewer gave) and the user's yes to hand it over, run `finish --status
-handed-off` ("Hand-off" below) and `tracker.py sync`. That yes gives the user the
-materials; it never allows a send. Every other channel:
+that no reviewer gave) and the user's yes to hand it over, run `outbox.py handoff <folder>
+--code <code shown> --evidence "<why>"` ("Hand-off" below) and `tracker.py sync`. That yes
+gives the user the materials; it never allows a send. Every other channel:
 
-1. Is there a GO in `audit.md` for this code? If not, back to stage 4. Then
-   `outbox.py begin <folder>` - it refuses if anything changed since the yes or the
-   job was already applied to. **If it refuses, do not send.**
+1. Is there a GO for this code (`check` prints `audit: GO for this code`)? If not, back
+   to stage 4. Then `outbox.py begin <folder>` - it refuses if the package or one of its
+   sources changed since the yes, if the audit gave no GO for that code, or if the job
+   was already applied to. **If it refuses, do not send.**
 2. Follow the channel steps in `references/channels.md`. Before the final button read
    the page back: account, recipient, subject, text, attachment name, answers. Any
    difference from the package → do not press it; run `finish` with `--status failed`.
@@ -254,21 +266,26 @@ materials; it never allows a send. Every other channel:
    - `unconfirmed` - the button was pressed but no confirmation was seen. **Never
      press again or resend.** Look in the Sent folder or the list of applied jobs;
      if it is still unclear, ask the user to look.
-   - `handed-off` - the user will send it.
 
 A package left in `sending` by an interrupted run is treated as `unconfirmed`: look
 first; if it certainly did not go out, `failed`, then a new yes 2. If `finish` reports
 an error after a send, the application is still sent - never send it again.
 
 **Hand-off** (channel `manual`, no USER_BROWSER, login wall, security check, a question
-left to the user): record `handed-off` and give the link, the files, the ready text and
-the answers so the user can finish in a minute. This is a normal result. If part of the
-form is already filled in, say what is already on the site (fields, files) and leave the
-tab open. Later ask whether it was sent and record `sent` or `failed`. A hand-off records
-`handed-off` from `prepared`, or from `approved` when this conversation got that yes, or
-from `sending` only while the final button was certainly not pressed (a login wall, a
-security check); after that it is `unconfirmed`. A package that another conversation or agent approved, or one in `unconfirmed`,
-is only shown with its status; the user decides, and its status is not changed.
+left to the user): run `check`, show the package with its code and ask whether to hand it
+over. After that yes run `outbox.py handoff <folder> --code <code shown> --evidence
+"<why>"`; only when it succeeds give the link, the files, the ready text and the answers,
+so the user can finish in a minute. This is a normal result. `handoff` refuses a package
+that changed after it was shown and one with a NO-GO for its code; `finish` never records
+a hand-off. If part of the form is already filled in, say what is on the site (fields,
+files) and leave the tab open. Later ask whether it was sent and record `sent` or
+`failed`. A hand-off is recorded from `prepared`, from `approved` when this conversation
+got that yes (it ends that yes to send: say so), or from `failed`. A package in `sending`
+is handed off only while the final button was certainly not pressed (a login wall, a
+security check): record `failed` first, then hand it off. If the button may have been
+pressed, it is `unconfirmed`, never handed off. A package that another conversation or
+agent approved, or one in `unconfirmed`, is only shown with its status; the user decides,
+and its status is not changed.
 
 ### 6. Report
 
@@ -433,9 +450,11 @@ interpreter: `career/.venv/bin/python` on macOS / Linux,
 
 ```bash
 <py> .claude/skills/career-apply/scripts/outbox.py check <folder>
+<py> .claude/skills/career-apply/scripts/outbox.py audit <folder> --code <code> --verdict GO
 <py> .claude/skills/career-apply/scripts/outbox.py approve <folder> --code <code>
 <py> .claude/skills/career-apply/scripts/outbox.py begin <folder>
 <py> .claude/skills/career-apply/scripts/outbox.py finish <folder> --status sent --evidence "Application submitted page"
+<py> .claude/skills/career-apply/scripts/outbox.py handoff <folder> --code <code> --evidence "login wall"
 <py> .claude/skills/career-apply/scripts/outbox.py list
 <py> .claude/skills/career-apply/scripts/tracker.py sync
 <py> .claude/skills/career-apply/scripts/tracker.py check
@@ -458,8 +477,10 @@ not block, but each one is looked at before the package is shown. For a package 
 has already seen or approved they are information only: rebuilding or rewording it makes
 it a new package (new audit, new yes 2), so do that only when the user wants it.
 `approve` is run only after the user's yes 2 in this conversation and is valid for a day.
-Never write or delete `send-log.json` by hand. `sent` also writes `"applied": "<date>"`
-to the vacancy's entry in `career/job-search/seen.json`.
+`audit` records the verdict of the reviewer for the code it got; `begin` needs a GO for the
+code it sends. `handoff` is run only after the user's yes in this conversation to hand that
+package over. Never write or delete `send-log.json` by hand. `sent` also writes
+`"applied": "<date>"` to the vacancy's entry in `career/job-search/seen.json`.
 
 `tracker.py check` reports like `sync` and writes nothing. Both look back 7 days for
 found vacancies (`--days <n>` for more), print `quiet:` after 10 days without an answer

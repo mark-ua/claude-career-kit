@@ -122,8 +122,17 @@ class OutboxCase(unittest.TestCase):
         self.assertTrue(found, f"check gave no code:\n{result.stdout}{result.stderr}")
         return found.group(1)
 
+    def audit(self, folder, verdict="GO", code=None, **env):
+        return self.outbox("audit", folder, "--code", code or self.code(folder), "--verdict", verdict, **env)
+
     def approve(self, folder, **env):
-        return self.ok(self.outbox("approve", folder, "--code", self.code(folder), **env))
+        """The usual order: the reviewer's GO for the code, then the user's yes to it."""
+        code = self.code(folder)
+        self.ok(self.audit(folder, code=code, **env))
+        return self.ok(self.outbox("approve", folder, "--code", code, **env))
+
+    def handoff(self, folder, evidence="the user sends it", code=None):
+        return self.outbox("handoff", folder, "--code", code or self.code(folder), "--evidence", evidence)
 
     def begin(self, folder, **env):
         return self.outbox("begin", folder, **env)
@@ -474,6 +483,8 @@ class ApproveAndBegin(OutboxCase):
         self.assertIn(f"approved: {code}", self.ok(self.outbox("approve", folder, "--code", code)).stdout)
         log = self.log(folder)
         self.assertEqual((log["status"], log["approval"]["code"]), ("approved", code))
+        self.refused(self.begin(folder), "no GO from the audit for this package")
+        self.assertIn(f"audit recorded: GO for {code}", self.ok(self.audit(folder, code=code)).stdout)
         self.assertIn("OK - press the final button once", self.ok(self.begin(folder)).stdout)
         last = self.log(folder)["history"][-1]
         self.assertEqual((last["status"], last["channel"]), ("sending", "linkedin-message"))
@@ -662,19 +673,24 @@ class Finish(OutboxCase):
         self.sent(follow)
         self.ok(self.finish(follow, "failed", "bounced"))
         self.assertIn("applied", self.seen()[KEY])
+        other = self.other(1, key="djinni:9", url="https://djinni.co/jobs/9-ux-researcher/")
+        self.ok(self.handoff(other, "login wall"))
         write_json(self.seen_path, {"djinni:9": {"title": "UX Researcher", "company": "Contoso", "verdict": "recommended",
                                                  "applied": "2026-01-03", "pack": "2026-01-03_contoso_by-hand"}})
-        other = self.other(1, key="djinni:9", url="https://djinni.co/jobs/9-ux-researcher/")
-        self.ok(self.finish(other, "handed-off", "login wall"))
         self.ok(self.finish(other, "failed", "the user did not send it"))
         self.assertEqual(self.seen()["djinni:9"]["applied"], "2026-01-03")
 
     def test_every_result_can_follow_begin_or_an_interrupted_run(self):
-        """From sending (also left by an interrupted run): sent, failed, unconfirmed or handed-off."""
-        for number, status in enumerate(("sent", "failed", "unconfirmed", "handed-off")):
+        """From sending (also left by an interrupted run): sent, failed or unconfirmed. A hand-off waits until it is
+        known that the final button was not pressed (failed)."""
+        for number, status in enumerate(("sent", "failed", "unconfirmed")):
             with self.subTest(status=status):
                 folder = self.other(number)
                 self.sending(folder)
+                if status == "failed":
+                    self.refused(self.handoff(folder, "login wall"), "status is sending",
+                                 "find out whether the final button was pressed")
+                    self.assertEqual(self.status(folder), "sending")
                 self.ok(self.finish(folder, status))
                 self.assertEqual(self.status(folder), status)
 
@@ -689,26 +705,31 @@ class Finish(OutboxCase):
             self.assertEqual(self.status(folder), before)
 
         impossible("failed", "unconfirmed")               # prepared: nothing was pressed
-        self.ok(self.finish(folder, "handed-off", "login wall"))
-        impossible("unconfirmed", "handed-off")
+        self.ok(self.handoff(folder, "login wall"))
+        impossible("unconfirmed")
         self.ok(self.finish(folder, "failed", "the user did not send it"))
         impossible("unconfirmed")
         self.ok(self.finish(folder, "sent", "user reported"))
-        impossible("unconfirmed", "handed-off")
+        impossible("unconfirmed")
         self.ok(self.finish(folder, "sent", "confirmation e-mail arrived"))
         self.ok(self.finish(folder, "failed", "a bounce arrived later"))
 
     def test_a_package_that_may_be_with_the_employer_is_never_sent_again(self):
-        """sent, unconfirmed and handed-off packages are refused by approve and by begin."""
+        """sent, unconfirmed and handed-off packages are refused by audit, approve, handoff and begin."""
         for number, status in enumerate(("sent", "unconfirmed", "handed-off")):
             with self.subTest(status=status):
                 folder = self.other(number)
-                if status != "handed-off":
+                code = self.code(folder)
+                if status == "handed-off":
+                    self.ok(self.handoff(folder, code=code))
+                else:
                     self.sending(folder)
-                self.ok(self.finish(folder, status))
+                    self.ok(self.finish(folder, status))
                 word = "handed off - ask the user" if status == "handed-off" else "never resend"
                 self.refused(self.begin(folder), word)
-                self.refused(self.outbox("approve", folder, "--code", "0" * 12), word)
+                for command in ("approve", "handoff", "audit"):
+                    extra = {"approve": (), "handoff": ("--evidence", "again"), "audit": ("--verdict", "GO")}[command]
+                    self.refused(self.outbox(command, folder, "--code", code, *extra), word)
                 self.assertEqual(self.status(folder), status)
 
     def test_after_failed_a_new_yes_is_needed(self):
@@ -746,17 +767,17 @@ class Finish(OutboxCase):
         self.assertIn(evidence, self.ok(self.outbox("list")).stdout)
 
     def test_one_writing_command_at_a_time(self):
-        """A held lock stops approve, begin and finish but not check or list; a lock of 10+ minutes is cleared."""
+        """A held lock stops handoff, approve, begin and finish but not check or list; a lock of 10+ minutes is cleared."""
         folder = self.package()
         lock = self.apps / ".outbox.lock"
         lock.write_bytes(b"")
-        self.refused(self.finish(folder, "handed-off"), "another outbox command is running", str(lock))
+        self.refused(self.handoff(folder), "another outbox command is running", str(lock))
         self.refused(self.outbox("approve", folder, "--code", "0" * 12), "another outbox command is running")
         self.ok(self.outbox("check", folder))
         self.ok(self.outbox("list"))
         old = time.time() - 3600
         os.utime(lock, (old, old))
-        self.ok(self.finish(folder, "handed-off"))
+        self.ok(self.handoff(folder))
         self.assertFalse(lock.exists())
 
     def test_commands_leave_no_stray_files(self):
@@ -870,7 +891,7 @@ class Repeats(OutboxCase):
 
     def test_a_job_handed_off_to_the_user_is_a_note(self):
         """A handed-off job is not known to be sent: check asks about it and does not refuse."""
-        self.ok(self.finish(self.package(), "handed-off", "login wall"))
+        self.ok(self.handoff(self.package(), "login wall"))
         second = self.package("2026-01-12_northwind_product-designer-djinni", key="djinni:555123",
                               url="https://djinni.co/jobs/555123-product-designer/")
         notes = self.notes(self.ok(self.outbox("check", second)))
@@ -954,7 +975,7 @@ class List(OutboxCase):
     def test_list_shows_every_folder(self):
         """One line per folder with status, vacancy, key, channel and evidence; unlogged and broken ones named."""
         self.assertIn("no applications yet", self.ok(self.outbox("list")).stdout)
-        self.ok(self.finish(self.package(), "handed-off", "login wall"))
+        self.ok(self.handoff(self.package(), "login wall"))
         self.other(1)
         (self.apps / "2025-11-02_contoso_ux-designer").mkdir()
         broken = self.apps / "2025-12-01_adatum_ux"

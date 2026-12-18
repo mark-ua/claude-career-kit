@@ -3,6 +3,50 @@
 What each version of the kit changed, newest first. The version of a copy is in
 `.claude/skills/career-kit-share/kit.json`.
 
+## 2.16.0 - 2026-12-18
+
+The guard in front of every send (`career-apply`, `outbox.py`) now checks in code three
+things that 2.15 left to the agent. Nothing in `career/` has to change; a package approved
+before the update is shown again and needs a new yes.
+
+- **Hand-off only with the code shown.** `outbox.py handoff <folder> --code <code>
+  --evidence <why>` is the one way to record `handed-off`: it runs the checks under the
+  lock and refuses a package that changed after it was shown. `finish --status handed-off`
+  is refused from every status. Until now a package approved, recorded as `failed` and
+  changed afterwards could be handed off with a text the user never saw (found in Codex's
+  review). A hand-off from `approved` ends that yes to send; from `sending` it waits until
+  `failed` says the final button was not pressed.
+- **The audit's GO is a record.** `outbox.py audit <folder> --code <code> --verdict GO|NO-GO`
+  stores the reviewer's verdict in `send-log.json`; `begin` refuses a code without a GO, and
+  a NO-GO also stops `approve` and `handoff`. A later verdict for the same code replaces the
+  earlier one; a NO-GO for a code stays until an audit of that code says GO. `audit.md`
+  stays the human record. `check` prints whether this code has a verdict, before its last
+  line, `code:`.
+- **The code covers what the package rests on.** Besides the package it now stands for
+  `candidate.md`, `master-resume.json`, the folder's `resume.json`, `vacancy.md` and
+  `forbid.json`, the kit's version and, for a follow-up, the application it follows. A
+  change to any of them is a new package: a new audit, a new yes. `begin` and `check` name
+  what changed. `audit` refuses a code that no longer matches, so a verdict on an older
+  version is never recorded for the new one.
+- The send log keeps schema 1. New fields are only added: `audit` and `no_go_codes` at
+  the top; `package`, `sources` and `no_go_at` in `approval`; `via`, `code` and
+  `approval_withdrawn` in a hand-off's history entry. 2.15 reads and settles such a log.
+  2.15 refuses to send a package that 2.16 approved, and 2.16 one that 2.15 approved. New
+  tests run 2.15's `outbox.py` from the git history (the CI now fetches the whole history
+  and fails without it); they are skipped in a ZIP copy.
+- Codex's review of the first 2.16 preview, all fixed with tests: a NO-GO is kept per code
+  (`no_go_codes`), so going back to a refused text does not lift it; a NO-GO after the
+  user's yes needs a new yes (`no_go_at` in `approval`); the commands read the package and
+  its sources again just before they write, so a file saved meanwhile is caught. A record
+  that the commands did not write stops them: an audit record with a field missing, a
+  time not in the form `audit` writes, a snapshot that does not match its code, or no
+  object; a time of the yes that is no full time. While `approval` holds `no_go_at`,
+  whatever its value, `begin` needs a new yes. The log is local, so these checks find
+  damage, not who wrote a verdict. An unreadable source, a
+  `kit.json` without a version and an unreadable or missing file of the application a
+  follow-up follows give no code; a folder named only `_followup` ends in a refusal, not
+  a traceback.
+
 ## 2.15.0 - 2026-12-17
 
 **AI Career Kit** (formerly Claude Career Kit): the kit now works with OpenAI Codex as a

@@ -215,7 +215,7 @@ class OldSendLogs(base.OutboxCase):
         folder = self.package()
         self.approve(folder)
         approval = self.log(folder)["approval"]
-        self.assertEqual(sorted(approval), ["at", "code", "utc_offset"])
+        self.assertEqual(sorted(approval), ["at", "code", "package", "sources", "utc_offset"])
         self.assertRegex(approval["at"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
         self.assertRegex(approval["utc_offset"], r"^[+-]\d{2}:\d{2}(:\d{2})?$")
         given = dt.datetime.fromisoformat(approval["at"] + approval["utc_offset"])
