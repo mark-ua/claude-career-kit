@@ -25,7 +25,7 @@ their account, no password, no access to their profile.
   ignored by git and never exported. Never copy their facts into the user's own files
   (`candidate.md`, `master-resume.json`, `trends.md`) or into a skill.
 - **Hands off their account.** Do not edit, log into, follow or message their account.
-  Opening their public profile in the user's Chrome is allowed only when the user says
+  Opening their public profile in the user's browser is allowed only when the user says
   the person agreed - read-only, that one profile (LinkedIn shows them who viewed it).
   The PDF export is the better source.
 - **Truth only.** Every line in a paste box and in the resume must come from what

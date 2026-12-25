@@ -37,7 +37,7 @@
      Search regions (...): Portugal, Europe, Worldwide remote, UK and Ireland, USA -->
 - Employment types (full-time, part-time, contract, B2B):
 - Schedule constraints / time-zone overlap:
-- Pay target and floor (currency, period):
+- Pay target and floor (currency, period; gross or net; for which kind of contract):
 - Exclusions - employers:
 - Exclusions - countries / markets:
 - Exclusions - industries:
@@ -60,6 +60,7 @@
 - Send e-mails from (address; never a work account):
 - Pay in application forms (state the target / ask me each time):
 - Standard form answers (notice period, start date, sponsorship):
+- Contacts file (a list of your contacts and their companies in `career/network/`: saved on <date> / not wanted):
 
 ## Skills and claims
 - Strongest (lead with these):
@@ -89,8 +90,9 @@
 -
 
 ## Profile state
-<!-- Updated by career-profile-upgrade after every run: date checked, what changed, open next steps. -->
+<!-- Updated by career-profile-upgrade after every run: date checked, what changed, open next steps. The LinkedIn-link line also: "no" when a job of the master resume changes (write protocol), the user's answer when a resume is built. -->
 - LinkedIn last checked:
+- LinkedIn link on resumes - is the profile complete, and do its titles, employers and dates equal the master resume? (yes, or no with what differs; and the date):
 - Indeed last checked:
 
 ## Change log

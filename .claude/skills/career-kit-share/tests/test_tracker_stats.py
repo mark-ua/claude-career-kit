@@ -18,10 +18,12 @@ def line(group, sent, answered, rate, interviews=0, offers=0, rejected=0):
     return f"{group}: " + COUNTS.format(sent, answered, rate, interviews, offers, rejected)
 
 
-class Stats(base.TrackerCase):
-    def stats(self, p, *args):
-        """The stats lines of a run that must end with exit code 0."""
-        return self.ok(p.run("stats", *args)).stdout.splitlines()
+class StatsCase(base.TrackerCase):
+    def stats(self, p, *args, fit=False):
+        """The stats lines of a run that must end with exit code 0. The lines per band of the Fit column are
+        left out unless `fit` is true: every made-up vacancy has the score 80, so they repeat the total."""
+        shown = self.ok(p.run("stats", *args)).stdout.splitlines()
+        return shown if fit else [x for x in shown if not x.startswith("fit ")]
 
     def applied(self, p, key, ago, channel="gmail", title="Product Designer", company="Northwind", folder=None):
         """A vacancy sent through the kit `ago` days back, as outbox.py leaves it (send log and seen.json)."""
@@ -30,6 +32,8 @@ class Stats(base.TrackerCase):
         p.seen(key, title=title, company=company, first_seen=day(ago + 1), applied=day(ago), pack=folder)
         return folder
 
+
+class Stats(StatsCase):
     def test_counts_per_channel_per_source_and_in_total(self):
         """One line per channel, one per source (most sent first, then by name) and a total; only sent rows count."""
         p = base.Project(self)
@@ -189,7 +193,7 @@ class Stats(base.TrackerCase):
         p = base.Project(self)
         self.applied(p, KEY, 12)
         for result in (p.check(), self.ok(p.sync()), self.ok(p.check())):
-            self.assertNotRegex(result.stdout, r"(?m)^(channel |source |total: sent \d+, answered)")
+            self.assertNotRegex(result.stdout, r"(?m)^(channel |source |fit |total: sent \d+, answered)")
             self.assertIn("total: sent 1\n", result.stdout)
 
     def test_project_option(self):
@@ -240,6 +244,251 @@ class Stats(base.TrackerCase):
                                 env=child_env(), timeout=180)
         self.assertNotIn("Traceback", result.stderr)
         self.assertEqual(result.stdout.splitlines()[-1], line("total", 1, 0, "0%"))
+
+
+class Bands(StatsCase):
+    """One line per band of the Fit column, so that the user sees whether a higher score brings more answers."""
+
+    def scored(self, p, scores, statuses=()):
+        """One applied vacancy per score (None: no score); `statuses` are set on the first rows by hand."""
+        for n, score in enumerate(scores):
+            p.seen(f"djinni:{n}", title=f"Designer {n}", company=f"Contoso {n}", first_seen=day(31), applied=day(30),
+                   score=score)
+        self.ok(p.sync())
+        for n, status in enumerate(statuses):
+            p.set_cells(f"djinni:{n}", status=status)
+
+    def test_one_line_per_band_between_the_sources_and_the_total(self):
+        """The bands are those of the labels in scoring.md, best first, then the rows without a score; together
+        they count every row of the total."""
+        p = base.Project(self)
+        self.scored(p, (91, 85, 84, 70, 69, 55, 54, 0, 36, None, None),
+                    ("interview", "sent", "rejected", "offer", "replied", "sent", "sent", "sent", "sent", "rejected"))
+        self.assertEqual(self.stats(p, fit=True), [
+            line("channel seen.json", 11, 5, "45%", interviews=2, offers=1, rejected=2),
+            line("source djinni", 11, 5, "45%", interviews=2, offers=1, rejected=2),
+            line("fit 85-100", 2, 1, "50%", interviews=1),
+            line("fit 70-84", 2, 2, "100%", interviews=1, offers=1, rejected=1),
+            line("fit 55-69", 2, 1, "50%"),
+            line("fit below 55", 3, 0, "0%"),
+            line("fit unknown", 2, 1, "50%", rejected=1),
+            line("total", 11, 5, "45%", interviews=2, offers=1, rejected=2)])
+
+    def test_no_band_lines_when_no_counted_row_has_a_score(self):
+        """Without a score there is nothing to compare: no fit line at all, not even "fit unknown"."""
+        p = base.Project(self)
+        self.scored(p, (None, None), ("replied",))
+        p.seen("dou:7", title="UI Designer", company="Litware", first_seen=day(1), score=90)   # found, not sent
+        self.assertEqual(self.stats(p, fit=True), [line("channel seen.json", 2, 1, "50%"), line("source djinni", 2, 1, "50%"),
+                                                   line("total", 2, 1, "50%")])
+
+    def test_a_band_without_rows_has_no_line(self):
+        p = base.Project(self)
+        self.scored(p, (90, 60))
+        self.assertEqual([x.split(":")[0] for x in self.stats(p, fit=True) if x.startswith("fit ")], ["fit 85-100", "fit 55-69"])
+
+    def test_the_fit_cell_is_read_as_the_user_left_it(self):
+        """The score is the number the cell starts with, 0-100, also in bold or with words after it; anything
+        else is "unknown"."""
+        cells = {"86 · strong": "fit 85-100", "**72**": "fit 70-84", "100": "fit 85-100", "55/100": "fit 55-69",
+                 "69.5": "fit 55-69", "7": "fit below 55", "~60": "fit 55-69", "101": "fit unknown",
+                 "1000": "fit unknown", "strong": "fit unknown", "about 80": "fit unknown", "-": "fit unknown", "": "fit unknown"}
+        rows = "".join(f"| `other:n{n}` | Designer · Contoso {n} | {cell} | sent | - | - | - | - |\n"
+                       for n, cell in enumerate(cells))
+        p = base.Project(self)
+        p.write(table(active=rows))
+        counts = {x.split(":")[0]: int(x.split("sent ")[1].split(",")[0]) for x in self.stats(p, fit=True) if x.startswith("fit ")}
+        expected = {}
+        for band in cells.values():
+            expected[band] = expected.get(band, 0) + 1
+        self.assertEqual(counts, expected)
+
+
+class Stages(StatsCase):
+    """A row that is rejected or closed now keeps the stage it got to, when seen.json says so."""
+
+    def test_a_rejected_row_keeps_its_interview(self):
+        """Without "reached" a rejection after two interviews counts as no interview at all."""
+        p = base.Project(self)
+        self.applied(p, KEY, 30)
+        self.applied(p, "djinni:2", 30, title="Designer", company="Contoso")
+        self.ok(p.sync())
+        p.set_cells(KEY, status="rejected")
+        p.set_cells("djinni:2", status="rejected")
+        self.assertEqual(self.stats(p)[-1], line("total", 2, 2, "100%", rejected=2))
+        p.entries[KEY]["reached"] = "interview"
+        p.save_seen()
+        self.assertEqual(self.stats(p)[-1], line("total", 2, 2, "100%", interviews=1, rejected=2))
+        p.entries["djinni:2"]["reached"] = "offer"
+        p.save_seen()
+        self.assertEqual(self.stats(p)[-1], line("total", 2, 2, "100%", interviews=2, offers=1, rejected=2))
+
+    def test_a_closed_row_counts_as_answered_when_it_reached_a_stage(self):
+        """Closed with no answer stays unanswered; "reached" says that a person answered or how far it went.
+        An "outcome" text alone proves nothing: it may read "no answer, closed"."""
+        p = base.Project(self)
+        for n in range(4):
+            self.applied(p, f"djinni:{n}", 40, title=f"Designer {n}", company=f"Contoso {n}")
+        self.ok(p.sync())
+        for n in range(4):
+            p.set_cells(f"djinni:{n}", status="closed")
+        self.assertEqual(self.stats(p)[-1], line("total", 4, 0, "0%"))
+        p.entries["djinni:1"]["outcome"] = f"{day(20)}: no answer, closed without a follow-up"
+        p.entries["djinni:2"]["reached"] = "replied"
+        p.entries["djinni:3"]["reached"] = "test-task"
+        p.save_seen()
+        self.assertEqual(self.stats(p)[-1], line("total", 4, 2, "50%", interviews=1))
+
+    def test_a_closed_row_without_a_recorded_send_counts_only_with_a_stage(self):
+        """The company wrote first, the talk ended, the row was closed: with "reached" it is one application and
+        one answer. A row closed before applying is no application, whatever its "outcome" text says."""
+        p = base.Project(self)
+        p.seen(first_seen=day(30), outcome=f"{day(20)}: the recruiter wrote", reached="replied")
+        p.seen("dou:3", title="UI Designer", company="Litware", first_seen=day(9))
+        p.seen("dou:4", title="UX Designer", company="Fabrikam", first_seen=day(9),
+               outcome=f"{day(5)}: closed before applying, the posting is gone")
+        self.ok(p.sync())
+        for key in (KEY, "dou:3", "dou:4"):
+            p.set_cells(key, status="closed")
+        self.assertEqual(self.stats(p), [line("channel seen.json", 1, 1, "100%"), line("source other", 1, 1, "100%"),
+                                         line("total", 1, 1, "100%")])
+
+    def test_reached_is_read_like_a_status_and_anything_else_is_ignored(self):
+        """Only the four stages count, in any letter case and with a space or an underscore; another word,
+        a number or a list says nothing - a row closed with it stays unanswered."""
+        p = base.Project(self)
+        values = ("Test task", "INTERVIEW", "test_task", "hired", "sent", "rejected", "closed", "yes", "-", 5, None,
+                  ["offer"], "")
+        for n, value in enumerate(values):
+            self.applied(p, f"djinni:{n}", 50, title=f"Designer {n}", company=f"Contoso {n}")
+            if value is not None:
+                p.entries[f"djinni:{n}"]["reached"] = value
+        p.save_seen()
+        self.ok(p.sync())
+        for n in range(len(values)):
+            p.set_cells(f"djinni:{n}", status="closed")
+        self.assertEqual(self.stats(p)[-1], line("total", len(values), 3, "23%", interviews=3))
+
+    def test_reached_counts_on_a_row_that_is_still_open(self):
+        """The stage reached is kept for every row, not only for a rejected or closed one: a row that went
+        back to replied after an interview keeps the interview."""
+        p = base.Project(self)
+        self.applied(p, KEY, 20)
+        p.entries[KEY]["reached"] = "interview"
+        p.save_seen()
+        self.ok(p.sync())
+        p.set_cells(KEY, status="replied")
+        self.assertEqual(self.stats(p)[-1], line("total", 1, 1, "100%", interviews=1))
+
+    def test_a_stage_that_the_row_does_not_show_is_reported(self):
+        """seen.json says the application reached an interview, the row still says sent: sync and check say
+        so, and no follow-up or closing is offered for a row that was answered - neither after 12 days nor
+        after 50. A row past that point is left alone."""
+        p = base.Project(self)
+        p.sent(12)
+        self.applied(p, "djinni:2", 50, title="Designer", company="Contoso")
+        waiting = [x.split(":")[0] for x in self.ok(p.sync()).stdout.splitlines() if x.startswith(("quiet:", "stale:"))]
+        self.assertEqual(sorted(waiting), ["quiet", "stale"])                 # without "reached" both rows wait
+        p.entries[KEY]["reached"] = "interview"
+        p.entries["djinni:2"]["reached"] = "replied"
+        p.save_seen()
+        result = self.ok(p.sync())
+        self.assertEqual([x for x in result.stdout.splitlines() if x.startswith(("quiet:", "stale:"))], [])
+        self.assertEqual(sorted(x for x in result.stdout.splitlines() if x.startswith("attention:")),
+                         [f"attention: djinni:2: sent, but seen.json says it reached replied - set the status that fits",
+                          f"attention: {KEY}: sent, but seen.json says it reached interview - set the status that fits"])
+        p.set_cells(KEY, status="rejected")
+        p.set_cells("djinni:2", status="closed")
+        self.assertEqual([x for x in self.ok(p.sync()).stdout.splitlines() if x.startswith("attention:")], [])
+
+    def test_an_answer_does_not_settle_a_message_that_is_still_out(self):
+        """A follow-up was handed over, and nobody said what became of it. Then seen.json records an answer
+        while the row still says sent: the note about that follow-up stays, in check and in sync, next to the
+        attention line - and neither a follow-up nor closing is offered, also for a row that old."""
+        for ago in (14, 50):
+            with self.subTest(days=ago):
+                p = base.Project(self)
+                p.sent(ago)
+                p.folder(FOLDER + "_followup", status="handed-off", repeat="follow-up")
+                notes = base.lines(p.sync(), "note:")
+                self.assertEqual(len(notes), 1)
+                self.assertIn(f"the follow-up {FOLDER}_followup is handed-off - settle it", notes[0])
+                p.entries[KEY]["reached"] = "interview"
+                p.save_seen()
+                for result in (p.check(), p.sync()):
+                    self.assertEqual(base.lines(result, "note:"), notes)
+                    self.assertEqual(base.lines(result, "attention:"),
+                                     [f"attention: {KEY}: sent, but seen.json says it reached interview - set the status that fits"])
+                    self.assertEqual(base.lines(result, "quiet:") + base.lines(result, "stale:"), [])
+                p.set_cells(KEY, status="interview")          # the row says so now: that message is none of this script's lines
+                self.assertEqual(base.lines(p.sync(), "attention:"), [])
+
+    def test_the_stage_of_the_row_and_the_stage_reached_add_up(self):
+        """An open row counts by where it is now; "reached" never takes a stage away."""
+        p = base.Project(self)
+        self.applied(p, KEY, 20)
+        p.entries[KEY]["reached"] = "replied"
+        p.save_seen()
+        self.ok(p.sync())
+        p.set_cells(KEY, status="offer")
+        self.assertEqual(self.stats(p)[-1], line("total", 1, 1, "100%", interviews=1, offers=1))
+
+
+class Via(StatsCase):
+    """How an application really travelled, when the user said so: "via" in the vacancy's seen.json entry."""
+
+    def test_via_names_the_channel(self):
+        p = base.Project(self)
+        self.applied(p, KEY, 30, "company-site")
+        p.seen("djinni:2", title="Designer", company="Contoso", first_seen=day(31), applied=day(30), via="Referral")
+        p.seen("dou:3", title="UI Designer", company="Litware", first_seen=day(31), applied=day(30),
+               via="recruiter wrote first")
+        p.seen("dou:4", title="UX Designer", company="Fabrikam", first_seen=day(31), applied=day(30), via="  ")
+        self.assertEqual([x for x in self.stats(p) if x.startswith("channel ")],
+                         [line("channel company-site", 1, 0, "0%"), line("channel recruiter-wrote-first", 1, 0, "0%"),
+                          line("channel referral", 1, 0, "0%"), line("channel seen.json", 1, 0, "0%")])
+
+    def test_rows_where_they_wrote_first_stay_out_of_the_fit_lines(self):
+        """A recruiter who wrote first is an answer by definition: such rows have their own channel line and
+        count in the total, but the fit lines show only what the user chose to send."""
+        p = base.Project(self)
+        for n in range(4):
+            p.seen(f"djinni:{n}", title=f"Designer {n}", company=f"Contoso {n}", first_seen=day(31), applied=day(30))
+        for n in range(4, 7):
+            p.seen(f"djinni:{n}", title=f"Designer {n}", company=f"Fabrikam {n}", first_seen=day(31), applied=day(30),
+                   via="inbound")
+        p.seen("djinni:7", title="Designer 7", company="Litware", first_seen=day(31), applied=day(30), via="referral")
+        self.ok(p.sync())
+        for n in (4, 5, 6, 7):
+            p.set_cells(f"djinni:{n}", status="replied")
+        shown = self.stats(p, fit=True)
+        self.assertEqual([x for x in shown if not x.startswith("source ")], [
+            line("channel seen.json", 4, 0, "0%"), line("channel inbound", 3, 3, "100%"),
+            line("channel referral", 1, 1, "100%"), line("fit 70-84", 5, 1, "20%"), line("total", 8, 4, "50%")])
+
+    def test_via_wins_over_the_channel_of_the_package(self):
+        """The form was filled in through the kit, but a colleague passed the resume on: the user's word counts."""
+        p = base.Project(self)
+        self.applied(p, KEY, 30, "company-site")
+        p.entries[KEY]["via"] = "referral"
+        p.save_seen()
+        self.assertEqual(self.stats(p)[0], line("channel referral", 1, 0, "0%"))
+
+    def test_only_a_text_names_the_channel(self):
+        """true, a number or a list in "via" is not a name: the channel is found as without it."""
+        p = base.Project(self)
+        for n, value in enumerate((True, 7, ["referral"], {"how": "referral"}, None)):
+            p.seen(f"djinni:{n}", title=f"Designer {n}", company=f"Contoso {n}", first_seen=day(31), applied=day(30), via=value)
+        self.assertEqual([x for x in self.stats(p) if x.startswith("channel ")], [line("channel seen.json", 5, 0, "0%")])
+
+    def test_via_is_one_safe_word_group(self):
+        """Letters of any alphabet stay; signs and line breaks become hyphens; a long text is cut."""
+        p = base.Project(self)
+        p.seen("djinni:1", applied=day(30), via="ярмарок вакансій")
+        p.seen("djinni:2", title="Designer", company="Contoso", applied=day(30), via="a | b\nchannel x: sent 9")
+        p.seen("djinni:3", title="Lead", company="Fabrikam", applied=day(30), via="x" * 80)
+        channels = [x.split(":")[0] for x in self.stats(p) if x.startswith("channel ")]
+        self.assertEqual(sorted(channels), sorted(["channel ярмарок-вакансій", "channel a-b-channel-x-sent-9", "channel " + "x" * 30]))
 
 
 if __name__ == "__main__":

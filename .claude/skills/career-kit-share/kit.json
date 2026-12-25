@@ -1,6 +1,6 @@
 {
   "name": "career-kit",
-  "version": "2.17.0",
+  "version": "2.18.0",
   "skills": [
     "career-setup",
     "career-profile-upgrade",
@@ -25,6 +25,7 @@
   "instruction_files": {
     "AGENTS.md": [
       "37b56eb37adf3177856aa3f6d876b80dfe11b6db35e5b3b91f089f96232f1aea",
+      "9433af4fce2794d5d407c2fea26b705fe3d4931d9a0b5ee845f80660fd6d52ec",
       "c778d4b5985094d149190a4f5e1e119f8d715f138881f93b2b69d48d54b05588"
     ],
     "CLAUDE.md": [

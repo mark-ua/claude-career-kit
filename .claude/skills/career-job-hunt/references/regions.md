@@ -19,7 +19,18 @@ the words that make a posting open to the entry and the words that close it; how
 combine with the candidate's own eligibility: `references/scoring.md`, "Eligibility per
 region".
 
-Rules that hold for every entry:
+## Contents
+- Rules that hold for every entry
+- Ukraine
+- USA
+- Europe
+- UK and Ireland
+- Canada and Australia
+- Japan and China
+- Worldwide remote
+- Any other entry
+
+## Rules that hold for every entry
 
 - **National boards** are the boards of one country's market, read first in their entry.
   Besides the ones named here, a board the user listed under "Job boards to search" with a

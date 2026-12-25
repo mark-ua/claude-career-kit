@@ -14,10 +14,12 @@ import json
 import os
 import re
 import shutil
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from _kit import child_env, load, run, script
 
@@ -546,6 +548,32 @@ class ApproveAndBegin(OutboxCase):
         self.ok(self.finish(first, "sent"))
         self.ok(self.begin(second))
 
+    def test_a_package_in_a_hidden_folder_counts_as_any_other(self):
+        """The commands take a folder whose name starts with a dot by its path. So the list shows it, it holds back
+        another package while it is in sending, and the same job is not applied to twice. A folder with a dot that
+        holds no application is a program's own."""
+        hidden, again = self.package(".northwind"), self.package("2026-01-11_northwind_product-designer")
+        other = self.other(1)
+        (self.apps / ".sync").mkdir()
+        (self.apps / ".sync" / "log.json").write_bytes(b"{")
+        self.assertIn(".northwind | prepared", self.ok(self.outbox("list")).stdout)
+        self.approve(other)
+        self.sending(hidden)
+        self.refused(self.begin(other), ".northwind is still in sending - finish it first")
+        self.refused(self.outbox("check", again), "already applied to this job: .northwind (sending)")
+        self.sent(hidden)
+        self.refused(self.outbox("check", again), "already applied to this job: .northwind (sent)")
+        self.ok(self.begin(other))
+        listed = self.ok(self.outbox("list")).stdout
+        self.assertIn(".northwind | sent", listed)
+        self.assertNotIn(".sync", listed)
+        (hidden / "application.json").unlink()        # a log alone is an application too: it says what was sent
+        self.assertIn(".northwind | sent | application.json is missing", self.ok(self.outbox("list")).stdout)
+
+    def test_only_hidden_programs_folders_are_no_applications(self):
+        (self.apps / ".sync").mkdir()
+        self.assertIn("no applications yet", self.ok(self.outbox("list")).stdout)
+
     def test_begin_checks_for_a_repeat_again(self):
         """The same job sent from another folder after the yes makes begin refuse."""
         first = self.package()
@@ -779,6 +807,39 @@ class Finish(OutboxCase):
         os.utime(lock, (old, old))
         self.ok(self.handoff(folder))
         self.assertFalse(lock.exists())
+
+    def test_the_lock_of_an_installation_is_told_as_that(self):
+        """Its file is not to be deleted before somebody has looked whether the kit is whole. A lock file that says
+        nothing can be another command's, or one that an installation is just making. Windows: nobody opens the file,
+        because its owner could not remove it then."""
+        folder, posix = self.package(), sys.platform != "win32"
+        lock = self.apps / ".outbox.lock"
+        for text, installing in ((b"kit_update.py " + b"0" * 32, posix), (b"kit_update.py 01", posix), (b"", False),
+                                 (b"see kit_update.py here", False), (b"x" * 100_000, False)):
+            with self.subTest(text=text[:20]):
+                lock.write_bytes(text)
+                said = self.refused(self.outbox("approve", folder, "--code", "0" * 12), str(lock)).stderr
+                self.assertIn("a new version of the kit is being installed", said)
+                self.assertEqual("kit_update.py --check first" in said, installing)
+                self.assertEqual("another outbox command is running, or" in said and "if neither, delete" in said,
+                                 not installing)
+                self.assertEqual(lock.read_bytes(), text)
+        lock.unlink()
+        elsewhere = self.root / "a note"
+        elsewhere.write_bytes(b"kit_update.py " + b"0" * 32)
+        for make in (lambda: lock.symlink_to(elsewhere), lambda: os.mkfifo(lock)):     # nobody writes into the pipe
+            try:
+                make()
+            except (OSError, AttributeError):         # Windows has no pipes of this kind, and may allow no links
+                continue
+            refusal = run(OUTBOX, "approve", folder, "--code", "0" * 12, cwd=self.root, timeout=60)
+            self.refused(refusal, "another outbox command is running, or", str(lock))
+            lock.unlink()
+        box = load(OUTBOX, "outbox_for_its_words")
+        box.Lock.by_id = False                        # as on Windows
+        lock.write_bytes(b"kit_update.py " + b"0" * 32)
+        with mock.patch.object(box, "read_marker", side_effect=AssertionError("the file was opened")):
+            self.assertIn("another outbox command is running, or", box.Lock(self.apps).taken())
 
     def test_commands_leave_no_stray_files(self):
         """After a full send there is no lock, no temporary file and no bytecode."""

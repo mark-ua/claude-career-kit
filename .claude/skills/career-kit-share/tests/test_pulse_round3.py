@@ -18,6 +18,7 @@ from _kit import SKILLS, run
 PULSE = base.PULSE
 SKILL_MD = SKILLS / "career-job-hunt" / "SKILL.md"
 SOURCES_MD = SKILLS / "career-job-hunt" / "references" / "sources.md"
+BOARD_LIST_MD = SKILLS / "career-job-hunt" / "references" / "board-list.md"
 RSS_1251 = base.rss([{"title": "Дизайнер", "link": "http://jobs.example/1", "pubDate": base.rfc822(1)}]).replace(
     'encoding="UTF-8"', 'encoding="windows-1251"').encode("cp1251")
 STUB_ANSWER = "    if isinstance(answer, dict):\n"
@@ -123,11 +124,13 @@ class Systems(unittest.TestCase):
     def setUp(self):
         self.pulse = base.load_pulse()
 
-    def test_skill_md_names_exactly_the_systems_the_script_reads(self):
-        """SKILL.md, "Board-list run": the systems it says the script reads are SYSTEMS, no more and no fewer."""
-        text = " ".join(SKILL_MD.read_text(encoding="utf-8").split())
+    def test_board_list_md_names_exactly_the_systems_the_script_reads(self):
+        """references/board-list.md (until 2.16 a part of SKILL.md, "Board-list run"): the systems it says the
+        script reads are SYSTEMS, no more and no fewer; SKILL.md sends the run to that file."""
+        self.assertIn("read `references/board-list.md` completely", " ".join(SKILL_MD.read_text(encoding="utf-8").split()))
+        text = " ".join(BOARD_LIST_MD.read_text(encoding="utf-8").split())
         found = re.search(r"The script reads (.+?) boards \(endpoints", text)
-        self.assertIsNotNone(found, "the sentence 'The script reads ... boards (endpoints' is gone from SKILL.md")
+        self.assertIsNotNone(found, "the sentence 'The script reads ... boards (endpoints' is gone from board-list.md")
         named = {name.strip().lower().replace(" ", "") for name in re.split(r",|\band\b", found.group(1)) if name.strip()}
         self.assertEqual(named, set(self.pulse.SYSTEMS))
 

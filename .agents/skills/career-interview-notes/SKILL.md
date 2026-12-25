@@ -2,7 +2,7 @@
 name: career-interview-notes
 description: Record a real job interview call on the user's Mac, only after the other side has agreed to it - their microphone and the other side's audio as two separate tracks - transcribe it locally, and write interview notes afterwards - every question asked, how the call went, the user's answers with an honest mark, facts about the process, a comparison against the vacancy's requirements, what to learn - plus a history and a question bank across all interviews. The skill uploads nothing and suggests nothing during the call. Use when the user is about to have, is in, or has just finished an interview and wants it recorded or written up - "start interview notes for X", "record the interview", "stop recording", "transcribe the interview", "write up yesterday's interview", "what do they ask at my interviews?" - in any language. For a mock interview use career-resume-tailor; for the thank-you note, the calendar and the tracker row use career-apply.
 ---
-<!-- career-kit generated: kit=2.17.0 sha256=d3ab0fe7d915fa5f13507685da97f70f44754d59a6bbf33980dd9114310035ef -->
+<!-- career-kit generated: kit=2.18.0 sha256=d3ab0fe7d915fa5f13507685da97f70f44754d59a6bbf33980dd9114310035ef -->
 # career-interview-notes
 
 This is an entry point. The skill itself is `.claude/skills/career-interview-notes/SKILL.md` (the path is

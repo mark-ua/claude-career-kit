@@ -24,12 +24,14 @@ differs from it now, when this folder or its commit is another one than at the c
 files changed, when an application is approved, sending or unconfirmed (also one in a hidden folder),
 when an application folder is a link that leads to another lock or to nowhere, when a send log is a
 link, or when main cannot simply move forward (git merge --ff-only, no merge commit). It overwrites no
-file of the user. While the files change it holds outbox.py's lock. Its marker there says that an
-installation made it: a file at its place that says anything else is left alone, and so is a copy of
-the marker where the installation can keep its own marker open and compare the file at its place with
-it (POSIX). On Windows, and on a disk that does not tell one file from another, only the text counts.
-Between its last look at the file and the removal another program can still put a file there, and a
-network disk may show only some seconds later what another computer did.
+file of the user. Afterwards origin/main is where git pull would have put it.
+
+While the files change it holds outbox.py's lock. Its marker there says that an installation made it: a
+file at its place that says anything else is left alone, and so is a copy of the marker where the
+installation can keep its own marker open and compare the file at its place with it (POSIX). On Windows,
+and on a disk that does not tell one file from another, only the text counts. Between its last look at
+the file and the removal another program can still put a file there, and a network disk may show only
+some seconds later what another computer did.
 
 State (the time of the last request, the offer, a skipped version, the switch, an installation that
 began) is kept in career/.kit-update.json, next to the empty career/.kit-update.lock. Nothing is
@@ -39,6 +41,7 @@ command write neither .git nor the user's cache folder.
 import argparse
 import contextlib
 import datetime as dt
+import errno
 import hashlib
 import http.client
 import importlib.util
@@ -77,7 +80,7 @@ NOTES_LIMIT = 10_000                              # characters of release notes 
 #                                                   cut a long output, and the notes come last in it
 SETTLED = ("prepared", "failed", "sent", "handed-off")   # an application an installation does not disturb
 HOLD = 240                                        # seconds outbox.py's lock may be ours before the files change: the merge
-#                                                   and the look after it take up to 60 + 64 more, and a marker older than
+#                                                   and the look after it take up to 60 + 72 more, and a marker older than
 #                                                   600 is taken for a crashed run's by outbox.py's other commands. Read
 #                                                   as they read it: the time now against the marker's own time
 
@@ -142,13 +145,20 @@ def git(root, *args, timeout=8, error="A git check failed. Look at the kit folde
     return done.stdout.decode("utf-8").rstrip("\n")
 
 
-REMOTE = ("-c", "http.followRedirects=false", "-c", "credential.helper=")
+def remote(seconds):
+    """The options of a git command that asks GitHub and gets `seconds` for it. A server that falls silent after the
+    connection is made ends it a moment before: on Windows Python ends only git itself, and then waits for the helper that
+    git started for the network. Git has no option for a server that is silent while the connection is made: there that
+    helper gives up by itself, after five minutes."""
+    return ("-c", "http.followRedirects=false", "-c", "credential.helper=", "-c", "http.lowSpeedLimit=1",
+            "-c", f"http.lowSpeedTime={seconds - 2}")
 
 
 def published(root):
     """{tag: commit} of the kit's versions, asked from GitHub; no ref of the user's clone changes."""
     require(git(root, "ls-remote", "--get-url", HTTPS) == HTTPS, "Git rewrites the kit's download address.")
-    lines = git(root, *REMOTE, "ls-remote", HTTPS, "refs/tags/v*", error="GitHub did not answer.").splitlines()
+    lines = git(root, *remote(10), "ls-remote", HTTPS, "refs/tags/v*", timeout=10,
+                error="GitHub did not answer.").splitlines()
     # v1^{}: the commit of the annotated tag v1; it comes after the tag itself, and so it counts
     return {name.removeprefix("refs/tags/").removesuffix("^{}"): commit
             for commit, _, name in (line.partition("\t") for line in lines)}
@@ -213,7 +223,20 @@ def save_state(root, state):
             tmp = Path(stream.name)
             stream.write(json.dumps(state, indent=2) + "\n")   # ASCII: half a character from a damaged file is
             #                                                    written back as the escape it was, not an error
-        os.replace(tmp, path)
+            stream.flush()
+            try:                                  # a power cut may not take the note that an installation began
+                os.fsync(stream.fileno())
+            except OSError as failed:             # a disk without this call is no reason to stop. A network disk that is
+                if failed.errno not in (errno.EINVAL, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP):     # full says it
+                    raise                         # here, and not again when the file is closed
+        for attempt in range(6):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:               # Windows: the file is open elsewhere for a moment
+                if attempt == 5:
+                    raise
+                time.sleep(0.3)
         tmp = None                                # in place: the name it had is no longer ours to remove
     finally:
         if tmp is not None:
@@ -222,13 +245,20 @@ def save_state(root, state):
 
 @contextlib.contextmanager
 def lock(root):
-    """One kit_update command at a time, whichever agent runs it.
+    """One kit_update command at a time, whichever agent runs it. Says whether anything can be kept here: a session
+    that may only read gets the lock too, to hear of an installation that was cut off.
 
     The operating system holds the lock for the process and drops it when the process ends, however it
     ends. So the empty file stays where it is: nobody has to guess from its age whether its owner lives."""
     if not (root / "career" / LOCK).exists():     # else nothing is written here; and .gitignore can be one of the
         state_files(root)                         # files that a cut-off installation took, see unfinished()
-    fd = os.open(root / "career" / LOCK, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    path, plain, writes = root / "career" / LOCK, getattr(os, "O_NOFOLLOW", 0), True
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_RDWR | plain, 0o600)
+    except OSError as failed:
+        if failed.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
+            raise
+        fd, writes = os.open(path, os.O_RDONLY | plain | getattr(os, "O_NONBLOCK", 0)), False     # no wait for a pipe
     try:
         try:
             if os.name == "nt":
@@ -242,7 +272,7 @@ def lock(root):
                 raise Stop("Another check or installation is running.") from None
             raise Stop("The disk of the kit folder gives no file lock, which this command needs.") from None
         try:
-            yield
+            yield writes
         finally:
             if os.name == "nt":                   # closing alone frees it only some time later
                 with contextlib.suppress(OSError):
@@ -297,9 +327,11 @@ def installed(root):
 def checkout(root):
     """HEAD of a clone that a fast-forward may change; Stop names the first reason why not."""
     require(is_clone(root), "This folder is no clone of the kit's repository.")
-    lines = git(root, "worktree", "list", "--porcelain").splitlines()
-    require(sum(line.startswith("worktree ") for line in lines) == 1,
-            "The clone has several worktrees.")
+    found = re.match(r"git version (\d+)[.](\d+)", git(root, "version"))
+    require(not found or tuple(map(int, found.groups())) >= (2, 31), "Installing needs Git 2.31 or newer.")
+    lines = git(root, "worktree", "list", "--porcelain").splitlines()     # other worktrees do not matter, unless
+    require([line.casefold() for line in lines].count("branch refs/heads/main") < 2,     # main moves under the files of one
+            "Another worktree of this clone is on the branch main too. git worktree list shows it.")
     require(git(root, "ls-remote", "--get-url", HTTPS) == HTTPS, "Git rewrites the kit's download address.")
     require(git(root, "rev-parse", "--abbrev-ref", "HEAD") == "main", "The clone is not on the branch main.")
     for mark in ("MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-apply", "rebase-merge",
@@ -323,12 +355,12 @@ CUT = (f"The lock file {MARKER} has the form of an installation's own: perhaps a
        "off. Before you delete the file, make sure that no installation and no application command is running.")
 NO_LOCK = (f"The lock for applications could not be made. Look at the free space and the permissions of "
            f"career/applications, and at {MARKER}.")
-UNREADABLE = "A send log cannot be read."
-LINKED_LOG = "A send log cannot be read: it is a link or no plain file."
+UNREADABLE = "A send log cannot be read. outbox.py list shows it as BROKEN."
+LINKED_LOG = ("A send log cannot be read: it is a link or no plain file. Look also in the folders of career/applications "
+              "whose name starts with a dot.")
 LINKED = "An application folder is a link into another applications folder. Its commands use another lock."
 UNCHECKED = ("The application folders cannot be checked: something in career/applications is a link that leads nowhere "
              "or in a circle, or the folder cannot be read.")
-HIDDEN = " It is in a folder whose name starts with a dot, which outbox.py list does not show."
 UNUSABLE = "The kit folder, the state file or the network cannot be used."
 LOST = (" Also tell them that the lock file for applications was changed while the new version came in: an application "
         "command may have run meanwhile, so an application that was approved or sent in the last minutes needs a look "
@@ -409,18 +441,18 @@ def check_outbox(root, held=False):
     except (OSError, RuntimeError):               # a link to nowhere or in a circle is not "no application"
         raise Stop(UNCHECKED) from None
     for app in packages:
-        log, where = app / "send-log.json", HIDDEN if app.name.startswith(".") else ""
+        log = app / "send-log.json"
         try:
             info = log.lstat()
         except FileNotFoundError:
             continue                              # a package without a yes so far
-        require(stat.S_ISREG(info.st_mode), LINKED_LOG + where)   # a link: to nowhere, or to a log another lock guards
+        require(stat.S_ISREG(info.st_mode), LINKED_LOG)   # a link: to nowhere, or to a log another lock guards
         try:
             status = box.read_log(app)["status"]
         except (box.Broken, KeyError, TypeError, RecursionError):
-            raise Stop(UNREADABLE + where) from None
-        require(status in SETTLED, "An application is approved, sending or unconfirmed. Settle it first."
-                                   + (where or " outbox.py list shows it."))
+            raise Stop(UNREADABLE) from None
+        require(status in SETTLED, "An application is approved, sending or unconfirmed. Settle it first. outbox.py list "
+                                   "shows it.")
 
 
 class Hold:
@@ -499,7 +531,7 @@ def hold_outbox(root):
 def download(root, tag):
     """Fetch the tag and main into refs of our own, so that the user's tags and branches stay as they are."""
     space = f"refs/kit-update/{uuid.uuid4().hex}"
-    git(root, *REMOTE, "fetch", "--atomic", "--no-write-fetch-head", "--no-tags", "--no-recurse-submodules",
+    git(root, *remote(60), "fetch", "--atomic", "--no-write-fetch-head", "--no-tags", "--no-recurse-submodules",
         "--no-auto-maintenance", HTTPS, f"refs/tags/{tag}:{space}/release", f"refs/heads/main:{space}/main",
         timeout=60, error="The download failed. The installed version stays.")
     try:
@@ -535,6 +567,7 @@ def check_tree(root, old, new, tag):
                                         for rule in rules[rules.index("career/*") + 1:]),
             "The release changes how career/ is kept out of git.")
     before = set(git(root, "ls-tree", "-r", "--name-only", "-z", old).split("\0"))
+    files = {name.casefold() for name in before}  # on most disks of macOS and Windows LICENSE is in the place of license/
     for stub in stubs:
         require(stub in before or not (root / stub).parent.exists(),
                 "A folder that git does not know has the name of a new skill. Look at git status.")
@@ -549,7 +582,9 @@ def check_tree(root, old, new, tag):
         for part in parts:
             path = path / part
             require(not path.is_symlink(), "A file the release changes is a link here.")
-        require(name in before or not path.exists(),
+        folders = ["/".join(parts[:count]) for count in range(1, len(parts))]     # a file can be in the place of one too
+        require((name in before or not path.exists())
+                and all(folder.casefold() in files or not (root / folder).is_file() for folder in folders),
                 "A file that git does not know is where the release puts a new one. Look at git status.")
     return changed
 
@@ -576,20 +611,28 @@ def closed(root, names=()):
     return ""
 
 
-def way_out(before, new):
-    return ("Stop kit work. Tell the user that the installation of a new version began and did not finish, so files of the "
-            "kit can be of two versions, cut off or missing. Show them git status and ask: finish it, or go back? Say first "
-            "what both cost (nothing in career/): changes of their own to files of the kit are lost, and so is a file of "
-            "theirs, also an untracked or ignored one, where the new version has one; let them back up what they want to "
-            "keep. Only after their answer, and once no git and no application command runs (a leftover .git/index.lock, "
-            f".git/HEAD.lock or .git/refs/heads/main.lock goes first): to finish, git reset --hard {new}; to go back, the "
-            f"same command and then git reset --hard {before}. Then run kit_update.py --check, before anything of theirs is "
-            "put back, and ask them to start a new chat.")
+def way_out(before, new, there=True):
+    """`there`: the clone still has the new version. Git throws away what no branch holds, some weeks later by itself."""
+    begin = ("Stop kit work. Tell the user that the installation of a new version began and did not finish, so files of the "
+             "kit can be of two versions, cut off or missing. ")
+    free = ("once no git and no application command runs (a leftover .git/index.lock, .git/HEAD.lock, "
+            f".git/refs/heads/main.lock or {MARKER} goes first)")
+    end = "Then run kit_update.py --check, before anything of theirs is put back, and ask them to start a new chat."
+    if not there:
+        return (f"{begin}This clone does not have the new version any more, so there is one way: back. Show them git status "
+                "and ask: go back? Say first what it costs (nothing in career/): changes of their own to files of the kit "
+                f"are lost; let them back up what they want to keep. Only after their yes, and {free}: git reset --hard "
+                f"{before}. Files that only the new version has stay, and stop a later installation: show git status -uall "
+                f"and ask which of them to delete, files of their own can be among them. {end}")
+    return (f"{begin}Show them git status and ask: finish it, or go back? Say first what both cost (nothing in career/): "
+            "changes of their own to files of the kit are lost, and so is a file of theirs, also an untracked or ignored one, "
+            f"where the new version has one; let them back up what they want to keep. Only after their answer, and {free}: to "
+            f"finish, git reset --hard {new}; to go back, the same command and then git reset --hard {before}. {end}")
 
 
 def unfinished(root, state):
     """The answer for a kit whose installation did not finish, or None. install_staged() notes the two commits right
-    before git changes the files: HEAD is still the first of them, and files are not as in it."""
+    before its last look and git: HEAD is still the first of them, and files are not as in it."""
     began = state.get("began")
     if not (isinstance(began, list) and len(began) == 2
             and all(isinstance(commit, str) and COMMIT.fullmatch(commit) for commit in began)):
@@ -597,7 +640,13 @@ def unfinished(root, state):
     before, new = began
     if git(root, "rev-parse", "HEAD") != before or not git(root, "status", "--porcelain=v1", "--untracked-files=no"):
         return None
-    ways = way_out(before, new)
+    try:
+        there = bool(git(root, "rev-parse", "--verify", "--quiet", f"{new}^{{commit}}"))
+    except Stop:
+        there = False
+    except (OSError, subprocess.SubprocessError):     # git was too slow or did not start: that is no answer
+        there = True
+    ways = way_out(before, new, there)
     if git(root, "rev-parse", "--abbrev-ref", "HEAD") != "main":              # git reset --hard would move that branch
         ways = ("Stop kit work. Tell the user that the installation of a new version began and did not finish, and that the "
                 "kit folder is now on another branch. Show them git status and ask: may you switch to main? The files stay as "
@@ -672,11 +721,14 @@ def check(root, now=False):
         return {"state": "manual", "installed": own_version(root, clone=False), "page": f"{PAGE}/releases/latest",
                 "do": "Tell the user: this copy of the kit is no git clone of its repository, so it is not checked or "
                       "changed automatically. Give the link and the ZIP steps in README.md."}
-    with lock(root):
+    with lock(root) as writes:
         state = read_state(root)
         half = unfinished(root, state)
         if half:
+            half["do"] += "" if writes else (" This session may only read: that --check, too, needs the permission that git "
+                                             "gets, or the kit is called unfinished again later.")
             return half
+        require(writes, UNUSABLE)                 # no question to the user either: their answer could not be kept
         if state.pop("began", None):              # it was finished or taken back, or git had changed nothing
             save_state(root, state)
         if not now and not state.get("enabled", True):
@@ -766,6 +818,7 @@ def install_staged(root, tag, code, stage):
         half = unfinished(root, state)
         if half:
             return half
+        state.pop("began", None)                  # it was finished or taken back: a refusal here does not write it back
         offer = state.get("offer") if isinstance(state.get("offer"), dict) else {}
         require(version(tag)[0] == version(installed(root))[0], "It is a new major version: read its notes first.")
         require(offer.get("tag") == tag and offer.get("code") == code,
@@ -797,18 +850,21 @@ def install_staged(root, tag, code, stage):
             require(checkout(root) == old, "The kit folder changed during the download.")
             check_outbox(root, held=True)
             save_state(root, {**state, "began": [old, new]})      # for a later chat, see unfinished()
-            stage["before"] = old, new            # from here on files may have changed
             try:
                 age = hold.age()
                 require(age is not None,
                         "The lock file for applications was changed, or could not be checked, during the last look.")
                 require(age < HOLD, "The last look at the kit folder took too long, or its disk keeps another time.")
+                stage["before"] = old, new        # from here on files may have changed
                 git(root, "merge", "--quiet", "--ff-only", "--no-overwrite-ignore", "--no-autostash", "--no-edit", new,
                     timeout=60, error="Git changed nothing. A file of yours may be in its way, another git program at "
                                       "work here, or the disk full.")
-            except Stop:                          # git said no, or was not asked. --quiet: its words need not be UTF-8
-                if git(root, "rev-parse", "HEAD") == old and not unfinished(root, {"began": [old, new]}):
-                    del stage["before"]           # nothing has changed, and a later chat hears nothing of it
+            except (Stop, OSError):               # git was not asked, said no (--quiet: its words need not be UTF-8) or
+                #                                   could not be started. One that took too long can leave a lock file:
+                #                                   that is told as unfinished, also where no file changed
+                if "before" not in stage or (
+                        git(root, "rev-parse", "HEAD") == old and not unfinished(root, {"began": [old, new]})):
+                    stage.pop("before", None)     # git has changed nothing, and a later chat hears nothing of it
                     with contextlib.suppress(Exception):          # a full disk: the next --check drops the note
                         save_state(root, state)
                 raise
@@ -821,6 +877,10 @@ def install_staged(root, tag, code, stage):
                       "rules. Ask them to start a new chat and to repeat their request there."
                       + (" The list of Python packages changed: career-setup installs them in that chat." if packages else "")}
         answer["do"] += hold.note
+        with contextlib.suppress(Exception):      # as after git pull: else git status says "ahead" and advises a push
+            seen = git(root, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main")
+            git(root, "merge-base", "--is-ancestor", seen, new)
+            git(root, "update-ref", "refs/remotes/origin/main", new, seen)
         state.pop("offer", None)
         try:
             save_state(root, state)

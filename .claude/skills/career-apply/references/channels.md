@@ -18,6 +18,8 @@ is still unclear, hand off. Never press a final button you are not sure about.
 
 ## Choosing
 
+Before a cold application look for a person the user knows at the company
+(`references/warm-path.md`); an application that a contact passes on goes as that file says.
 Use the channel the posting explicitly asks for. Otherwise look at the company's own
 careers page first (find it with a web search for the company name plus "careers"; check
 that the domain is the company's) and take the first that is available:
@@ -33,7 +35,8 @@ that the domain is the company's) and take the first that is available:
 | anything else: an account is required, DOU's on-site response | `manual` (hand off) |
 
 A general address (info@, support@, sales@) is not a channel for applications unless the
-company says so. Say at yes 2 when the company asks for its form but gets an e-mail:
+company says so. An address found only on a job board's page about the company is confirmed
+on the company's own site first: such addresses often reach nobody. Say at yes 2 when the company asks for its form but gets an e-mail:
 some companies read only their hiring system.
 
 One vacancy, one channel.
@@ -174,6 +177,9 @@ question on the last page changes the package → new yes.
   connection the user named, or someone already in a conversation with the user.
   Opening a person's profile shows them the visit: ask first, or write from the
   vacancy page.
+- Before the package is built, read on the page whether this person can be written to free
+  of charge now (a first-degree connection, or a profile open to messages): the state of the
+  connection decides whether this channel exists.
 - If the button costs an InMail credit or asks for Premium, stop. A connection request
   is not a message: do not send one unless the user asks for it as its own package
   (the note is limited to 200-300 characters).

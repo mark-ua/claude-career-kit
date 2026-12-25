@@ -244,8 +244,7 @@ class Lock:
         try:
             marker = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
-            sys.exit("refused: another outbox command is running, or a new version of the kit is being installed "
-                     f"(if neither, delete {self.path})")
+            sys.exit(self.taken())
         made = None
         try:
             try:
@@ -281,6 +280,23 @@ class Lock:
             self.close_held()
             raise
         self.label = text.encode("ascii")
+
+    def taken(self):
+        """What to tell when a marker lies there: an installation's says so in its text, and its file is not to be
+        deleted before somebody has looked whether the kit is whole. A marker without a text can be one that an
+        installation is just making. On Windows nobody looks: a file that is open here cannot be removed by its owner."""
+        said = b""
+        try:
+            if self.by_id and stat.S_ISREG(self.path.lstat().st_mode):
+                said = read_marker(self.path)
+        except OSError:                           # gone since, or it cannot be read
+            pass
+        if said.startswith(b"kit_update.py "):
+            return ("refused: a new version of the kit is being installed. If no installation is running any more, run "
+                    "kit_update.py --check first: it says whether one was cut off. Then try again: a lock file older than "
+                    f"ten minutes ({self.path}) no longer counts")
+        return ("refused: another outbox command is running, or a new version of the kit is being installed "
+                f"(if neither, delete {self.path})")
 
     @staticmethod
     def sync(marker):
@@ -538,12 +554,16 @@ def same_job(a, b):
 
 
 def app_folders(root):
-    return sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith("."))
+    """The application folders in `root`: for the list, the tracker, the check for repeats and the look for a package in
+    sending. A folder whose name starts with a dot is one when an application's file is in it, because run() takes it by
+    its path. Any other such folder is a program's own."""
+    return sorted(p for p in root.iterdir() if p.is_dir() and (not p.name.startswith(".") or any(
+        os.path.lexists(p / name) for name in ("application.json", "send-log.json"))))
 
 
 def writable_folders(root):
-    """Every folder in `root` that run() takes as an application folder when it is given its path - a
-    hidden one too, which app_folders() leaves out of every list. For kit_update.py: what a command could
+    """Every folder in `root` that run() takes as an application folder when it is given its path - each
+    hidden one too, also before a file of an application is in it. For kit_update.py: what a command could
     still write to while a new version comes in. A link to nowhere is an OSError, not "no application".
     A link into another folder named applications is Broken: run() resolves the link and takes the lock
     of that other folder, so the lock on `root` does not keep its commands out. Keep this in step with

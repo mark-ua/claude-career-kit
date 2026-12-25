@@ -15,7 +15,8 @@ NAMES = {
     "Lucerne Oyj": "Lucerne", "Coho Kft.": "Coho", "Alpine ApS": "Alpine", "Northwind S.A.": "Northwind",
     "Acme GmbH": "Acme", "Proseware S.p.A.": "Proseware", "Woodgrove S.à r.l.": "Woodgrove",
     "Adventure Works Inc.": "Adventure Works", "ТОВ Контосо": "Контосо", "LLC Contoso": "Contoso",
-    "ТзОВ «Контосо»": "Контосо", "ПАТ «Фабрікам»": "Фабрікам",
+    "ТзОВ «Контосо»": "Контосо", "ПАТ «Фабрікам»": "Фабрікам", "JSC Contoso": "Contoso", "PJSC «Fabrikam»": "Fabrikam",
+    'PrJSC "Litware"': "Litware", "Adatum JSC": "Adatum",
 }
 
 

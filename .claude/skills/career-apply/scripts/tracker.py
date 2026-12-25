@@ -24,17 +24,31 @@ was --stale days ago or more, or two follow-ups got no answer - time to offer cl
 row. A contact is each sent package (the application and the messages on top of it, one a
 day), an application recorded only in seen.json ("applied"), and a follow-up the user sent
 by hand ("followed_up": [dates] in the vacancy's seen.json entry). A date in Due that is
-still ahead silences both until that day. A follow-up folder (<folder>_followup, ...) that
-is sending, unconfirmed, handed off or approved less than a day ago gets a "note:" instead
-of a new offer.
+still ahead silences both until that day; a Next step that is the words "no follow-up" -
+alone, or followed by a note after a comma or a dash with spaces around it - silences
+"quiet:" for that row, and closing is still offered when it is stale. A follow-up folder
+(<folder>_followup, ...) that is sending, unconfirmed, handed off or approved less than a
+day ago gets a "note:" instead of a new offer - also on a row that was answered, on one
+without a dated contact and while a day in Due is still ahead.
 
 stats counts the rows as sync would leave them, one line per channel and per source (most
-sent first) and a total. Sent: Status sent, replied, interview, test-task, offer or
-rejected, or closed with a recorded send (a send log or "applied" in seen.json); answered:
+sent first), one per band of the Fit column when a counted row has a score, and a total.
+The fit lines leave out the rows of the channel "inbound": the company wrote first, so the
+score did not choose them.
+Sent: Status sent, replied, interview, test-task, offer or rejected, or closed with a
+recorded send (a send log or "applied" in seen.json) or a recorded stage; answered:
 replied, interview, test-task, offer or rejected, with answered / sent in whole percent;
-interviews: interview, test-task or offer. The channel is that of the application's first
-package that went out (not a follow-up), "seen.json" for a send known only from there; the
-source is the vacancy key before ":" (djinni, linkedin, other, ...).
+interviews: interview, test-task or offer. A row that is rejected or closed now keeps the
+stage it got to when the vacancy's seen.json entry has "reached": "replied", "interview",
+"test-task" or "offer" - without it a rejection after two interviews counts as no interview,
+and a row closed after an answer as unanswered ("outcome" is free text and proves neither).
+A row that is not yet answered although "reached" says so gets an "attention:" line, and
+neither "quiet:" nor "stale:": it was answered. A follow-up of it that is still out keeps its
+"note:" - an answer does not say what became of that message.
+The channel is "via" of that entry when it has one ("referral": how the application really
+travelled), else that of the application's first package that went out (not a follow-up),
+"seen.json" for a send known only from there; the source is the vacancy key before ":"
+(djinni, linkedin, other, ...).
 Exit code 0 = fine, 1 = refused or, for check, out of date / needs attention.
 """
 import argparse
@@ -76,7 +90,11 @@ EMPTY = ("", "-", "–", "—")
 MAX_FOLLOWUPS = 2                                 # after two silent follow-ups the honest step is closing
 PENDING = ("approved", "sending", "unconfirmed", "handed-off")   # a follow-up on its way, not settled
 NO_FOLLOWUP = ("company-site", "indeed", "linkedin-easy-apply", "dou")   # a form: no thread to write in
+NOT_WANTED = re.compile(r"no[ _-]?follow[ _-]?ups?\.?", re.I)   # the whole Next step, or its part before "," or a dash
 FOLLOWUP_FOLDER = re.compile(r"_follow[-_]?up\d*$", re.I)
+REACHED = ("replied", "interview", "test-task", "offer")   # "reached" in seen.json: how far an application got
+FIT_BANDS = ((85, "fit 85-100"), (70, "fit 70-84"), (55, "fit 55-69"), (0, "fit below 55"))   # the labels of scoring.md
+NO_FIT = "fit unknown"
 
 
 def flat(text):
@@ -276,15 +294,18 @@ def expired(log):
 
 
 def sent_day(history):
-    """The day a package went out: its last "sending" before the first "sent" (the button was
-    pressed then, even when the proof came later), else the day "sent" was recorded."""
-    day = ""
+    """The day a package went out: its last "sending" before the "sent" that counts (the button was
+    pressed then, even when the proof came later), else the day "sent" was recorded. A "failed" after
+    it - a bounce, a send that did not arrive - drops that day: the next send that goes out counts."""
+    day = out = ""
     for entry in history:
         if entry.get("status") == "sending":
             day = flat(entry.get("at"))[:10]
         elif entry.get("status") == "sent":
-            return day or flat(entry.get("at"))[:10]
-    return ""
+            out = out or day or flat(entry.get("at"))[:10]
+        elif entry.get("status") == "failed":    # it did not go out: the next one that does counts
+            day = out = ""
+    return out
 
 
 def collect(root):
@@ -444,6 +465,8 @@ def check_row(row, record, entry, jobs, vacancy, today):
         problems.append(f"{row.id}: no send log - ask the user whether it was sent")
     if entry.get("outcome") and status not in (*ANSWERED, *DROPPED):
         problems.append(f"{row.id}: seen.json has an outcome ({entry['outcome']}) - set the status that fits it")
+    elif reached_of(entry) and status in SECTION_OF and status not in (*ANSWERED, *DROPPED):
+        problems.append(f"{row.id}: {status}, but seen.json says it reached {reached_of(entry)} - set the status that fits")
     elif status in ("found", "prepared", "approved") and str(entry.get("verdict")).startswith("excluded"):
         problems.append(f"{row.id}: {status}, but seen.json says {entry['verdict']}")
     twin = jobs.find(same_id(row.id), vacancy) if status == "found" and vacancy else None
@@ -485,10 +508,26 @@ def contacts(record, entry, today):
     return sorted(valid)
 
 
+def not_wanted(cell):
+    """True when a Next step cell is the user's mark "no follow-up": the whole cell, or its part before a
+    comma or a dash with spaces around it ("no follow-up, they said two weeks", "no follow-up – asked
+    Ravi"); quotation marks or emphasis around the words do not count. A sentence that only holds the
+    words ("no follow-up yet - draft one") is not the mark, and neither are the words struck out."""
+    mark = re.split(r",|\s(?:-{1,3}|[–—−])\s", cell, maxsplit=1)[0].strip("*_`\"'“”„‘’‚«» ")
+    return bool(NOT_WANTED.fullmatch(mark))
+
+
 def silence(row, record, entry, today, quiet, stale):
     """(quiet, stale, note) lines for a sent application that got no answer."""
     if not row.ok or row.status != "sent" or not record:
         return [], [], []
+    # A follow-up that is on its way is settled first: on a stale row, on an answered one, on a row without a
+    # dated contact and before a day in Due - that day says when to look at the silence again, not what
+    # became of a message.
+    if record.get("pending"):
+        status, folder = record["pending"][0]
+        return [], [], [f"{row.id}: the follow-up {folder} is {status} - settle it (ask the user; sent or "
+                         "failed) before another one is offered"]
     if row.cells[DUE] not in EMPTY:
         try:
             if not DATE.fullmatch(row.cells[DUE]):
@@ -501,14 +540,14 @@ def silence(row, record, entry, today, quiet, stale):
     if not dates:
         return [], [], []
     waited, total, followups = (today - dates[-1]).days, (today - dates[0]).days, len(dates) - 1
-    if record.get("pending"):                     # settled first, also on a stale row
-        status, folder = record["pending"][0]
-        return [], [], [f"{row.id}: the follow-up {folder} is {status} - settle it (ask the user; sent or "
-                         "failed) before another one is offered"]
+    if reached_of(entry):                         # it was answered: check_row asks for the status, and no follow-up
+        return [], [], []                         # or closing is offered - a message still out was noted above
     if total >= stale or (followups >= MAX_FOLLOWUPS and waited >= quiet):
         return [], [f"{row.id}: no answer {total} days after the application of {dates[0]} "
                     f"(follow-ups: {followups}) - offer to close it as no answer"], []
     channels = record.get("channels") or []
+    if not_wanted(row.cells[NEXT]):               # the user's own mark; "stale:" above still offers closing
+        return [], [], []
     if waited >= quiet and not (channels and all(c in NO_FOLLOWUP for c in channels)):
         return [f"{row.id}: no answer for {waited} days since {dates[-1]} "
                 f"(follow-ups: {followups} of {MAX_FOLLOWUPS}) - offer a follow-up"], [], []
@@ -584,9 +623,14 @@ def synchronise(tracker, root, days, today, quiet=10, stale=45):
 
 
 def channel_of(record, entry):
-    """How the application itself went out: the channel of its first sent package that is not a
-    follow-up, "seen.json" when only seen.json knows of it (or knows of an earlier one), else the
-    channel of a package that may have gone out (handed off, unconfirmed), else "unknown"."""
+    """How the application itself went out: "via" of the vacancy's seen.json entry when the user
+    said how it really travelled ("referral"), else the channel of its first sent package that is
+    not a follow-up, "seen.json" when only seen.json knows of it (or knows of an earlier one), else
+    the channel of a package that may have gone out (handed off, unconfirmed), else "unknown"."""
+    via = entry.get("via") if isinstance(entry.get("via"), str) else ""
+    via = re.sub(r"[\W_]+", "-", flat(via).casefold()).strip("-")[:30].rstrip("-")
+    if via:
+        return via
     packages = [p for p in (record or {}).get("packages", ()) if not FOLLOWUP_FOLDER.search(p[0])]
     went = sorted((day if DATE.fullmatch(day) else "~", name, channel) for name, channel, status, day in packages
                   if status == "sent")
@@ -598,23 +642,57 @@ def channel_of(record, entry):
     return next((c for _, c, s, _ in packages if c and s in ("handed-off", "unconfirmed", "sending")), "unknown")
 
 
+def reached_of(entry):
+    """How far an application got, as the vacancy's seen.json entry keeps it: a status of REACHED or ""."""
+    value = re.sub(r"[\s_]+", "-", flat(entry.get("reached")).strip("*_`~ ").casefold())
+    return value if value in REACHED else ""
+
+
+def fit_band(cell):
+    """The stats group of a Fit cell: its band, or NO_FIT when the cell does not start with a score of 0-100
+    ("86", "86 · strong", "**86**")."""
+    found = re.match(r"(\d{1,3})(?!\d)", cell.strip("*_`~ "))
+    if not found or int(found.group(1)) > 100:
+        return NO_FIT
+    return next(name for floor, name in FIT_BANDS if int(found.group(1)) >= floor)
+
+
 def funnel(tracker, records, entries):
-    """The stats lines: per channel, per source (most sent first) and in total."""
-    groups, counted = {}, set()
+    """The stats lines: per channel, per source (most sent first), per band of the Fit column
+    (only when a counted row has a score; without the rows of the channel "inbound") and in total."""
+    groups, counted, bands = {}, set(), []
+
+    def add(group, counts):
+        groups[group] = [a + b for a, b in zip(groups.get(group, (0,) * 5), counts)]
+
     for row in tracker.rows():
         name, status = same_id(row.id), row.status
         record, entry = records.get(name), entries.get(name, ("", {}))[1]
         recorded = "sent" in (record or {}).get("logs", ()) or bool(flat(entry.get("applied")))
-        if (name and name in counted) or not (status in AFTER_SENDING or (status == "closed" and recorded)):
+        reached = reached_of(entry)
+        if (name and name in counted) or not (status in AFTER_SENDING or (status == "closed" and (recorded or reached))):
             continue
         counted.add(name)
         source = flat(row.id.split(":", 1)[0]).casefold() if ":" in row.id else ""
-        counts = (1, status in ANSWERED, status in ("interview", "test-task", "offer"), status == "offer",
-                  status == "rejected")
-        for group in (f"channel {channel_of(record, entry)}", f"source {source or 'unknown'}", "total"):
-            groups[group] = [a + b for a, b in zip(groups.get(group, (0,) * 5), counts)]
+        stages = {status, reached}                # where the row is now, and how far it got before
+        counts = (1, bool(stages & set(ANSWERED)), bool(stages & {"interview", "test-task", "offer"}),
+                  "offer" in stages, status == "rejected")
+        channel = channel_of(record, entry)
+        for group in (f"channel {channel}", f"source {source or 'unknown'}", "total"):
+            add(group, counts)
+        if channel != "inbound":                  # they wrote first: the score did not choose this row
+            bands.append((fit_band(row.cells[FIT]), counts))
+    if any(band != NO_FIT for band, _ in bands):
+        for band, counts in bands:
+            add(band, counts)
+
+    def most_sent_first(prefix):
+        return sorted((g for g in groups if g.startswith(prefix)), key=lambda g: (-groups[g][0], g))
+
+    order = (most_sent_first("channel ") + most_sent_first("source ")
+             + [band for band in (*(name for _, name in FIT_BANDS), NO_FIT) if band in groups] + ["total"])
     lines = []
-    for group in sorted(set(groups) - {"total"}, key=lambda g: (g.startswith("source "), -groups[g][0], g)) + ["total"]:
+    for group in order:
         sent, answered, interviews, offers, rejected = groups.get(group, (0,) * 5)
         rate = f"{(200 * answered + sent) // (2 * sent)}%" if sent else "-"
         lines.append(f"{group}: sent {sent}, answered {answered} ({rate}), interviews {interviews}, offers {offers}, "

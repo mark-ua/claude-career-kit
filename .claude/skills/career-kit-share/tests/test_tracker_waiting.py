@@ -37,6 +37,22 @@ class Waiting(base.TrackerCase):
         self.assertEqual(stale, [f"stale: {KEY}: no answer 45 days after the application of {day(45)} (follow-ups: 0) "
                                  "- offer to close it as no answer"])
 
+    def test_a_bounce_and_a_new_send_count_from_the_new_send(self):
+        """A package that bounced and went out again from the same folder waits from the second send: the
+        quiet: line does not count from the day of the send that failed (an independent review of 2.18)."""
+        p = base.Project(self)
+        history = (base.sent_history(13) + [{"at": f"{day(13)}T10:00:00", "status": "failed", "reason": "bounced"}]
+                   + base.sent_history(0))
+        p.folder(FOLDER, KEY, "gmail", status="sent", history=history)
+        p.seen(KEY, first_seen=day(14), applied=day(0), pack=FOLDER)
+        result = self.ok(p.sync())
+        self.assertEqual((lines(result, "quiet:"), lines(result, "stale:")), ([], []))
+        p.folder(FOLDER, KEY, "gmail", status="sent", history=base.sent_history(13))   # no bounce: 13 days of quiet
+        self.assertEqual(len(lines(self.ok(p.sync()), "quiet:")), 1)
+        later = [{"at": f"{day(0)}T09:06:00", "status": "sent", "evidence": "user reported"}]   # no "sending" after it
+        p.folder(FOLDER, KEY, "gmail", status="sent", history=base.sent_history(13) + history[3:4] + later)
+        self.assertEqual(lines(self.ok(p.sync()), "quiet:"), [])
+
     def test_quiet_and_stale_options_move_the_limits(self):
         """--quiet and --stale set the two limits in days."""
         self.assertEqual(self.waiting(2, args=("--quiet", "3"))[:2], ([], []))
@@ -63,6 +79,45 @@ class Waiting(base.TrackerCase):
         self.assertEqual(lines(result, "due:"), [f"due: {KEY}: look again ({day(0)})"])
         quiet, stale, _ = self.waiting(50, due=day(0))
         self.assertEqual((len(quiet), len(stale)), (0, 1))
+
+    def marked(self, ago, step):
+        """(quiet lines, stale lines) for one application sent `ago` days back whose Next step reads `step`."""
+        p = base.Project(self)
+        p.sent(ago)
+        self.ok(p.sync())
+        p.set_cells(KEY, step=step)
+        result = self.ok(p.sync())
+        return lines(result, "quiet:"), lines(result, "stale:")
+
+    def test_no_follow_up_as_the_next_step_silences_quiet(self):
+        """The user's own mark: Next step is the words "no follow-up" - alone, or followed by a note after a
+        comma or after a hyphen, hyphens or a dash with spaces around them; quotation marks around the words
+        do not count. No follow-up is offered for that row, with or without a Due date."""
+        for step in ("no follow-up", "No follow-up", "no followup", "no follow up", "NO FOLLOW-UPS, they said two weeks",
+                     "no follow-up - the user decided", "**no follow-up**", "no follow-up.", "no follow-up, see the call",
+                     "no follow-up – asked Ravi for a referral", "no follow-up — wait for the contact",
+                     "no follow-up -- asked Ravi", "no follow-up − asked Ravi", '"no follow-up"',
+                     "“no follow-up”, wait for Ravi", "no follow-up --- asked Ravi", "‘no follow-up’", "„no follow-up“"):
+            with self.subTest(step=step):
+                self.assertEqual(self.marked(12, step), ([], []))
+
+    def test_other_words_about_a_follow_up_silence_nothing(self):
+        """A sentence that only holds the words, or goes on after them, keeps the line: "no follow-up yet"
+        says that one is still due."""
+        for step in ("-", "follow-up sent by hand", "ask whether a follow-up is welcome", "piano follow-up", "no-reply mailbox",
+                     "keine Nachfrage", "no follow-up yet - draft one", "no follow-up sent so far", "wait - no follow-up",
+                     "there was no follow-up", "no follow-up needed", "no follow-up (yet)", "no follow-up? ask the user",
+                     "no follow-up-email sent yet", "no follow-up: none was sent", "2026-01-15: no follow-up",
+                     "no follow-up until Ravi answers", "no follow-up (referral)", "no follow-up–yet", "wait – no follow-up",
+                     "no follow-up –yet", "no follow-up– yet", "~~no follow-up~~", "no follow-up ---- yet"):
+            with self.subTest(step=step):
+                quiet, stale = self.marked(12, step)
+                self.assertEqual((len(quiet), stale), (1, []))
+
+    def test_no_follow_up_does_not_stop_the_offer_to_close(self):
+        """The mark silences the follow-up, not the end: a stale row is still offered for closing."""
+        quiet, stale = self.marked(45, "no follow-up")
+        self.assertEqual((quiet, len(stale)), ([], 1))
 
     def test_a_due_date_in_another_form_is_reported_and_silences_nothing(self):
         """Due is YYYY-MM-DD or "-": another form is reported and the clock keeps running."""
@@ -194,6 +249,54 @@ class Waiting(base.TrackerCase):
                 self.assertEqual(lines(result, "note:"),
                                  [f"note: {KEY}: the follow-up {FOLDER}_followup is {status} - settle it (ask the user; "
                                   "sent or failed) before another one is offered"])
+
+    def test_a_day_in_due_does_not_hide_a_follow_up_on_its_way(self):
+        """Due holds a day that is still ahead: no follow-up and no closing is offered before it. What became of
+        a follow-up that is on its way is another question - its note stays, for each state of the folder, with
+        an answer in seen.json and without one, in check and in sync (found in a second review of the 2.18
+        preview). A settled folder gives no note."""
+        for status in ("sending", "unconfirmed", "handed-off", "approved"):
+            for answer in (None, "interview"):
+                with self.subTest(status=status, reached=answer):
+                    p = base.Project(self)
+                    p.sent(50)
+                    p.folder(FOLDER + "_followup", status=status, repeat="follow-up", approval={"at": moment(2), "code": "abc123"})
+                    self.ok(p.sync())                         # the row is in the tracker now
+                    if answer:
+                        p.entries[KEY]["reached"] = answer
+                        p.save_seen()
+                    p.set_cells(KEY, step="wait", due=day(-3))
+                    for result in (p.check(), p.sync()):
+                        self.assertNotIn("Traceback", result.stderr)
+                        self.assertEqual(lines(result, "quiet:") + lines(result, "stale:"), [])
+                        self.assertEqual(lines(result, "note:"),
+                                         [f"note: {KEY}: the follow-up {FOLDER}_followup is {status} - settle it (ask the "
+                                          "user; sent or failed) before another one is offered"])
+        p = base.Project(self)
+        p.sent(50)
+        p.folder(FOLDER + "_followup", status="handed-off", repeat="follow-up")
+        self.ok(p.sync())
+        p.set_cells(KEY, step="wait", due=day(-3))
+        self.assertEqual(len(lines(self.ok(p.sync()), "note:")), 1)
+        p.folder(FOLDER + "_followup", status="failed", repeat="follow-up")    # settled: the day in Due is all that counts
+        result = self.ok(p.sync())
+        self.assertEqual(lines(result, "note:") + lines(result, "quiet:") + lines(result, "stale:"), [])
+
+    def test_a_follow_up_on_its_way_is_noted_on_a_row_without_a_dated_contact(self):
+        """"applied" in seen.json is a word and no date: the row has no contact to count the days from, so no
+        follow-up and no closing is offered for it. A follow-up folder that is on its way gets its note all the
+        same - until 2.18 the note needed a dated contact."""
+        p = base.Project(self)
+        p.seen(first_seen=day(20), applied="yes")
+        result = self.ok(p.sync())
+        self.assertEqual(p.cell(KEY, base.STATUS), "sent")
+        self.assertEqual(lines(result, "quiet:") + lines(result, "stale:") + lines(result, "note:"), [])
+        followup = f"{day(1)}_northwind_design_followup"
+        p.folder(followup, status="handed-off", repeat="follow-up")
+        for result in (p.check(), p.sync()):
+            self.assertEqual(lines(result, "quiet:") + lines(result, "stale:"), [])
+            self.assertEqual(lines(result, "note:"), [f"note: {KEY}: the follow-up {followup} is handed-off - settle it (ask the "
+                                                      "user; sent or failed) before another one is offered"])
 
     def test_an_approval_older_than_a_day_no_longer_holds_the_row_back(self):
         """A follow-up approved more than a day ago is a draft again: the quiet: line returns, no note:."""

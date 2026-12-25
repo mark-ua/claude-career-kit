@@ -12,6 +12,9 @@ user reads ten good links instead of three hundred postings.
 A short, honest list is the product. Zero strong matches on a given day is a normal
 result - say so rather than padding the list with weak ones.
 
+A board-list run ("Board-list run" below), also an unattended one: read
+`references/board-list.md` in full before its first step; if it cannot be read, say so and stop.
+
 ## Ground rules
 
 - **Source of truth.** `career/candidate.md` (target roles, search preferences, hard
@@ -72,6 +75,29 @@ From the request, otherwise defaults:
 - **Queries:** built from the target titles and core keywords in `candidate.md`;
   extra keywords from the request are added.
 
+## Budget
+
+Per run, across all boards and regions together: at most 20 search-result pages and about
+25 full descriptions; on LinkedIn at most 2 location scopes and 2 pages of posts. Watch-list
+boards are not counted as pages (one request for a board's list, one per page where the
+system pages: SmartRecruiters, Rippling); their descriptions count. When
+`candidate.md` sets lower limits, pauses between actions or a usage log for a site, they
+apply (also to other sessions of the same day): read the log before opening the site, write
+to it after, and wait the pauses between browser calls with the browser's own wait action,
+drawing each random pause anew. Spend the page
+budget on the queries and boards that produced results last time (see the previous run
+notes), then prioritize descriptions by card title and company. Everything that survived the
+pre-filter but was not read goes under "Not read this run" and into `seen.json` as
+`unread: budget`. The budget is per run; how many scheduled runs a day: see
+"Scheduled run".
+
+Regions share the budget. An interactive run divides the 20 pages among all listed entries,
+evenly, the remainder to the first ones in the list (six entries: 4, 4, 3, 3, 3, 3); a
+scheduled run among its 2-3. Descriptions are not divided: the strongest cards of all
+regions are read first, but every region with cards gets at least 2. A national board's
+list page and a remote board's request count as result pages. The caps above do not grow
+with the list.
+
 ## Workflow
 
 ### 1. Load context
@@ -85,6 +111,12 @@ applied (date, channel, address), what was rejected, what they turned down and w
 waits in the tracker, and what closed too early. Read the reasons: they say what the user
 does not want. An `attention:` line means that the history is incomplete - continue, and
 quote it in the run notes.
+
+In a conversation, when `candidate.md` sets scheduled runs and the newest report of a
+scheduled run - its second line carries a `Regions <s>-<e>/<K>:` token or, for a prompt
+that names its regions, `Regions: <names> (fixed)` ("Scheduled run") - is older than the
+schedule in `candidate.md` explains (a weekday search has no report on Sunday), say so
+first: the schedule may have stopped (a closed app, a question that nobody answered).
 
 From all this build:
 
@@ -143,7 +175,8 @@ If the same job appears on several boards, keep one entry and list the other lin
 
 ### 4. Filter and score
 
-Read `references/scoring.md`. Apply hard filters first, then score 0-100 and label.
+Read `references/scoring.md`. Apply hard filters first - its posting check is one of
+them - then score 0-100 and label.
 Eligibility that cannot be confirmed from the text is flagged "needs checking" - it
 is not guessed in either direction. Each vacancy that is shown gets its region: the first
 entry of the list it is open in (`references/scoring.md`, "Eligibility per region").
@@ -218,7 +251,15 @@ Rules for the table:
 - Every row has a working direct link. No link, no row.
 - "Why it fits · risks" is concrete: the two strongest matches and the main gap or
   doubt. Earlier contact with the company comes first: "in contact: applied <date> via
-  <channel> for <role>".
+  <channel> for <role>"; then, in a conversation only, "contacts: N" when the user keeps
+  a contacts file and `contacts.py count --cards <the cards file>` finds people they know
+  there - "similar name: M" as the script prints it (people under a similar name that may
+  be another employer), never added to N; a line stands for every card that spells that
+  company in other words (`.claude/skills/career-apply/references/warm-path.md`). Say
+  before the first such call that what the script prints goes to the agent's provider, and
+  tell the user each `note:` line at the end of its output - and an `attention:` line in
+  place of the numbers: the file cannot answer then, which is no "0"; an unattended run
+  does not call that script. "former employer" for a company in the master resume that the user left.
 - "Already handled" lists only postings that turned up in this run and were left out
   because of the history, so that the user can correct it.
 
@@ -245,8 +286,8 @@ lowercase prefix from its domain, the same on every run and not yet used in the 
   security check, page error). **Never mark an unread card as anything else**: it
   must come back on the next run.
 
-Keep the other fields of an existing entry (`pack`, `applied`, `outcome`, `followed_up`):
-they are written by `career-resume-tailor` and `career-apply`. Other runs write this file
+Keep the other fields of an existing entry (`pack`, `applied`, `outcome`, `followed_up`,
+`reached`, `via`): they are written by `career-resume-tailor` and `career-apply`. Other runs write this file
 too, so read it again right before writing and change only your own entries (a script
 that loads, updates and saves the file in one go, not a rewrite from memory).
 
@@ -258,8 +299,8 @@ A LinkedIn post is keyed `linkedin:<id of the post>`.
 
 When the entries are written, run `tracker.py sync` (`career-apply`, "Scripts"), also in
 an unattended run: vacancies that wait for a decision get a row in
-`career/applications/tracker.md`. Unattended, its `attention:` and `due:` lines or its
-refusal go into the run notes and the file is left alone; `quiet:` and `stale:` lines go
+`career/applications/tracker.md`. Unattended, its `attention:`, `due:` and `note:` lines or
+its refusal go into the run notes and the file is left alone; `quiet:` and `stale:` lines go
 there as two counts (applications waiting for a follow-up, ones to close) - follow-ups
 are drafted only in a conversation with the user (`career-apply`, "Waiting for an
 answer"). When the user turns a vacancy down, set its row to `skipped` with the reason.
@@ -270,8 +311,10 @@ Close with a two-line suggestion: which 1-3 vacancies are worth an application f
 and that the user can answer with the numbers to apply to: `career-apply` prepares the
 resume, cover letter and prep for each, shows them, and sends them after a yes.
 `career-resume-tailor` with the link only prepares the files. If the run revealed a recurring
-gap (the same missing skill in many must-haves), mention it once. In an unattended run
-nothing follows the report.
+gap (the same missing skill in many must-haves), mention it once. When more than 20
+vacancies wait for a decision in the tracker, offer to go through them: pick, skip with a
+reason, or skip all below a fit that the user names. In an unattended run nothing follows
+the report.
 
 ## History
 
@@ -293,7 +336,7 @@ key. Each output line starts with what to do:
 | `skip` | this posting is known: in `seen.json` or in the tracker | nothing |
 | `retry` | `unread` so far | read it while it is inside the freshness window |
 | `applied` | same job, already applied to or handed off (another board or a new ID) | `excluded: already applied`, "Already handled" |
-| `rejected` | same job, ended with a rejection | `excluded: rejected before`, "Already handled" |
+| `rejected` | same job, ended with a rejection | `excluded: rejected before`, "Already handled"; if the line gives a day from which the user may apply again and that day has come, "Needs checking" with their old answer quoted |
 | `declined` | the user turned the same job down | exclude with the recorded reason, "Already handled"; if the posting now clearly removes that reason (it was the travel, and now there is none), "Needs checking" with the old reason quoted |
 | `tracked` | the same job is in the tracker under another ID | do not list it again; add the link to that row's report line or the run notes |
 | `seen` | the same job was read on another board | its verdict holds unless the card shows a difference that matters; `recommended` or `needs-checking`: add the second link only |
@@ -310,11 +353,11 @@ card as `new` and say so in the run notes.
 
 ## Scheduled run
 
-A scheduled task only starts this skill; it holds no copy of the user's data, so that
-`candidate.md`, the tracker and the logs stay the only source. Its prompt needs no more
-than: work in the kit's folder, run `career-job-hunt` unattended for the boards and regions
-in `candidate.md` with a window of 2-3 days (posts: 7, see `references/sources.md`), send
-nothing. In such a run:
+A scheduled task (SCHEDULE in AGENTS.md) only starts this skill; it holds no copy of the
+user's data, so that `candidate.md`, the tracker and the logs stay the only source. Its
+prompt needs no more than: work in the kit's folder, run `career-job-hunt` unattended for
+the boards and regions in `candidate.md` with a window of 2-3 days (posts: 7, see
+`references/sources.md`), send nothing. In such a run:
 
 - nobody can answer: no questions, no waiting. A sign-in page, CAPTCHA or security check
   ends that board for this run; say which page the user has to open;
@@ -346,6 +389,13 @@ nothing. In such a run:
   of the same day may narrow the window to "since the earlier run" for the boards and
   regions that run covered, and keeps the full window for a board or region it could not
   reach;
+- standing lines are said once: an `attention:` or `due:` line is new until an earlier
+  scheduled report has held the same words in full - another date, step or problem of the
+  same row is a new line; a new line goes into the run notes in full, the others into one line for
+  each kind with their row IDs ("due, standing since the report of <date>: <IDs>"). After
+  three scheduled runs in a row without a recommended vacancy say once that the search
+  brings nothing new and what could widen it (a region, a board, a title, the watch list);
+  the user decides;
 - the last message is short: counts, the regions of this run and the next ones, the top
   1-3 new vacancies with links and earlier
   contact, due dates and `attention:` lines, how many applications wait for a follow-up
@@ -421,68 +471,13 @@ A pulse run:
 ## Board-list run
 
 A list of employers worth watching can be far longer than the hourly watch list should
-carry - for example every company of a region that has a public job board
-(`references/sources.md`, "Finding more company boards", says where such lists come from).
-When `candidate.md` has an entry for such a list (the boards file, the remote boards,
-the report prefix, a letter for its row numbers - `B` by default, another one for each
-further list - and how often), a board-list run reads it, usually once a day as a
-scheduled task. Like the pulse it needs no browser and no account.
-
-```bash
-<py> .claude/skills/career-job-hunt/scripts/pulse.py --boards <boards file> --no-feeds --no-state --cards <scratch folder>/board-cards.json
-```
-
-The boards file is a JSON list of `{"name", "system", "slug"}` - the fields of a watch-list
-line, plus an optional `"company"`: the employer's name as it writes it, which the cards carry
-instead of the short `name`, so that `history.py` matches them with earlier rows - or `{"title_words": [...], "skip_words": [...], "boards": [...]}`; without its own
-title words the watch list's apply. The script reads Ashby, Lever, Greenhouse, Workable,
-Recruitee, Personio, HiBob, Screenloop, SmartRecruiters, Teamtailor, Breezy, Comeet, BambooHR,
-Rippling and Pinpoint boards (endpoints in `references/sources.md`, "Watch list"); a board of
-another system (Workday, for example) is named once in a `note:` line and left out - read it by
-hand or drop it from the file. A board-list run:
-
-1. Run the script, then read the remote boards that the entry names (`references/sources.md`,
-   "Remote boards"): one plain request per board and query, newest first, postings since the
-   previous report with the same prefix (at most 3 days), titles matching the title words.
-   Put those cards through `history.py match` too. "HISTORY FAILED": as in the pulse, step 2.
-2. Pre-filter on the card: a job tied to a country, city or office where the candidate cannot
-   work (on-site, hybrid, "Remote - United States") is recorded `excluded: location <where>`
-   without reading. The first run on a new list sees every open job of every board, and most
-   go this way; later runs see only what is new.
-3. The rest: steps 3-6 of a full run (read, filter, score, vacancy files, `seen.json`), then
-   `tracker.py sync`. About 25 descriptions per run; more are `unread: budget` and the next
-   board-list run reads them first. Eligibility is read on the posting, as for the watch list.
-4. Report: `career/job-search/<prefix>-<YYYY-MM-DD>.md` with the sections of a full report;
-   the second line starts with "Scheduled run" and says how many boards were read, open jobs,
-   matching titles and new cards. Row numbers carry the entry's letter (`B1`, `B2`, ...), so
-   that they never clash with a full report or the pulse. A board that failed goes into the
-   run notes with its error; a slug that fails on three runs in a row is named as a candidate
-   for removal from the boards file (the user decides).
-5. Notify as the pulse does (step 6), with the row's own number.
-6. Never a browser, a sign-in, an application, a message or any other send.
-
-## Budget
-
-Per run, across all boards and regions together: at most 20 search-result pages and about
-25 full descriptions; on LinkedIn at most 2 location scopes and 2 pages of posts. Watch-list
-boards are not counted as pages (one request for a board's list, one per page where the
-system pages: SmartRecruiters, Rippling); their descriptions count. When
-`candidate.md` sets lower limits, pauses between actions or a usage log for a site, they
-apply (also to other sessions of the same day): read the log before opening the site, write
-to it after, and wait the pauses between browser calls with the browser's own wait action,
-drawing each random pause anew. Spend the page
-budget on the queries and boards that produced results last time (see the previous run
-notes), then prioritize descriptions by card title and company. Everything that survived the
-pre-filter but was not read goes under "Not read this run" and into `seen.json` as
-`unread: budget`. The budget is per run; how many scheduled runs a day: see
-"Scheduled run".
-
-Regions share the budget. An interactive run divides the 20 pages among all listed entries,
-evenly, the remainder to the first ones in the list (six entries: 4, 4, 3, 3, 3, 3); a
-scheduled run among its 2-3. Descriptions are not divided: the strongest cards of all
-regions are read first, but every region with cards gets at least 2. A national board's
-list page and a remote board's request count as result pages. The caps above do not grow
-with the list.
+carry. When `candidate.md` has an entry for such a list (the boards file, the remote
+boards, the report prefix, a letter for its row numbers - `B` by default - and how often),
+a board-list run reads it, usually once a day as a scheduled task, without a browser and
+without an account. Before its first step read `references/board-list.md` completely: the
+command, the boards file, the six steps and the report `<prefix>-<YYYY-MM-DD>.md`, whose
+rows are numbered `B1`, `B2`, ... Like the pulse, a board-list run never opens a browser,
+signs in, applies, messages or sends anything.
 
 ## References
 
@@ -490,6 +485,8 @@ with the list.
   the national boards of each region, and the words that open or close a posting for it
 - `references/sources.md` - search URLs, filters and quirks for LinkedIn, Indeed,
   DOU, Djinni, the remote boards, and how to read the company job boards of a watch list
-- `references/scoring.md` - hard filters and eligibility per region, scoring rubric, labels
+- `references/scoring.md` - hard filters and eligibility per region, the posting check
+  (no vacancy behind an ad, signs of fraud), scoring rubric, labels
+- `references/board-list.md` - a board-list run: the command, the boards file, the steps
 
 End of career-job-hunt.

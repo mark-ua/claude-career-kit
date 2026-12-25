@@ -94,6 +94,7 @@ def publish(repo, number, tag=True):
         for base in (".claude", ".agents"):
             write(repo, f"{base}/skills/{skill}/SKILL.md", f"{skill} {number}\n")
     write(repo, ".gitignore", "career/*\n!career/.gitkeep\n*.local\n")
+    write(repo, ".gitattributes", "* text=auto eol=lf\n")     # as in the kit: also with core.autocrlf (Git for Windows)
     write(repo, "career/.gitkeep", "")
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", number)
@@ -461,6 +462,53 @@ class State(UpdateCase):
         self.assertTrue(state.is_symlink())
         self.assertEqual(other.read_text(encoding="utf-8"), '{"enabled": false}')
 
+    def test_a_state_file_that_is_open_elsewhere_for_a_moment_costs_nothing(self):
+        """Windows: a virus scanner looks into the file right after it was written."""
+        replace, sleep, failed, waited = os.replace, time.sleep, [], []
+
+        def busy(source, target):
+            if len(failed) < 5 and Path(target).name == ".kit-update.json":
+                failed.append(target)
+                raise PermissionError("open elsewhere")
+            return replace(source, target)
+
+        def pause(seconds):                           # subprocess waits with it too, for less
+            waited.append(seconds) if seconds == 0.3 else sleep(seconds)
+        with mock.patch.object(U.os, "replace", busy), mock.patch.object(U.time, "sleep", pause):
+            self.offer(can_install=True)
+        self.assertEqual((len(failed), len(waited)), (5, 5))
+        self.assertEqual(self.state()["offer"]["tag"], "v2.10.0")
+
+    def test_the_note_of_an_installation_is_on_the_disk_before_git_changes_a_file(self):
+        """A power cut right after the first file would take a note that is only in the system's memory. A disk that
+        does not know the call is no reason to stop."""
+        answer, sync, run, seen = self.offer(can_install=True), os.fsync, U.git, []
+        career = self.kit / "career"
+
+        def synced(descriptor):
+            seen.extend("note" for path in career.glob(".kit-update.json.*")
+                        if os.path.samestat(path.stat(), os.fstat(descriptor)) and b"began" in path.read_bytes())
+            return sync(descriptor)
+
+        def asked(root, *args, **kw):
+            seen.extend(["merge"] if args[0] == "merge" else [])
+            return run(root, *args, **kw)
+        with mock.patch.object(U.os, "fsync", synced), mock.patch.object(U, "git", asked):
+            self.assertEqual(self.install(answer)["state"], "installed")
+        self.assertEqual(seen, ["note", "merge"])
+        with mock.patch.object(U.os, "fsync", side_effect=OSError(errno.EINVAL, "no such call here")):
+            self.assertEqual(self.run_kit("--check", "--now")["state"], "current")
+
+    def test_a_disk_that_says_only_at_the_sync_that_it_is_full_keeps_the_old_state(self):
+        """A network disk may say it once, and not again when the file is closed: the new file is empty then."""
+        self.run_kit("--skip", "v2.10.0")
+        career, before = self.kit / "career", self.state()
+        for code in (errno.ENOSPC, errno.EIO, getattr(errno, "EDQUOT", errno.ENOSPC)):
+            with self.subTest(code=code), mock.patch.object(U.os, "fsync", side_effect=OSError(code, "no room")):
+                self.assertEqual(self.run_kit("--disable", code=1)["state"], "refused")
+                self.assertEqual(self.state(), before)
+                self.assertEqual([path.name for path in career.glob(".kit-update.json.*")], [])
+
     def test_a_version_is_told_today_even_when_only_the_offer_cannot_be_saved(self):
         """The day's request is spent by then: silence would hide the version until tomorrow."""
         state, replace = self.kit / "career" / ".kit-update.json", os.replace
@@ -692,8 +740,58 @@ class Install(UpdateCase):
                 result = self.install(answer, code=1)
                 self.assertRegex(result["reason"], "not finished|shallow|git check failed")
                 path.unlink()
-        git(self.kit, "worktree", "add", "-q", "-b", "side", str(self.kit.parent / "side"))
-        self.refused(answer, "several worktrees")
+        run = U.git
+        for name, word in (("Main", "Another worktree"), ("mainline", "")):     # one place for both where case is ignored
+            listed = f"worktree /a\nbranch refs/heads/main\n\nworktree /b\nbranch refs/heads/{name}\n"
+            with self.subTest(name=name), mock.patch.object(
+                    U, "git", lambda root, *args, **kw: listed if args[0] == "worktree" else run(root, *args, **kw)):
+                self.assertIn(word, self.run_kit("--check", "--now").get("why_not", ""))
+        answer = self.run_kit("--check", "--now")
+        side = self.kit.parent / "side"               # as an agent makes one for a session of its own, and leaves it
+        git(self.kit, "worktree", "add", "-q", "--force", str(side), "main")
+        self.refused(answer, "Another worktree of this clone is on the branch main too")
+        git(side, "switch", "-qc", "side")
+        self.assertEqual(self.install(answer)["state"], "installed")
+        self.assertEqual((git(side, "rev-parse", "HEAD"), git(side, "status", "--porcelain")), (self.old, ""),
+                         "the other worktree is as it was")
+
+    def test_a_git_that_is_too_old_is_told_with_the_notice(self):
+        run = U.git
+        for said, enough in (("git version 2.30.9", False), ("git version 2.9.5", False), ("git version 2.31.0", True),
+                             ("git version 2.56.1.windows.2", True), ("git version 3.0.0", True), ("git version next", True)):
+            with self.subTest(said=said), mock.patch.object(
+                    U, "git", lambda root, *args, **kw: said if args == ("version",) else run(root, *args, **kw)):
+                answer = self.run_kit("--check", "--now")
+                self.assertEqual(answer["can_install"], enough, answer.get("why_not"))
+                if not enough:
+                    self.assertEqual(answer["why_not"], "Installing needs Git 2.31 or newer.")
+
+    def test_after_it_the_clone_looks_as_after_git_pull(self):
+        """Else git status says that main is ahead of origin/main, and advises a push."""
+        self.assertEqual(self.install(self.offer(can_install=True))["state"], "installed")
+        self.assertEqual(git(self.kit, "status", "--short", "--branch"), "## main...origin/main")
+        publish(self.repo, "2.11.0")
+        self.published.update(id=8, tag="v2.11.0")
+        answer = self.run_kit("--check", "--now")
+        publish(self.repo, "2.12.0")
+        git(self.kit, "fetch", "-q", "origin")        # the user looked at a later one meanwhile: that stays
+        seen = git(self.kit, "rev-parse", "origin/main")
+        self.assertEqual(self.install(answer)["state"], "installed")
+        self.assertEqual(git(self.kit, "rev-parse", "origin/main"), seen)
+        self.assertEqual(git(self.kit, "status", "--short", "--branch"), "## main...origin/main [behind 1]")
+
+    def test_where_origin_main_cannot_be_moved_the_version_is_installed_all_the_same(self):
+        answer, run = self.offer(can_install=True), U.git
+
+        def closed(root, *args, **kw):
+            if args[:2] == ("update-ref", "refs/remotes/origin/main"):
+                raise U.subprocess.TimeoutExpired("git", 8)
+            return run(root, *args, **kw)
+        with mock.patch.object(U, "git", closed):
+            told = self.install(answer)
+        self.assertEqual(told["state"], "installed")
+        self.assertNotIn("Also tell them", told["do"])
+        self.assertNotIn("offer", self.state())
 
     def test_commits_of_the_users_own_are_never_merged(self):
         write(self.kit, "README.md", "mine\n")
@@ -707,6 +805,30 @@ class Install(UpdateCase):
         write(self.kit, ".git/info/exclude", "new.txt\n")
         self.refused(self.run_kit("--check", "--now"), "A file that git does not know")
         self.assertEqual(mine.read_bytes(), b"mine")
+
+    def test_a_file_of_the_user_in_the_place_of_a_new_folder_is_named_as_that(self):
+        """Before git is asked. A file of the kit that became a folder is no such file."""
+        write(self.repo, "docs/sub/guide.md", "a guide\n")
+        publish(self.repo, "2.11.0")
+        self.published.update(id=8, tag="v2.11.0")
+        for name in ("docs", "docs/sub"):
+            mine = write(self.kit, name, "mine")
+            with self.subTest(name=name), mock.patch.object(U, "hold_outbox", side_effect=AssertionError("too late")):
+                self.refused(self.run_kit("--check", "--now"),
+                             "A file that git does not know is where the release puts a new one")
+                self.assertEqual(mine.read_bytes(), b"mine")
+            mine.unlink()
+        self.assertEqual(self.install(self.run_kit("--check", "--now"))["state"], "installed")
+        write(self.repo, "MORE", "a guide\n")
+        publish(self.repo, "2.12.0")
+        self.published.update(id=9, tag="v2.12.0")
+        self.assertEqual(self.install(self.run_kit("--check", "--now"))["state"], "installed")
+        (self.repo / "MORE").unlink()                 # where the disk ignores case, that name leads to the same place
+        write(self.repo, "more/deep/guide.md", "a guide\n")
+        publish(self.repo, "2.13.0")
+        self.published.update(id=10, tag="v2.13.0")
+        self.assertEqual(self.install(self.run_kit("--check", "--now"))["state"], "installed")
+        self.assertEqual((self.kit / "more/deep/guide.md").read_bytes(), b"a guide\n")
 
     def test_a_release_that_is_not_whole_or_reaches_too_far(self):
         def broken(name, change, word):
@@ -1009,9 +1131,10 @@ class Around(UpdateCase):
             self.assertIn("untracked or ignored", cost)
             self.assertTrue(told["do"].startswith("Stop kit work. "))
             self.assertIn("let them back up what they want to keep", cost)
-            self.assertIn(f".git/refs/heads/main.lock goes first): to finish, git reset --hard {answer['commit']}; to go back, "
-                          f"the same command and then git reset --hard {self.old}. Then run kit_update.py --check, before "
-                          "anything of theirs is put back, and ask them to start a new chat.", ways)
+            self.assertIn(f".git/refs/heads/main.lock or {U.MARKER} goes first): to finish, git reset --hard "
+                          f"{answer['commit']}; to go back, the same command and then git reset --hard {self.old}. Then run "
+                          "kit_update.py --check, before anything of theirs is put back, and ask them to start a new chat.",
+                          ways)
         self.assertEqual(self.github.call_count, 2, "the offer and the installation, nothing since")
         marker.unlink()
         git(self.kit, "reset", "--hard", answer["commit"])
@@ -1021,6 +1144,132 @@ class Around(UpdateCase):
         git(self.kit, "reset", "--hard", self.old)
         self.assertFalse(git(self.kit, "status", "--porcelain"), "nothing of the new version is left")
         self.assertEqual(self.install(self.run_kit("--check", "--now"))["state"], "installed")
+
+    def test_where_the_new_version_is_gone_only_the_way_back_is_named(self):
+        """git gc throws away what no branch holds: git reset --hard with that commit would do nothing. What only the
+        new version has stays on the way back, and is told as what stops a later installation."""
+        answer = self.half("AGENTS.md")
+        git(self.kit, "gc", "--quiet", "--prune=now")
+        gone = subprocess.run(["git", "cat-file", "-e", answer["commit"]], cwd=self.kit, capture_output=True).returncode
+        self.assertTrue(gone, "git gc has thrown it away")
+        told = self.run_kit("--check")
+        self.assertEqual(told, {"state": "unfinished", "do": U.way_out(self.old, answer["commit"], there=False)})
+        self.assertNotIn(answer["commit"], told["do"])
+        for words in ("Stop kit work. ", "so there is one way: back. Show them git status and ask: go back?",
+                      "changes of their own to files of the kit are lost; let them back up what they want to keep. Only after "
+                      f"their yes, and once no git and no application command runs (", f"{U.MARKER} goes first): git reset "
+                      f"--hard {self.old}. Files that only the new version has stay, and stop a later installation: show "
+                      "git status -uall and ask which of them to delete, files of their own can be among them.",
+                      "Then run kit_update.py --check, before anything of theirs is put back"):
+            self.assertIn(words, told["do"])
+        git(self.kit, "reset", "--hard", self.old)
+        self.assertEqual(self.run_kit("--check")["state"], "quiet")
+        self.assertEqual(git(self.kit, "status", "--porcelain"), "?? new.txt")
+        self.refused(self.run_kit("--check", "--now"), "A file that git does not know is where the release puts a new one")
+        (self.kit / "new.txt").unlink()
+        self.assertEqual(self.install(self.run_kit("--check", "--now"))["state"], "installed")
+
+    def test_a_git_that_does_not_answer_does_not_say_that_the_new_version_is_gone(self):
+        answer, run = self.half(), U.git
+        for error in (U.subprocess.TimeoutExpired("git", 8), OSError(errno.EAGAIN, "no more processes")):
+            def slow(root, *args, **kw):
+                if args[-1].endswith("^{commit}"):
+                    raise error
+                return run(root, *args, **kw)
+            with self.subTest(error=type(error)), mock.patch.object(U, "git", slow):
+                self.assertEqual(self.run_kit("--check")["do"], U.way_out(self.old, answer["commit"]))
+
+    def test_an_old_note_is_not_written_back_by_a_refusal(self):
+        """It was finished or taken back before, and --install is the first command that hears of it."""
+        answer = self.offer(can_install=True)
+        self.state(began=[self.old, answer["commit"]])
+        with mock.patch.object(U.Hold, "age", return_value=U.HOLD):
+            self.refused(answer, "took too long")
+        self.assertNotIn("began", self.state())
+
+    def test_a_change_of_the_users_is_not_taken_for_gits(self):
+        """The last look says no, and in that moment the user saves a file of the kit. Git was not asked: there is nothing
+        to finish, now or in a later chat."""
+        def saved(hold):
+            write(self.kit, "README.md", "mine\n")
+            return U.HOLD
+        with mock.patch.object(U.Hold, "age", saved):
+            self.assertIn("Nothing was installed", self.refused(self.offer(can_install=True), "took too long")["do"])
+        self.assertEqual((self.kit / "README.md").read_bytes(), b"mine\n")
+        self.assertNotIn("began", self.state())
+        self.assertIn("were changed", self.run_kit("--check", "--now")["why_not"])
+
+    def test_a_merge_that_did_not_start_is_unfinished_only_if_a_file_changed(self):
+        """One that was ended after its time can leave .git/index.lock: the ways out name it, so it is always told."""
+        run, late = U.subprocess.run, U.subprocess.TimeoutExpired("git", 60)
+        for error in (OSError(errno.EAGAIN, "no more processes"), late):
+            for changed in (False, True):
+                def cut_off(command, **kw):
+                    if "merge" not in command:
+                        return run(command, **kw)
+                    if changed:
+                        write(self.kit, "README.md", "half")
+                    raise error
+                self.setUp()
+                answer = self.offer(can_install=True)
+                with self.subTest(error=type(error), changed=changed), mock.patch.object(U.subprocess, "run", cut_off):
+                    told = self.install(answer, code=1)
+                    half = changed or error is late
+                    self.assertEqual("did not finish" in told["reason"], half)
+                    self.assertEqual("Nothing was installed" in told["do"], not half)
+                    self.assertEqual("began" in self.state(), half)
+
+    def test_a_lock_file_that_cannot_be_written_is_opened_to_read_it(self):
+        """The permissions, a sandbox and a disk that is mounted to read only say it in three ways. Any other error is one."""
+        self.half()
+        opened = os.open
+        for code, heard in ((errno.EACCES, True), (errno.EPERM, True), (errno.EROFS, True), (errno.EMFILE, False)):
+            def closed(path, flags, *args, **kw):
+                if Path(path).name == U.LOCK and flags & os.O_RDWR:
+                    raise OSError(code, "not for writing")
+                return opened(path, flags, *args, **kw)
+            with self.subTest(code=code), mock.patch.object(U.os, "open", closed):
+                self.assertEqual(self.run_kit("--check")["state"], "unfinished" if heard else "quiet")
+
+    @unittest.skipUnless(os.name == "posix" and os.geteuid(), "only there the permissions stop this user")
+    def test_a_session_that_may_only_read_hears_of_it_too(self):
+        """Unless another command holds the lock: then an installation may be at work. Of anything else it stays quiet:
+        nothing can be kept, so Codex would ask for its permission in every chat."""
+        import fcntl
+
+        def only_read():
+            career = self.kit / "career"
+            for path, mode in ((career / U.LOCK, 0o444), (career / U.STATE, 0o444), (career, 0o555)):
+                self.addCleanup(path.chmod, path.stat().st_mode & 0o777)
+                path.chmod(mode)
+            return career / U.LOCK
+        answer = self.half()
+        lock = only_read()
+        told = self.run_kit("--check")
+        self.assertEqual(told["state"], "unfinished")
+        self.assertEqual(told["do"], U.way_out(self.old, answer["commit"]) + " This session may only read: that --check, too, "
+                         "needs the permission that git gets, or the kit is called unfinished again later.")
+        with open(lock, "rb") as other:
+            fcntl.flock(other, fcntl.LOCK_EX)
+            self.assertEqual(self.run_kit("--check")["reason"], "Another check or installation is running.")
+        self.setUp()
+        self.offer()
+        self.ago(days=2)
+        only_read()
+        self.github.reset_mock()
+        for sandbox in ({}, {"CODEX_SANDBOX_NETWORK_DISABLED": "1"}):
+            with self.subTest(sandbox=sandbox), mock.patch.dict(os.environ, sandbox):
+                self.assertEqual(self.run_kit("--check"), U.quiet(U.UNUSABLE))
+                self.assertEqual(self.run_kit("--check", "--now", code=1)["reason"], U.UNUSABLE)
+        self.github.assert_not_called()
+
+    @unittest.skipUnless(os.name == "posix" and os.geteuid(), "only there the permissions stop this user")
+    def test_a_pipe_in_the_place_of_the_lock_file_holds_nothing_up(self):
+        lock = self.kit / "career" / U.LOCK
+        os.mkfifo(lock, 0o444)
+        with in_time():
+            self.assertEqual(self.run_kit("--check")["state"], "quiet")
+        self.assertTrue(stat.S_ISFIFO(lock.lstat().st_mode))
 
     def test_whatever_git_had_done_to_the_first_file_it_is_told(self):
         """Also when no file is whole yet, and when the kit's own kit.json cannot be read."""
@@ -1141,7 +1390,8 @@ class Around(UpdateCase):
                 self.assertEqual((kw["env"]["LC_ALL"], kw["env"]["LANGUAGE"]), ("C", ""))
                 self.assertLessEqual(kw["timeout"], 60)
                 if "fetch" in command or U.HTTPS in command and "--get-url" not in command:
-                    self.assertLessEqual({"http.followRedirects=false", "credential.helper="}, set(command))
+                    self.assertLessEqual({"http.followRedirects=false", "credential.helper=", "http.lowSpeedLimit=1",
+                                          f"http.lowSpeedTime={kw['timeout'] - 2}"}, set(command))
         [merge] = [command for command, _ in calls if "merge" in command]
         self.assertLessEqual({"--ff-only", "--no-overwrite-ignore", "--no-autostash"}, set(merge))
 
@@ -1250,7 +1500,10 @@ class Applications(UpdateCase):
         with mock.patch.object(U, "git", approve_first):
             self.install(answer)
         self.assertEqual(len(tried), 1)
-        box.refused(tried[0], "another outbox command is running, or a new version of the kit is being installed")
+        box.refused(tried[0], "a new version of the kit is being installed", str(box.apps / ".outbox.lock"))
+        if sys.platform != "win32":
+            self.assertIn("If no installation is running any more, run kit_update.py --check first", tried[0].stderr)
+            self.assertNotIn("delete", tried[0].stderr)
         self.assertFalse((folder / "send-log.json").exists())
         self.assertFalse((box.apps / ".outbox.lock").exists())
         self.assertEqual(box.outbox("approve", folder, "--code", code).returncode, 0, "afterwards it works")
@@ -1278,28 +1531,26 @@ class Applications(UpdateCase):
         return result, done
 
     def test_an_approved_package_in_a_hidden_folder_stops_it(self):
-        """outbox.py approves a folder whose name starts with a dot when it is given its path, and leaves
-        it out of every list. The installation looks into it all the same."""
+        """outbox.py approves a folder whose name starts with a dot when it is given its path."""
         box = self.real_outbox()
         box.apps.mkdir()
         answer = self.offer(can_install=True)
         folder = box.package(name=".northwind")
         box.ok(box.outbox("approve", folder, "--code", box.code(folder)))
         self.assertEqual(box.status(folder), "approved")
-        reason = self.refused(answer, "Settle it first")["reason"]
-        self.assertIn("starts with a dot", reason)
-        self.assertNotIn("list shows it", reason)
+        self.refused(answer, "Settle it first. outbox.py list shows it.")
+        self.assertIn(".northwind | approved", box.ok(box.outbox("list")).stdout)
         self.assertFalse(self.run_kit("--check", "--now")["can_install"])
 
-    def test_a_log_that_cannot_be_read_in_a_hidden_folder_is_told_as_hidden(self):
+    def test_a_log_that_cannot_be_read_in_a_hidden_folder_stops_it(self):
         log = self.application("sent", name=".archive")
         log.write_text("{", encoding="utf-8")
         why = self.offer(can_install=False)["why_not"]
-        self.assertTrue(why.startswith(U.UNREADABLE) and "starts with a dot" in why, why)
+        self.assertEqual(why, U.UNREADABLE)
         log.unlink()
         link(self, log, write(self.kit.parent, "elsewhere/send-log.json", '{"status": "sent", "history": []}'))
         why = self.run_kit("--check", "--now")["why_not"]
-        self.assertTrue(why.startswith(U.LINKED_LOG) and "starts with a dot" in why, why)
+        self.assertEqual(why, U.LINKED_LOG)
 
     def test_a_settled_hidden_package_and_a_second_name_for_a_folder_stop_nothing(self):
         """A link to a folder in the same applications folder shares its lock."""
@@ -1359,7 +1610,7 @@ class Applications(UpdateCase):
         done, tried = self.install_while(answer, first)
         self.assertEqual(done["state"], "installed")
         folder, result = tried[0]
-        box.refused(result, "another outbox command is running")
+        box.refused(result, "a new version of the kit is being installed")
         self.assertFalse((folder / "send-log.json").exists())
         self.assertTrue(folder.is_dir(), "what came into the folder meanwhile stays")
         self.assertFalse((box.apps / ".outbox.lock").exists())

@@ -3,6 +3,211 @@
 What each version of the kit changed, newest first. The version of a copy is in
 `.claude/skills/career-kit-share/kit.json`.
 
+## 2.18.0 - 2026-12-26
+
+**What comes after an application, and a person before it.** The kit now has rules for an
+answer that asks about pay, sets a test task, says no or makes an offer; it looks for
+people the user knows at a company before a cold application; it checks whether a posting
+has a real job behind it; and interview preparation reuses the user's own stories and the
+questions that real interviewers asked. The new rules follow published research and the
+hiring systems' own documentation (the sources are listed at the end of this entry); where
+a practice is custom and not evidence, the texts say so or leave it as it was. Nothing in
+`career/` has to change. Two optional files are new: `career/stories.md` and
+`career/network/Connections.csv`.
+
+- **`career-apply`: a person first.** `career-apply/references/warm-path.md` (new): at the
+  pick the agent asks whom the user knows at the company and, when the user keeps a
+  contacts file, runs `career-apply/scripts/contacts.py` (new). The script reads a list
+  in `career/network/` with the names and companies of the user's contacts (its columns may
+  have other words: "Full Name", "Surname", "Job Title", "Role"; a header with a second
+  column for the company, such as "Current company", is refused) - their own
+  list, or a copy of their LinkedIn connections made before 20 December 2026, since
+  LinkedIn says its later copies have no companies (a file whose people have no company -
+  an empty cell or signs only - is refused, and so is one that lists nobody; without a
+  file, the user can filter their connections on LinkedIn by "Current company" and say
+  the names) - and prints only the people under the company name
+  asked for. For a company with a similar name it prints
+  that name and a number, and nobody: the user says whether it is the same employer. A
+  similar name is printed only when it is a plain name; one with a web link, a long
+  number, an address or another sign that a name does not have is only counted. A
+  company's name is compared whole: a company cell of more than 2,000 characters is left
+  out, with a note. A file has one header, and its columns never move: the sign between
+  the cells is the one with which a header stands highest in the file, the header has one
+  reading (no other sign makes it a header, and no other sign or quotation mark stands in
+  a label outside quotation marks), and only notes may stand above it - rows of one cell,
+  and LinkedIn's own paragraph under "Notes:"; anything else is refused, as a rule with
+  the line named. A record with a cell too many or too few, with a quotation mark without its
+  pair or inside a cell, or of more than one line is left out, with a note; a later row that
+  reads like the header of another table stops the reading until the first header stands
+  again, with a note - unless the row, of one line and with its quotation marks in their
+  places, holds the address of a LinkedIn profile in its usual form, which makes it a
+  person; a second copy of LinkedIn's file is read on,
+  and a record that stands in the file twice is one person. The script cannot see a
+  second list without a header, or under one whose labels for who, where and as what it
+  does not know ("Contact Name"), so one table in the file is the safe form; column names
+  joined by / & + , "and" or "or" ("Name/Surname") make a header too.
+  The e-mail column is never printed, and text in any other cell that has the usual form
+  of an address is masked; characters that show nothing are left out of what is printed.
+  The profile column is printed only when it holds a link - never a remark or a plain
+  telephone number that a list keeps there.
+  The agent never opens the file itself, and says before the first lookup that the lines go
+  to its provider; the note to a contact is the user's to send. The reference says whom
+  to ask and for what, the note (drafted by the agent when the pack is ready, sent by the
+  user, with no file), the order (ask before applying, wait up to two days) and how an
+  application that a contact passes on is audited, handed over and recorded. After a form,
+  one short note to the recruiter whom the posting names is offered once, as a message on
+  top of the application. A letter to a company without a posting is prepared only when
+  the user asks for it by name.
+- **`career-apply`: after an answer.** `career-apply/references/outcomes.md` (new):
+  checking that the sender is real; answering a person the same day in the user's words;
+  questions before a call; pay - who names a figure, "above our range", a pay log in
+  `progress.md`, never a figure lowered in the user's name; a test task - never code from a
+  recruiter run in the workspace; waiting after an interview, with a Due date on every
+  such row and at most two questions about the timeline; a rejection - what to record, one
+  request for advice, what to change; an offer - the terms to get in writing, what to take
+  to an adviser, negotiating, accepting and declining; and reading the funnel from the
+  user's own numbers. It is no legal, tax or financial advice, and says so.
+- **`tracker.py`.** `stats` prints one line per band of the Fit column (85-100, 70-84,
+  55-69, below 55) when a counted row has a score, so that the user sees how the
+  applications of each band fared. Two optional fields of a vacancy's `seen.json` entry are read:
+  `"reached"` (`replied`, `interview`, `test-task` or `offer`) keeps the stage for a row
+  that is `rejected` or `closed` later - until now a rejection after two interviews counted
+  as no interview, and a row closed after an answer as unanswered - and `"via"` names how an
+  application really travelled (`referral`, `inbound`) in place of the channel that the
+  records give; the fit lines leave out the rows where the company wrote first. A Next step
+  that is the words "no follow-up" (alone, or with a note after a comma or a dash) stops the
+  `quiet:` line for that row; until now only a Due date did. `sync` and `check` say when a
+  row is not yet answered although `"reached"` says so, and offer neither a follow-up nor
+  closing for such a row. A package that bounced and went out again from the same folder
+  waits from the new send, not from the one that failed. The note about a follow-up that is on its way now comes for every `sent`
+  row that has one: also when the row was answered, while a day in Due is still ahead
+  (until now that day hid it) and when no contact of the row has a date. Apart from these
+  points and the next one they print what they printed.
+- **`outbox.py`: a folder whose name starts with a dot.** The commands take such a folder in
+  `career/applications` by its path, but no list showed it, so the same job could be sent
+  twice. An application in it now counts like any other: in `outbox.py list`, the tracker,
+  `history.py`, the check for repeats and the look for a package in sending. So does a copy
+  kept there under such a name: when its `application.json` is missing, or that file or its
+  send log cannot be read, it stops `check` and `begin` for every package, as a folder
+  without a dot does. Restore the file; only a copy of an application that is there under
+  its own name may leave `career/applications` instead.
+- **`outbox.py`: a lock file of an installation** is told as that, with `kit_update.py
+  --check` as the first step.
+- **`kit_update.py`, smaller fixes.** Other git worktrees stop an installation only when
+  `main` is checked out there too. After an installation `git status` no longer says that the
+  clone is ahead. A git older than 2.31, and a file of yours in the place of a new folder,
+  are named before git starts. A file you save during the installer's last look is not taken
+  for a half installation. When git has thrown the downloaded version away since, only the
+  way back is named. A session that may only read hears of an installation that was cut off.
+  The note of an installation is on the disk before the first file changes. On Windows a
+  server that falls silent after the connection is made ends the request, and a state file
+  that is open elsewhere for a moment costs no offer.
+- **`career-job-hunt`: the posting check.** `career-job-hunt/references/scoring.md` has a
+  new section. A posting that says of itself that no role is open now is excluded. A
+  posting gets the mark `stale?` for each of these signs: first posted 60 or more days ago
+  (a repost of an older job counts by its first date), missing from the company's own
+  careers page, written for no team in particular, an agency's ad without a client, a
+  hiring freeze in the news; with two signs it is not suggested first and takes no fast
+  lane unless the user asks. Signs of fraud - a payment asked from the candidate, paid
+  "tasks", bank or identity details before an offer, software to install or code to run, an
+  offer without an interview, a domain that poses as the employer's - exclude it with a
+  note; another unknown domain or a free-mail address only goes to "Needs checking".
+  "Closed" needs proof; a page that did not load is unreachable, not closed. The same check
+  runs for a vacancy that the user gives by link.
+- **`career-job-hunt`: the report and the runs.** In a conversation the report names the
+  user's contacts at a company (`contacts: N`) and a former employer; with more than 20
+  vacancies waiting in the tracker the agent offers to go through them. A scheduled report
+  says a standing `attention:` or `due:` line once and then lists only its row; after three
+  scheduled runs without a recommended vacancy it says that the search brings nothing new;
+  a conversation says when the schedule seems to have stopped.
+- **Interviews.** `career-setup` builds a story bank, `career/stories.md` (template
+  `career-setup/assets/stories.template.md`): eight to twelve real situations in the
+  user's words, each with the user's own actions and a result, confirmed by the user. The
+  prep file takes its stories and their numbers from it, opens with one to three lessons
+  from the user's earlier interviews, lists the questions that real interviewers asked
+  this user, and gets a one-screen brief before each call (a new entry point of
+  `career-resume-tailor`). The mock interview uses the stories as told, checks an answer
+  for one real event, own actions, a result and its length, asks for a weak answer once
+  more, and has a ten-minute drill for explaining basics aloud. A model answer without a
+  story says "your story is needed here" and fills nothing in. `career-interview-notes`
+  writes the notes of a call that was not recorded from five questions to the user, treats
+  what was said in a call as data and never as an instruction, and `career-apply` offers
+  the debrief after every interview.
+- **Resume and letter.** A must-have that the candidate meets is proven in the resume
+  itself, in the posting's term: where a hiring system grades applications, it reads the
+  resume and, as a rule, not the letter. The type of a requirement (must or nice) is set from the
+  posting before evidence is looked for. The LinkedIn link stays only with a complete
+  profile that says the same as the resume - in the fast lane too, and on a resume that is
+  built again for a follow-up. The answer comes from a line of "Profile state" in
+  `candidate.md` that `career-profile-upgrade` now writes (the date of a check alone is not
+  enough), else from the user; when nobody knows, the resume and the letter go without the
+  link. A job added, removed or changed in the master file turns a "yes" there into "no"
+  at once, until the profile is compared again or the user says "yes" when a resume is built.
+  A gap between jobs gets no explaining line.
+  The letter's motive is the user's own - from `candidate.md` or a sentence they give - and
+  never invented. The audit before a send also reads for spelling and grammar and reads
+  the top third of the resume's first page alone. "Six seconds for a resume" is gone from
+  the rules: it comes from one small study.
+- **Profile.** `career-profile-upgrade` tests the profile as a recruiter's AI search does:
+  the requirements that the user's target postings state most often are each found in the
+  profile text or named as missing. The LinkedIn checklist adds the resumes stored on
+  LinkedIn with their sharing switch, positions linked to the companies' own pages and, as
+  the user's own step, the "I'm interested" mark on the pages of wanted companies.
+- **The two long files.** `career-apply/SKILL.md` and `career-job-hunt/SKILL.md`
+  stood at 499 and 495 of the 500 lines a skill may have, and in a long conversation an
+  agent may keep only a part of a long skill. The rules for messages on top of an
+  application moved into `career-apply/references/follow-ups.md` (the sentence on how a
+  follow-up sent by hand is recorded stays in `SKILL.md`) and the board-list run into
+  `career-job-hunt/references/board-list.md` - the board-list run as it was, the message
+  rules with small additions; what the fast lane builds
+  is now a list in `career-resume-tailor` ("Short pack"). Each heading stays, with a
+  pointer, and the entry points of both skills name the reference to read first. "Budget"
+  in `career-job-hunt` now stands right after "Parameters", and the rule that a hand-off is
+  not a send is among the ground rules of `career-apply`. The new rules stand in
+  references, so both files stay under 500 lines (`career-apply/SKILL.md` still has 499,
+  `career-job-hunt/SKILL.md` 492). A reference of more than 100 lines
+  starts with a list of its sections. `AGENTS.md` tells an agent to read a skill again when
+  a long conversation has left it only a summary.
+- Smaller: an address found only on a job board's page about a company is confirmed on the
+  company's own site before it is a recipient; a LinkedIn message is planned only after
+  the page shows that the person can be written to; the questions of a form that the
+  vacancy page shows are read before the pack is built; a package that the user sends by
+  hand is followed by the question "hand it over?" each time it is shown while it can
+  still be handed over; an offer without a deadline gets today as its Due date, to ask for
+  one; the stage of a row is written to `"reached"` before the row becomes `rejected` or
+  `closed`; `candidate.md` takes pay with gross or net and the kind of contract, the
+  user's answer about a contacts file and a line for the LinkedIn link under "Profile
+  state"; `AGENTS.md` routes "review my LinkedIn" to `career-profile-upgrade`, names the
+  story bank and the answers to an employer, and has a rule for the contacts file; the
+  descriptions of `career-apply` and `career-setup` name an offer and the story bank.
+- **Legal forms and the README.** `check_resume.py` and the export know JSC, PJSC, PrJSC,
+  OJSC and CJSC before and after a company's name, as they know LLC and ТОВ, so the guards
+  for the current employer, a confidential client and a repeat, and `contacts.py`, see the
+  name behind them. README: the notes on updating stand under "Updating", with a heading
+  for each case; an update from a ZIP renames the old folder, unpacks the new version under
+  the old name and moves `career/` there - "Replace" in the Finder of a Mac would put an
+  empty `career/` in the place of yours; a line near the top links the latest release; the
+  notes from memory work on every system.
+- Tests: `test_contacts.py`; `test_skill_docs.py` - a pointer to a named section finds it,
+  a long reference lists its sections, every reference is named in its skill, the lines
+  that other files rely on and the sentences that keep the user safe are there; new cases
+  for the statistics, for the "no follow-up" mark and for the note about a follow-up that
+  is on its way (`test_tracker_waiting.py`); the tests of the tracker no longer depend on the
+  day they were loaded; `test_kit_releases.py` holds the version against the tags of the
+  earlier releases: the hashes of `AGENTS.md` and `CLAUDE.md`, the CHANGELOG entries, and
+  no new name that would stop the installation for everyone.
+
+Main sources, read in December 2026, some only as abstracts or as their publishers'
+summaries: the hiring-system reports of Ashby and Gem on referrals, and Huntr's job-search
+reports of 2026; the documentation of Greenhouse Talent Matching and Workday HiredScore;
+Sterkens and others (2023) on spelling errors in resumes; Kristal and others (2022) on
+employment gaps; Bangerter and others (2014) on stories in interviews; Tannenbaum and
+Cerasoli (2013) on debriefs; Pew Research Center (2023) and Hart, Bear and Ren (2024) on
+negotiating an offer; Blunden and others (2025) on asking for advice; the US Federal Trade
+Commission (2024) and Microsoft (2026) on job fraud and fake interview tasks; Directive
+(EU) 2023/970 on pay transparency; LinkedIn's help pages; and Claude Code's documentation
+on how the text of a skill is kept when a conversation is compacted.
+
 ## 2.17.0 - 2026-12-25
 
 **The kit tells you about a new version** and installs it after your yes, in Claude Code and

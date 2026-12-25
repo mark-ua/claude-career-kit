@@ -17,7 +17,7 @@ ROOT = SKILLS.parent.parent                          # the project that holds .c
 AGENTS_LIMIT = 12 * 1024                             # Codex reads at most 32 KiB of AGENTS.md files in all
 # One agent's tool and skill names. The skills say what they need (AGENTS.md, "Capabilities");
 # CLAUDE.md and AGENTS.md map it to each agent's own tools.
-PRODUCT_NAMES = re.compile(r"Claude in Chrome|chrome-browser|computer-use|Agent tool|Edit tool|Write tool|Skill tool"
+PRODUCT_NAMES = re.compile(r"\bChrome\b|chrome-browser|computer-use|Agent tool|Edit tool|Write tool|Skill tool"
                            r"|PushNotification|ToolSearch|run_in_terminal|read_terminal|WebFetch|WebSearch"
                            r"|(?<![\w./`$-])/career-|`/career-")
 
@@ -183,9 +183,12 @@ class Behaviour(unittest.TestCase):
         self.assertIn("After an installation stop kit work and ask the user to start a new chat. If one began and did "
                       "not finish, stop too: show the user `git status`, and change nothing before their yes to a way "
                       "out that the script names.", self.agents)
-        self.assertIn("Not before or during a real call: when one starts now or is on, run the check after it.", self.agents)
+        self.assertIn("When a real call is on or starts within minutes, do the user's task first and run the check after "
+                      "the call.", flat(ASSETS / "AGENTS.md"))
         self.assertIn("invoke that skill again before going on - but not in a chat in which `kit_update.py` began to "
                       "install a version: there kit work stops", flat(ROOT / "CLAUDE.md"))
+        self.assertIn("read it again before the next step - but not in a chat in which `kit_update.py` began to install "
+                      "a version: there kit work stops.", flat(ROOT / "AGENTS.md"))     # the note of 2.18 on long chats
 
     def test_the_calendar_file_is_opened_only_where_the_agent_may(self):
         calendar = flat(SKILLS / "career-apply" / "references" / "calendar.md")

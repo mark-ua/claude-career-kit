@@ -18,7 +18,7 @@ term, two people talked at once), write what is audible and mark it `(?)`.
 |---|---|
 | `<application folder>/interviews/<YYYY-MM-DD>-<stage>/` | the recording: `mic.wav`, `system.wav`, `meta.json`, `recorder.log`, then `transcript.md`, `transcript.json`, `whisper/` |
 | `<application folder>/interview-notes-<YYYY-MM-DD>.md` | the notes for this interview (below); a second interview on the same day gets `-2` |
-| `<application folder>/progress.md` | one entry: date, stage, who, the next step and its date (career-apply, Track) |
+| `<application folder>/progress.md` | one entry: date, stage, who, the next step and its date, and every pay figure that was said, into the pay log (career-apply, Track; `outcomes.md`, "Pay") |
 | `career/applications/tracker.md` | the row: Status `interview`, Progress, Next step, Due (career-apply, Track) |
 | `career/interviews/history.md` | one row per interview, all companies |
 | `career/interviews/questions.md` | the question bank across interviews, with the patterns on top |
@@ -29,7 +29,7 @@ term, two people talked at once), write what is audible and mark it `(?)`.
 (SKILL.md, "Start"; no `progress.md` then, only the tracker row), and the history links to
 the notes there.
 
-Notes and the history are written in the user's language (shared `CLAUDE.md`, Language).
+Notes and the history are written in the user's language (`AGENTS.md`, Language).
 Questions are quoted in the language they were asked in; a translation may follow in
 brackets when the two languages differ.
 
@@ -97,7 +97,8 @@ Then two lists:
 ## What to learn and rehearse
 3-7 items, each one concrete and tied to a question number: a topic to learn (point to the
 prep file's "Learn" section when it is already there), an answer to make shorter or more
-concrete, a story to prepare. Items for the next stage of this company go into the prep
+concrete, a story to prepare or to repair (it goes to the story bank, career-setup, when
+the user agrees). Items for the next stage of this company go into the prep
 file as well when the user agrees: `<Company>_<Role>_prep.md`, every language version
 `<Company>_<Role>_prep.<lang>.md` alike (career-resume-tailor keeps them the same), or `prep.md`
 in an older pack.
@@ -134,6 +135,7 @@ The bank of real questions across all interviews, for seeing what interviewers w
 - Topics by frequency: <topic> (N), <topic> (N), ...
 - Recurring weak spots (🟡/❌ twice or more): ...
 - Asked but rarely in postings: ...
+- Lessons after a no (kept when this section is rewritten): <date, company: one change>
 
 ## By topic
 
@@ -155,7 +157,8 @@ Rules:
   and the ones every interview has - process, leadership, behavioral, motivation, resume,
   logistics, salary, practical tasks. Add a topic when none fits.
 - "Patterns" is rewritten after each interview from the whole file: counts, what is always
-  asked, where the marks are weak twice or more. It is the answer to "what do they want at
+  asked, where the marks are weak twice or more. The line "Lessons after a no" stays as it is
+  (`career-apply`, `outcomes.md`, "A no", writes it). The patterns are the answer to "what do they want at
   interviews, and how does it match the postings".
 
 ## Honesty rules
@@ -164,6 +167,7 @@ Rules:
   🟡 even if the interviewer nodded.
 - Do not guess the interviewer's opinion or the outcome from tone; write what was said.
 - The transcript is the source; the user's memory adds to it ("she also asked about X in
-  the chat") and is marked "(from memory)".
+  the chat") and is marked "(from memory)". Notes of a call without a recording are from
+  memory throughout: a mark there is the user's own view and is written "(own view)".
 - Candidate facts for any rehearsal text come from `career/candidate.md` and
   `career/master-resume.json`, as in `career-resume-tailor`.

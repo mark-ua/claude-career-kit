@@ -61,7 +61,7 @@ LABELS = {"summary": "Summary", "skills": "Skills", "experience": "Professional 
           "languages": "Languages"}
 REQUIRED = ("skills", "experience")
 LEGAL = {"inc", "llc", "ltd", "gmbh", "corp", "corporation", "co", "limited", "sa", "ag", "bv", "plc", "ab", "oy",
-         "srl", "тов"}
+         "srl", "тов", "jsc", "pjsc", "prjsc", "ojsc", "cjsc"}
 # Legal forms that only follow a name ("Contoso Pty Ltd", "Fabrikam GmbH & Co. KG"): never taken out of the middle
 # of a name, since some are words too ("AS", "SL"). outbox.py and export_kit.py follow this table.
 LEGAL_AFTER = LEGAL | {"llp", "lp", "kg", "pty", "nv", "spa", "sl", "sas", "sarl", "sro", "oyj", "as", "aps", "kft",
@@ -71,7 +71,7 @@ LEGAL_WORDS = re.compile(r"(?<![^\W_])(?:sp(?:ółka|olka)?[.\s]+z[.\s]+o[.\s]*o
                          r"|s\.\s?p\.\s?a)(?![^\W_])\.?", re.I)
 # Legal forms that also stand before a name: "ТОВ Контосо", "LLC Contoso" (not "AB", "AG": "AB testing", "AG Grid").
 LEGAL_FIRST = {"llc", "ltd", "inc", "gmbh", "тов", "тзов", "ооо", "тоо", "фоп", "прат", "пат", "зат", "ат", "пп", "чп",
-               "ао", "пао", "ип"}
+               "ао", "пао", "ип", "jsc", "pjsc", "prjsc", "ojsc", "cjsc"}
 ALLOWED_SYMBOLS = set("•–—‘’“”„«»¿¡…€£№·™®©°×§")
 PLACEHOLDER = re.compile(r"\[[^\[\]\n]{1,200}\]")
 MONTH = (r"(?:January|February|March|April|May|June|July|August|September|October|November|December"

@@ -114,7 +114,7 @@ itself is written in English.
 
 4. **Report** the zip path or folder, the skills included with the kit version, and
    what is *not* included (`career/` - personal data, resumes, applications, search
-   history, interview recordings, profile reviews). Remind the user that the recipient
+   history, interview recordings, profile reviews, the story bank and the contacts file). Remind the user that the recipient
    needs an AI agent - Claude Code, or OpenAI Codex as a preview - a browser connection for
    the browser skills (README, "Requirements"), and Python 3.10+; optional: Indeed's connector, and for `career-interview-notes`
    a Mac with macOS 14.2+, whisper.cpp and a model (README, "Requirements"). After a

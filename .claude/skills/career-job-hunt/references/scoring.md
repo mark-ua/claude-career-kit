@@ -4,6 +4,14 @@ Two stages: **hard filters** decide whether a vacancy is shown at all; the **sco
 ranks what is left. Keep them separate - a perfect stack match the candidate cannot
 legally take is not an 80, it is excluded.
 
+## Contents
+- Stage 1 - hard filters
+- Eligibility per region
+- Posting check - is there a real job behind it
+- Stage 2 - score
+- Labels
+- One-line rationale
+
 ## Stage 1 - hard filters (from `candidate.md`)
 
 Exclude, with a short reason, when the posting clearly states any of:
@@ -21,6 +29,7 @@ Exclude, with a short reason, when the posting clearly states any of:
 - seniority far from target (internship/junior for a senior, or the reverse);
 - pay stated and clearly below the candidate's floor;
 - not actually the candidate's profession (same keyword, different field);
+- no vacancy behind the posting, or signs of fraud ("Posting check" below);
 - closed, expired, or older than the freshness window; duplicates.
 
 If the text is **silent or ambiguous** about eligibility ("Remote", no countries),
@@ -66,6 +75,72 @@ the request named) and "Eligible to work in / as":
   by the employer rule above whatever the job's scope;
 - silent or ambiguous ("Remote", no countries): Needs checking, cap 69, as above; the Region
   column shows the best reading with "?" ("Europe?").
+
+## Posting check - is there a real job behind it
+
+Two kinds of postings cost effort or do harm: an ad that nobody is hiring for (left open,
+kept to collect resumes, a frozen role) and bait for a fraud. Check every posting that is
+read in full. All the signs below can be seen on the posting, in the answer of `history.py`
+and on public pages. Write what was seen ("posted 70 days ago, not on their careers page"),
+never a verdict on the company.
+
+**No vacancy behind it**
+
+- Excluded, `excluded: no current vacancy`: the text says of this posting itself that no
+  role is open now - it collects applications for a talent pool or for "future openings",
+  or it carries a line such as "not for a current vacancy" (some places now require a
+  posting to say whether a vacancy exists; a line that it does counts for the posting). A
+  general sentence of the company about itself ("we are always looking for talented
+  people") under a posting for a named role is not such a sign.
+- Named under "risks" as `stale?` with the signs seen. Each line below is one sign:
+  - age: first posted 60 or more days ago. The first date counts - the one the board shows,
+    or an earlier day on which the kit saw the same job. `history.py` answers `seen` or
+    `reopened` with the key of that earlier posting, not with a date: when it is the same
+    job (title, company and place agree), take `first_seen` of that key from `seen.json` -
+    the job is at least that old. A day of contact with the company, or the first sight of
+    another role there, says nothing about this posting. A posting that the board marks
+    reposted, republished or evergreen is judged by its first date too, and counts here,
+    once, when that date cannot be found: a new date on an old job is not a fresh posting;
+  - not on the company's own careers page, when that page was read anyway - no lookup is
+    made for this sign alone, and being there does not clear a posting;
+  - wording that fits any team: no product, team, manager or place of work named;
+  - an agency's ad that names no client. One fact is one sign: the team that such an ad
+    cannot name is not counted a second time;
+  - a hiring freeze or layoffs at the company in the last three months, when a lookup was
+    made anyway.
+- Two or more of these signs: the vacancy is not among the 1-3 suggested first, takes the
+  fast lane of `career-apply` only when the user, told the signs, asks for it, and its row
+  says what to check before a pack is built (the role on the company's own page, a
+  recruiter to ask). The score stays as it is: it says how
+  well the job fits, not whether it is open. One sign alone is common - a senior role often
+  stays open for two months.
+- "Closed" needs proof: the page says so, the deadline has passed, or the address answers
+  404 or 410 or leads back to the list of jobs. A page that did not load is unreachable, not
+  closed: the card stays `unread` and is tried again.
+
+**Fraud**
+
+- Excluded, `excluded: scam signs: <which>`, and named in the run notes, so that the user
+  knows the ad when it comes back - any one of: a payment, deposit, fee or cryptocurrency
+  asked from the candidate; paid "tasks" such as rating, liking, "boosting" or "optimizing"
+  apps or products; identity, tax or bank details wanted before a written offer; money or
+  parcels to pass on; software to install, code to run or a command to paste before the
+  employer is confirmed; an offer without an interview; an address to apply at, or a sender,
+  on a domain that poses as the employer's (a letter or a word off the known one).
+- Named under "risks", and the vacancy goes to "Needs checking": first contact by an
+  unexpected text or messenger message; a push to leave the board for a messenger at once; a
+  free-mail address for a company that has its own domain, or another domain that belongs
+  neither to the employer, nor to the agency the posting names, nor to a hiring system
+  they use; pay far above the market for
+  vague duties; pressure to decide today; a form that collects personal data on a site
+  that is neither the employer's nor its hiring system; a recruiter's profile that is new
+  or almost empty.
+- A domain counts as the employer's when the company's known site links to it, or when
+  the board's page about the company and the posting agree on it. A hiring system counts
+  when the employer's own careers page uses it. An address that differs from the known one
+  by a letter or a word is not the employer's until that is confirmed.
+- The same signs hold for a message from a recruiter and for a test task: `career-apply`
+  checks them when an answer comes (`.claude/skills/career-apply/references/outcomes.md`).
 
 ## Stage 2 - score (0-100)
 

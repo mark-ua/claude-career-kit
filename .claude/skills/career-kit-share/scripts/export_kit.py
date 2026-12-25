@@ -101,8 +101,9 @@ HANDLE_FIRST = {"github.com", "gitlab.com", "behance.net", "dribbble.com", "medi
                 "dev.to", "linktr.ee", "about.me", "calendly.com"}               # <site>/<handle>/...
 LEGAL = re.compile(r"(inc|llc|llp|lp|ltd|gmbh|corp|corporation|co|limited|s\.?a|ag|b\.?v|n\.?v|plc|ab|oy|oyj|aps|as"
                    r"|srl|sarl|sas|pty|pvt|pte|kft|zrt|uab|sia|o[uü]|d\.?o\.?o|kg|sl|spa|sro|bhd|kk"
-                   r"|тов|ооо|тоо|ао|пао)\.?", re.I)          # the forms of check_resume.py's LEGAL_AFTER, and more
-LEGAL_FIRST = re.compile(r"(llc|llp|ltd|inc|gmbh|plc|тов|тзов|ооо|тоо|фоп|прат|пат|зат|ат|пп|чп|ао|пао|ип)\.?", re.I)
+                   r"|(?:pr?|o|c)?jsc|тов|ооо|тоо|ао|пао)\.?", re.I)   # the forms of check_resume.py's LEGAL_AFTER, and more
+LEGAL_FIRST = re.compile(r"(llc|llp|ltd|inc|gmbh|plc|(?:pr?|o|c)?jsc"
+                         r"|тов|тзов|ооо|тоо|фоп|прат|пат|зат|ат|пп|чп|ао|пао|ип)\.?", re.I)
 QUOTES = " ,;:&«»\"“”„‟'‘’‚"                               # around a name, not part of it
 LEGAL_WORDS = re.compile(r"(?<![^\W_])(?:sp\.?\s*z\.?\s*o\.?\s*o|s\.\s?r\.\s?o|s\.\s?[aà]\.?\s?r\.\s?l|s\.\s?p\.\s?a)"
                          r"(?![^\W_])\.?", re.I)                               # "Sp. z o.o.", "s.r.o."

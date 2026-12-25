@@ -4,6 +4,8 @@
 
 [![tests](https://github.com/mark-ua/claude-career-kit/actions/workflows/tests.yml/badge.svg)](https://github.com/mark-ua/claude-career-kit/actions/workflows/tests.yml)
 
+What is new: [latest release](https://github.com/mark-ua/claude-career-kit/releases/latest)
+
 Agent skills for a job search, from the first search to a sent application. They
 help you get a profile recruiters can find, fresh vacancies ranked by real fit, a resume
 tailored to each job, interview prep, and applications that leave only after your yes.
@@ -30,13 +32,13 @@ too, but they have not been tried.
 
 | Skill | What it does | Try saying |
 |---|---|---|
-| `career-setup` | Collects your facts from a resume, your LinkedIn or a short interview into a private `career/` folder. The skills for your own job search read from it | "Set up the career kit for me" |
+| `career-setup` | Collects your facts from a resume, your LinkedIn or a short interview into a private `career/` folder. The skills for your own job search read from it. On request it builds your story bank: your own stories for interviews, told once and reused | "Set up the career kit for me", "Build my story bank" |
 | `career-profile-upgrade` | Audits your LinkedIn and Indeed profiles for recruiter and ATS search, proposes changes, and applies the ones you approve in your own browser | "Check my LinkedIn" |
-| `career-job-hunt` | Searches LinkedIn (Jobs and your connections' posts), Indeed, DOU, Djinni and the boards of the regions you chose for fresh vacancies and ranks them by fit. Each result has a link, score, region, stack, domain and risks. Leaves out what you already applied to or turned down | "Find fresh jobs for me" |
-| `career-resume-tailor` | From a vacancy link, builds an ATS-safe PDF resume, a cover letter, a study list and a brief on the company and its CEO. Runs a mock interview on request | "Tailor my resume to this job: <link>" |
-| `career-apply` | Runs the whole path: finds vacancies, prepares a pack for the ones you pick, shows exactly what would be sent, and after your yes sends the resume and letter through the company's own site, Gmail, LinkedIn or Djinni (direct channels first), or hands you everything ready to send (by default on Indeed and DOU). Keeps a log and refuses repeats it knows about. Keeps one tracker of vacancies, applications and answers | "Find jobs and apply", "They replied, update the tracker" |
+| `career-job-hunt` | Searches LinkedIn (Jobs and your connections' posts), Indeed, DOU, Djinni and the boards of the regions you chose for fresh vacancies and ranks them by fit. Each result has a link, score, region, stack, domain and risks, and a posting that looks stale or like a fraud is marked or left out. Leaves out what you already applied to or turned down | "Find fresh jobs for me" |
+| `career-resume-tailor` | From a vacancy link, builds an ATS-safe PDF resume, a cover letter, a study list and a brief on the company and its CEO. Before a call it writes a one-screen brief for that stage, and it runs a mock interview on request | "Tailor my resume to this job: \<link>" |
+| `career-apply` | Runs the whole path: finds vacancies, prepares a pack for the ones you pick, shows exactly what would be sent, and after your yes sends the resume and letter through the company's own site, Gmail, LinkedIn or Djinni (direct channels first), or hands you everything ready to send (by default on Indeed and DOU). Keeps a log and refuses repeats it knows about. Keeps one tracker of vacancies, applications and answers. Before a cold application it looks for people you know at the company; after an answer it helps with a pay question, a test task, a rejection or an offer | "Find jobs and apply", "They replied, update the tracker", "They made me an offer" |
 | `career-profile-review` | Helps someone else. From their LinkedIn PDF it makes a personal update plan with ready-to-paste texts, plus an ATS-safe resume. It needs no access to their account | "Make an update plan and a resume from this LinkedIn PDF" |
-| `career-interview-notes` | Records a real interview call on your Mac only if the other side agrees: you tell them at the start that the call is recorded for your own notes, and the agent asks you to confirm their yes before it starts the recorder. Your microphone and the other side are two tracks; it transcribes them on your machine and writes notes afterwards: every question, how it went, your answers with an honest mark, the next steps, how the questions match the posting, what to learn. Keeps a question bank across interviews. Gives no hints during the call | "Start interview notes for <company>", "What do they ask at my interviews?" |
+| `career-interview-notes` | Records a real interview call on your Mac only if the other side agrees: you tell them at the start that the call is recorded for your own notes, and the agent asks you to confirm their yes before it starts the recorder. Your microphone and the other side are two tracks; it transcribes them on your machine and writes notes afterwards: every question, how it went, your answers with an honest mark, the next steps, how the questions match the posting, what to learn. Keeps a question bank across interviews. Gives no hints during the call. A call that was not recorded gets its notes from what you remember | "Start interview notes for \<company>", "What do they ask at my interviews?" |
 | `career-kit-share` | Packages a clean copy of the kit for a friend and checks that none of your personal data is in it | "Prepare a copy of the kit for a colleague" |
 
 ## The path of one application
@@ -71,7 +73,10 @@ flowchart LR
    an interview it offers a thank-you note. When an answer sets a date for a call or an
    interview, the agent offers to put it in your calendar with a reminder that morning - the
    employer's own invitation first, otherwise a standard `.ics` file that Calendar, Outlook
-   or Google Calendar imports after your yes.
+   or Google Calendar imports after your yes. When an answer asks about pay, sets a test
+   task, says no or makes an offer, the agent has a routine for each: what to ask, what to
+   compare, a draft that you send. It never runs code that a recruiter sent and never
+   lowers your pay figure for you.
 
 This is a tool for a few careful applications, not for mass applying. Most real runs of
 `career-apply` so far went through company sites and e-mail. LinkedIn Easy Apply, Indeed's
@@ -89,6 +94,8 @@ your kit folder/
 └── career/                  YOUR data: stored only on your computer, ignored by git
     ├── candidate.md             goals, preferences, what may and may not be said
     ├── master-resume.json       every job, bullet and skill: the "truth bank"
+    ├── stories.md               optional: your own stories for interviews
+    ├── network/                 optional: a list of your contacts and their companies
     ├── trends.md                current hiring trends, refreshed about monthly
     ├── resume/                  your general resume
     ├── profiles/<platform>/     profile snapshots, change log, metrics
@@ -139,7 +146,7 @@ With Claude Code:
    - "apply to 1 and 3" after a search (or `/career-apply 1 3`)
    - "where do my applications stand?" (or `/career-apply status`)
    - "run a mock interview for that job"
-   - "start interview notes for <company>" right before a real call (a Mac only; run
+   - "start interview notes for \<company>" right before a real call (a Mac only; run
      `/career-interview-notes setup` some days earlier)
 
 With Codex (preview):
@@ -156,13 +163,29 @@ With Codex (preview):
    Commands that need the network (installing packages, reading public job boards) ask
    for your permission first.
 
-**Updating from 2.15 to 2.16?** Nothing to move. Settle every package in `sending` or
+## Updating
+
+### From 2.16 or 2.17 to 2.18
+
+In a clone there is nothing to move; with a ZIP you move your `career/` ("By hand or from a ZIP"
+below). Nothing in `career/` changes. Two
+files are new and optional - `career/stories.md` and `career/network/Connections.csv` - and
+the agent offers both. A package you approved before the update is shown again and needs a
+new yes, as after every update: its code covers the kit's version. The agent also asks
+whether your LinkedIn profile is complete and says the same as your resume: the link stays
+on a resume only then.
+
+### From 2.15 to 2.16
+
+In a clone there is nothing to move. Settle every package in `sending` or
 `unconfirmed` first. A package you approved before the update is shown again and needs a
 new yes: its code now also covers the facts it rests on. To go back to 2.15.0 in a clone, run
 `git checkout v2.15.0` - only when `outbox.py list` shows no package `approved`, `sending`,
 `unconfirmed` or BROKEN - and `git checkout main` (or the branch you were on) to return.
 
-**Updating from 2.14 or older to 2.15?** Do this check first. Version 2.15 adds
+### From 2.14 or older to 2.15
+
+Do this check first. Version 2.15 adds
 `AGENTS.md` and the folder `.agents/skills/`, and `CLAUDE.md` becomes a short file that
 imports `AGENTS.md`. Look in the kit folder for an `AGENTS.md` of your own, your own edits
 to `CLAUDE.md`, and `career-*` folders in `.agents/skills/` (Codex's `/import` makes them).
@@ -175,7 +198,9 @@ no package `approved`, `sending`, `unconfirmed` or BROKEN - and `git checkout ma
 branch you were on) to return; with a ZIP, unpack 2.14.1 into a new folder and move
 `career/` there.
 
-**New versions.** In a git clone of this repository the agent looks for a new version by
+### New versions
+
+In a git clone of this repository the agent looks for a new version by
 itself: at the first kit task of a chat, at most once in 24 hours for all agents together.
 When there is one and it can be installed, the agent shows you its release notes and asks;
 when it cannot be installed from there, the agent says why. It installs only after your yes
@@ -190,8 +215,14 @@ ask for a new version at any time. To switch the check off, run
 switches it on). The time of the last check and your choices are kept in
 `career/.kit-update.json`. A fork or a copy from a ZIP is never checked by itself.
 
-To update the kit later by hand, run `git pull` in the cloned folder, or download the
-ZIP again and unzip it over the old one. Neither touches your `career/` folder.
+### By hand or from a ZIP
+
+To update the kit later by hand, run `git pull` in the cloned folder: it does not touch your
+`career/` folder. With a ZIP, rename the old kit folder, unpack the new version and give it the
+old name. Then delete the empty `career/` in it and move your own `career/` there (and your
+`.claude/settings.local.json`, if you have one). Never copy the new folder over the old one in
+the Finder of a Mac: "Replace" puts the empty `career/` in the place of yours.
+A package you approved before an update is shown again and needs a new yes: its code covers the kit's version.
 [CHANGELOG.md](CHANGELOG.md) says what each version changed. Then start a new Claude Code session
 (or a new Codex chat): a session that is already open keeps the skill texts it has loaded. If you
 go on in an open Claude Code session anyway, a small hook that ships with the kit
@@ -202,7 +233,9 @@ needs Git Bash, which comes with Git for Windows. If the kit folder already hold
 an unzip replaces it. Move it aside, update, and put your entries into
 `.claude/settings.local.json`, which the kit never touches.
 
-**Coming from version 1.x?** In version 2 four skills got the `career-` prefix. If you
+### From version 1.x
+
+In version 2 four skills got the `career-` prefix. If you
 unzip over an old copy, delete the folders `profile-upgrade`, `resume-tailor`,
 `job-hunt` and `profile-review` from `.claude/skills/` so that you do not have each
 skill twice. `git pull` removes the old files for you.
@@ -234,8 +267,9 @@ skill twice. `git pull` removes the old files for you.
   Command Line Tools (`xcode-select --install`),
   [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (`brew install whisper.cpp`) and a
   whisper model (about 570 MB, downloaded once after you agree). macOS asks for Microphone
-  and System Audio Recording the first time. On Windows and Linux only the transcription
-  of a call you recorded with another tool works.
+  and System Audio Recording the first time. On Windows and Linux the transcription
+  of a call you recorded with another tool works. Notes from what you remember need none of this
+  and work everywhere.
 
 ## Know this before you start
 
@@ -266,6 +300,22 @@ skill twice. `git pull` removes the old files for you.
   to add, such as a portfolio PDF; your prep notes stay with you. Forms that need an
   account, sign-ins, security checks and sensitive questions are left to you.
 - **Truth only.** No invented skills, titles, dates or numbers.
+- **Your contacts.** To see whom you know at a company, the kit can read a list in
+  `career/network/` with the names and companies of your contacts - your own, or a copy of
+  your LinkedIn connections made before 20 December 2026: LinkedIn says its later copies have
+  no companies, so keep an older one. It holds other people's names and jobs. The agent does
+  not open it: a script prints only the people under the name of the company you are
+  applying to - for a company with a similar name, only that name and a number - and those
+  lines go to the agent's provider like the rest of the conversation; the agent says so
+  before the first lookup. A company name is what your contact wrote, so it can hold a
+  person's name; a similar name is printed only when it is a plain name, otherwise only
+  counted. Keep one table in that file, under one header: what the script cannot read in
+  one way it does not read, and it names the line. Two companies can have one name, so you
+  say whether a line is the company you mean. The note to a person you know is drafted for
+  you and sent by you; the kit writes to one of them only when you name that person as the
+  recipient of an application or of a later message, after your yes like every send (with
+  Codex you send it yourself). Without the file the agent simply asks you; on LinkedIn
+  your connections, filtered by "Current company", show whom you know there.
 - **Recording interviews.** `career-interview-notes` records a call only when you tell it
   to, and only if the other side agrees: tell them at the start that the call is recorded
   for your own notes, and the agent asks you to confirm their yes before it starts the
@@ -344,6 +394,14 @@ things help, and the agent can set both up on request:
 A fresh strong match can then take the **fast lane** in `career-apply`: the resume and
 letter go out first, still audited and only after your yes, and interview prep comes when
 an interview is agreed.
+
+**Why does nobody answer?** Ask the agent. It counts your own applications: by channel,
+by job board and by fit score, with the stage each one reached, and says where the search
+stops - few answers, calls that do not go on, a stage that fails - and what to change
+there. With fewer than about 20 applications in a group it says that the numbers are too
+few to tell.
+The strongest lever is usually a person: an application that someone at the company passes
+on is answered far more often than one that comes through a form.
 
 **Can I edit the tracker?** Yes. The agent and its script keep your text; notes belong in the
 Progress and Next step columns. Keep the three tables, their columns, the IDs and the

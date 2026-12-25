@@ -22,13 +22,20 @@ note on ATS or AI screening, that note wins.
 2. **Knock-out questions and filters.** Location, work authorization, years of
    experience, salary. These reject automatically; the resume cannot fix them, so
    check eligibility before writing.
-3. **Search and ranking.** Recruiters search and filter by job title and hard skills;
-   newer systems add AI match scores that compare the resume with the posting
-   semantically. Exact terms for titles and tools still matter most; repeating a word
-   ten times does not help and reads as spam to the human.
-4. **Human skim.** 6-10 seconds on the top third of page one: headline, summary, the
-   latest job's title and first bullets. If the match is not obvious there, the rest
-   is not read.
+3. **Search and ranking.** Recruiters search and filter by job title and hard skills.
+   Some of the large systems can also grade an application, where the employer has
+   turned that on: they compare the resume with the posting's qualifications, one by one,
+   and show the recruiter which were found. As their makers describe it, such a grade reads
+   the resume - as a rule not the cover letter or the form answers - and it matches
+   meaning, so a related term can count. It orders the recruiter's list; the rejecting is
+   done by people and by the employer's own filters (point 2). No two systems work alike,
+   so take this as a working rule, not as a fact about every employer. A person's
+   search stays literal, so exact terms for titles and tools still matter most; repeating
+   a word ten times does not help and reads as spam to the human.
+4. **Human skim.** Well under a minute, most of it on the top third of page one:
+   headline, summary, the latest job's title and first bullets. If the match is not
+   obvious there, the rest is not read. (The often quoted "six seconds" comes from one
+   small study; measured times run from a few seconds to about half a minute.)
 
 So: make the match obvious at the top, use the posting's exact terms where they are
 true, keep it short, and prove claims with numbers.
@@ -57,11 +64,17 @@ true, keep it short, and prove claims with numbers.
   tools/metrics/certificates, "currently learning X" unless `candidate.md` says so.
 - A missing must-have keyword is information for the user, not a defect to patch.
   There is no coverage percentage to reach.
+- Proof stands in the resume itself. For every must-have that the candidate meets, the
+  resume holds one plain statement: the posting's term, where it was used and, when the
+  posting asks for years, for how long - counted from the dates of the jobs that show it,
+  or as the user says. A proof that lives only in the cover letter may never be read: a
+  grade of that kind does not look there (above), and a recruiter may not open the letter.
 
 ## Structure and order
 
-1. Name, headline, contact line (city + country + time zone, e-mail, phone, LinkedIn;
-   add the work arrangement the candidate wants, such as "Open to remote", when relevant)
+1. Name, headline, contact line (city + country + time zone, e-mail, phone, LinkedIn when
+   the link may stay (see below); add the work arrangement the candidate wants, such as
+   "Open to remote", when relevant)
 2. Summary - 3-4 lines
 3. Skills - 3-5 labeled groups, most relevant group first
 4. Professional Experience - reverse chronological
@@ -70,6 +83,29 @@ true, keep it short, and prove claims with numbers.
 
 No photo, date of birth, marital status, full street address, "References available
 on request", or objective statement.
+
+- The LinkedIn link stays only when the profile is complete and its titles, employers and
+  dates equal the resume. A link to an empty profile does not help, and one to a profile
+  that says something else is a red flag. Take the answer from the line of "Profile
+  state" in `candidate.md` that `career-profile-upgrade` writes after it has compared the
+  two: "yes" there keeps the link, and "no" with what differs takes it out. When the link goes,
+  say so in the summary of the pack, with what differs and that a new comparison brings it
+  back. The date of a
+  check alone says nothing. A job added, removed or changed in the master file turns that
+  "yes" into "no - ... profile not compared yet" at once (write protocol of
+  `career-setup`), so no date has to be compared - two changes on one day have the same
+  date. Such a "not compared yet", no such line, or no "yes" or "no" with a date in it:
+  ask the user now whether the profile shows the jobs, titles and dates of the master
+  file, and write the answer on that line with today's date (write protocol of
+  `career-setup`) - an agent without a browser has no other way back to the link; when
+  nobody knows, the resume goes without the link. Only the link goes: the titles and dates stay
+  those of the master file, and neither the profile nor a pack that is already out is
+  changed for this. This rule is for the user's own resume: a
+  resume built from another person's profile (`career-profile-review`) keeps that
+  profile's link.
+- A gap between jobs gets no line that explains it: an explanation does not make up for
+  the gap. The dates stay true, the summary says the years of relevant experience in
+  figures, and a form or an interviewer that asks gets an honest answer.
 
 ## Summary (3-4 lines)
 
@@ -126,7 +162,7 @@ without "I". No adjectives that cannot be checked ("passionate", "results-driven
 - [ ] Preview looked at: no orphan lines, no job split awkwardly across pages
 - [ ] Top third of page one shows the match with this vacancy
 - [ ] Every must-have requirement the candidate meets is visibly proven
-- [ ] Titles, employers, dates identical to the master file / LinkedIn
+- [ ] Titles, employers, dates identical to the master file - and to LinkedIn when the link is in
 - [ ] Truth pass done: nothing that is not in the master files
 - [ ] Disclosure rules respected
 - [ ] Spelling checked; no leftover text about a different company

@@ -108,6 +108,17 @@ worth changing). Look at the profile three ways:
    (certificates, recommendations, projects, verification), no red flags, no generic
    machine-sounding text.
 
+**The qualification test.** As LinkedIn describes its AI search for recruiters (2026), the
+recruiter gives a handful of qualifications - a tool, years with it, a recent role, an
+outcome - and sees for every profile which of them were found and which are missing. Test
+the profile the same way. Take the four to six
+requirements that the user's target postings state most often: from the newest postings in
+`career/job-search/vacancies/` and the fit analyses in `career/applications/`, or, without
+them, from typical postings for the first target title. Note each one as found (a plain
+statement in the headline, About, a position or the skills) or missing. A requirement that
+the master resume proves and the profile does not state is a proposal item; one that the
+candidate does not meet is a gap for the study list, never a line on the profile.
+
 Then compare with the previous snapshot: what drifted, what the user changed by hand,
 what from the last "next steps" list is still open. Compare with the master resume:
 facts present there but missing on the profile, and the reverse.
@@ -133,12 +144,17 @@ Ask which items to apply (all / numbers / none) and wait.
 
 ### A4. Apply → verify → log
 
-For each approved item follow "Applying edits". Afterwards:
+For each approved item follow "Applying edits". Afterwards - also when the user approved
+none of them:
 
 - write any new fact or approved text that the master files lack back into them,
   following the write protocol in `.claude/skills/career-setup/SKILL.md`;
-- update the "Profile state" section of `candidate.md` (date checked, what changed,
-  open next steps).
+- after that write-back (a changed job sets the LinkedIn line to "no"), update the
+  "Profile state" section of `candidate.md` (date checked, what changed, open next
+  steps). For LinkedIn write the line that the resume rules read
+  (`.claude/skills/career-resume-tailor/references/resume-rules.md`), one line that each
+  run replaces: "yes" when the profile is complete and its titles, employers and dates
+  equal `master-resume.json`, otherwise "no" with what differs - and today's date.
 
 ## Mode B - add or change a fact
 
@@ -153,7 +169,9 @@ For each approved item follow "Applying edits". Afterwards:
 3. **Record locally.** Save the confirmed fact to `career/master-resume.json` (and
    `candidate.md` where it affects skills, gaps or targets) following the write
    protocol in `.claude/skills/career-setup/SKILL.md`. These files are private; the
-   fact is true whether or not a website edit succeeds.
+   fact is true whether or not a website edit succeeds. A job added, removed or changed
+   there turns the LinkedIn line of "Profile state" into "no", until the profile is
+   compared again (mode A, or the user's "yes" when a resume is built).
 4. **Show the entry** exactly as it will appear on each platform, including: which
    skills will be linked, whether the network is notified (LinkedIn's "notify
    network" stays off unless the user wants the announcement), and where the fact

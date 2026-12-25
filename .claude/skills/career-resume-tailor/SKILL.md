@@ -7,7 +7,7 @@ argument-hint: "<vacancy URL or pasted text> | base | mock interview [for <compa
 # Resume tailor
 
 Turn one vacancy into an application pack that gets through an ATS, reads well in a
-6-second human skim, and stays strictly truthful.
+quick human skim, and stays strictly truthful.
 
 **The core idea:** tailoring means *selecting, ordering and wording* what the candidate
 has really done so that it mirrors the vacancy. It never means inventing experience. A
@@ -17,10 +17,13 @@ means in practice - an inflated resume fails at the first technical question and
 background checks. Keyword coverage is reported as information; it is never a target
 to reach.
 
-Three entry points:
+Entry points:
 
 - **a vacancy** (URL or pasted text) → the full pack, steps 1-6;
 - **`base`** → the general resume with no vacancy (see "Base resume");
+- **a call is set** ("get me ready for tomorrow") → the one-screen brief for that stage
+  (`references/prep-pack.md`, "Before the call"), for an existing application folder;
+- **the fast lane of `career-apply`** → "Short pack": only what is sent;
 - **mock interview** → step 7, for an existing application folder.
 
 ## Ground rules
@@ -60,10 +63,10 @@ posting date, and who posted it. Sources, in this order:
 1. a snapshot saved by `career-job-hunt` in `career/job-search/vacancies/` for the same job
    (match by job ID or URL) - use it and note its date. If its first line says
    "EXCERPT", it is incomplete: get the full text from the sources below;
-2. a plain web fetch of the link - only if it returns the posting word for word. A
-   fetch tool that hands back a summary or paraphrase is not enough: requirements
-   must be matched against their exact wording, so read the page text in the browser
-   instead;
+2. a plain web fetch of the link (WEB_FETCH in AGENTS.md) - only if it returns the
+   posting word for word. A fetch tool that hands back a summary or paraphrase is not
+   enough: requirements must be matched against their exact wording, so read the page
+   text in the browser instead;
 3. the user's own browser (USER_BROWSER in AGENTS.md) for boards that need a login or block
    fetches. If a security check or CAPTCHA appears, do not try to pass it or get around
    it - ask the user;
@@ -79,7 +82,9 @@ Save a snapshot to `vacancy.md` in the application folder (see "Outputs") - post
 disappear, and the interview may be weeks later.
 
 Check eligibility against the preferences in `candidate.md` (location, work
-authorization, excluded employers, language, work format). If the vacancy is one the
+authorization, excluded employers, language, work format), and for a posting that no
+search report scored run the posting check of
+`.claude/skills/career-job-hunt/references/scoring.md` ("Posting check"). If the vacancy is one the
 candidate cannot take at all (work authorization, an excluded employer), say so before
 doing the rest and let the user decide. If it only conflicts with a stated preference
 (for example an office role for someone who asked for remote) and the user picked this
@@ -100,10 +105,10 @@ Spend a bounded effort - about 6-10 searches/pages - on:
 - the same vacancy on other boards or the company's career page - it often has more
   detail or a salary range.
 
-Use public web search and public pages. For Indeed use its connector; indeed.com itself
-only when the user chose the browser for Indeed (step 1). Do not open the LinkedIn
-profiles of the recruiter, hiring manager or CEO in the user's signed-in Chrome unless
-the user agrees - the person sees who viewed them.
+Use public web search (WEB_SEARCH in AGENTS.md) and public pages. For Indeed use its
+connector; indeed.com itself only when the user chose the browser for Indeed (step 1). Do
+not open the LinkedIn profiles of the recruiter, hiring manager or CEO in the user's
+signed-in browser unless the user agrees - the person sees who viewed them.
 
 Record a source URL for every non-obvious claim and mark what you could not verify.
 Do not present a guess as a fact - a wrong "fact" about the CEO said in an interview
@@ -112,7 +117,9 @@ sections "not researched".
 
 ### 3. Fit analysis
 
-Build a requirements matrix and save it as `fit-analysis.md`:
+Build a requirements matrix and save it as `fit-analysis.md`. Set each requirement's
+type (must or nice) from the posting's own words before looking for evidence, so that a
+requirement the candidate lacks does not quietly become "nice":
 
 | Requirement (their words) | Type | Evidence from the master resume | Status |
 |---|---|---|---|
@@ -155,7 +162,8 @@ In short:
 - skills: their terms first, grouped; drop what is irrelevant here;
 - experience: most relevant bullets first, quantified; a skill appears in a job's
   bullet only if the master file shows it in that job; older or irrelevant roles
-  shortened to one line;
+  shortened to one line; every must-have the candidate meets is proven in the resume
+  itself, in the posting's term - not only in the letter;
 - length: 1 page up to ~7 years of experience, otherwise 2 pages at most; if the
   user asks for one page, cut to one page.
 
@@ -203,8 +211,9 @@ hyphens). Then run `tracker.py sync` (`career-apply`, "Scripts"); a row it adds 
 
 ### 7. Mock interview - only when asked
 
-Read `references/mock-interview.md`. It covers both a prepared question/answer sheet
-(`interview.md`) and a live interactive session. Read `progress.md` if the folder has one:
+Read `references/mock-interview.md`. It covers a prepared question/answer sheet
+(`interview.md`), a live interactive session and a short drill in explaining the basics
+aloud. Read `progress.md` if the folder has one:
 it says what the company has told about the interview. Read its `interview-notes-*.md`
 (`career-interview-notes`; a call recorded before the pack existed has them in
 `career/interviews/<date>-<company>/`) too: a mock interview on the weak topics starts from
@@ -224,6 +233,28 @@ sending when there is no specific vacancy.
   `career/resume/<First>_<Last>_<Target-Role>_Resume.pdf`.
 - Show the result to the user. Uploading it anywhere (for example replacing the file
   on Indeed) is done by `career-profile-upgrade`, after the user's yes.
+
+## Short pack
+
+`career-apply` asks for it in its fast lane, when a fresh role has to go out the same day.
+Build only what is sent:
+
+- step 1 (the vacancy file) and step 3 (fit) as usual;
+- step 2 is cut to what the letter and the eligibility check need: what the company does,
+  the employer and its country, the same job elsewhere;
+- step 4: when the base resume in `career/resume/` already shows the must-haves the
+  candidate has, attach it as it is (the PDF and its `resume.json` copied into the folder,
+  with `forbid.json` written again from today's `candidate.md`); otherwise tailor only the
+  summary and the order of skills and bullets. Either way the LinkedIn link is checked
+  first (`references/resume-rules.md`): when it may not stay, the copy in the folder
+  goes without it and the PDF is built again;
+- step 5: the letter or message as usual;
+- step 6: only its last paragraph now (the pack recorded in `seen.json`, `tracker.py
+  sync`). The preparation pack and the full company brief come later, when the user asks
+  or an interview is agreed.
+
+Nothing else is shorter: the checker, the truth pass and the audit in `career-apply` are
+those of a full pack.
 
 ## Other languages
 
@@ -322,10 +353,21 @@ Check:
 - Add `--max-pages 1` to the check when the resume must fit one page (up to ~7
   years of experience, or when the user asked); the default allows two.
 - Look at the PNG previews after every build - the checker cannot see an ugly page
-  break or a last page with three lines on it.
+  break or a last page with three lines on it. No tool here checks spelling: read the
+  final text once only for spelling and grammar.
 - Add `--docx <same name>.docx` to the build only when the application form asks for
   Word, or the user wants it. The DOCX is a plain copy (links are not clickable) and
   is not covered by the checker - open it and read it before sending.
 - The JSON schema is documented at the top of `build_resume.py`.
+
+## References
+
+- `references/resume-rules.md` - how resumes are screened, keywords, structure, bullets,
+  length, the file
+- `references/cover-letter.md` - the letter's shape and rules, the short form
+- `references/prep-pack.md` - the prep file: template, stories and questions from the
+  user's own banks, the brief before a call
+- `references/mock-interview.md` - the question sheet, the live session, the
+  explain-it-aloud drill
 
 End of career-resume-tailor.

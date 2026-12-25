@@ -31,7 +31,8 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0     # the whole history: test_outbox_compat runs outbox.py of 2.15.0 from it
+          fetch-depth: 0     # the whole history: test_outbox_compat runs outbox.py of 2.15.0 from it,
+                             # and test_kit_releases compares with the tags
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}

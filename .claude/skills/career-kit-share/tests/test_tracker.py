@@ -15,7 +15,7 @@ import time
 import unittest
 from pathlib import Path
 
-from _kit import SKILLS, child_env, run, script
+from _kit import SKILLS, away_from_midnight, child_env, run, script
 
 TRACKER = script("career-apply", "tracker.py")
 TEMPLATE = SKILLS / "career-apply" / "assets" / "tracker.template.md"
@@ -23,7 +23,6 @@ HEADER = "| ID | Vacancy | Fit | Status | Application | Progress | Next step | D
 RULE = "|---|---|---|---|---|---|---|---|"
 KEY = "other:northwind-design"
 FOLDER = "2026-01-15_northwind_design"
-TODAY = dt.date.today()
 ID, VACANCY, FIT, STATUS, APPLICATION, PROGRESS, NEXT, DUE = range(8)
 
 # Runs the script's main() with a second writer that saves tracker.md while sync is working.
@@ -47,7 +46,7 @@ module.main()
 
 def day(ago):
     """The ISO date `ago` days before today (a negative number: ahead)."""
-    return (TODAY - dt.timedelta(days=ago)).isoformat()
+    return (dt.date.today() - dt.timedelta(days=ago)).isoformat()
 
 
 def moment(hours_ago):
@@ -207,6 +206,9 @@ class Project:
 class TrackerCase(unittest.TestCase):
     maxDiff = None
 
+    def setUp(self):
+        away_from_midnight()
+
     def ok(self, result):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("Traceback", result.stderr)
@@ -229,6 +231,16 @@ class Commands(TrackerCase):
         self.assertEqual(p.text(), TEMPLATE.read_text(encoding="utf-8"))
         self.assertEqual(sorted(x.name for x in p.apps.iterdir()), ["tracker.md"])
         self.assertEqual(lines(result, "total:"), ["total: no rows"])
+
+    def test_a_package_in_a_hidden_folder_has_its_row(self):
+        """As in outbox.py list. A folder with a dot that holds no application is a program's own."""
+        p = Project(self)
+        p.seen()
+        p.folder(".northwind", status="sending")
+        (p.apps / ".sync").mkdir()
+        self.ok(p.sync())
+        self.assertIn(".northwind", p.cell(KEY, APPLICATION))
+        self.assertNotIn(".sync", p.text())
 
     def test_sync_creates_the_applications_folder(self):
         """sync works in a project that has career/ but no applications folder yet."""

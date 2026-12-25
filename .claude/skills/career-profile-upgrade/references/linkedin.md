@@ -70,6 +70,12 @@ changelog.
   thank you" counts) and that e-mail.
 - Profile language matches the target market; a second-language profile only if the
   user targets that market.
+- The qualification test (`SKILL.md`, step A2): each requirement that the target postings
+  state most often is found in the profile as a plain statement.
+- Resumes stored on LinkedIn (Settings → Data privacy → Job application settings): old
+  files are removed, and "Share resume data with recruiters" is on only together with a
+  current resume. By LinkedIn's help pages, with it on a recruiter's search also matches
+  the stored files, and LinkedIn may switch it on when the user applies to a job there.
 
 **Skim**
 - Photo and banner present and professional (assessable only visually; ask the user
@@ -82,6 +88,8 @@ changelog.
 
 **Trust**
 - Titles, employers and dates match the resume in `master-resume.json`.
+- Each position is linked to the company's own page (its logo shows); a company typed as
+  free text is not.
 - Certificates with credential links; education filled.
 - At least 2 recommendations in the last 2-3 years.
 - Identity/workplace verification badge if available in the user's country.
@@ -171,4 +179,7 @@ announcing (a new certification or job often is).
 
 Requesting recommendations, identity verification, choosing a photo, writing posts in
 their own voice (drafts can be offered), deciding on the public Open to Work frame,
-accepting any new terms.
+accepting any new terms. Also theirs: pressing "I'm interested" on the pages of the
+companies they want to work for, and following those pages. By LinkedIn's help pages (late
+2026) a company's recruiters see the members who did; the number is limited, and each mark
+lapses after a year.

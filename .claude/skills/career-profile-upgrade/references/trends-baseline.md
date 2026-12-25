@@ -73,15 +73,17 @@ trend check was skipped.
 
 **ATS reality**
 - Most ATS do not auto-reject on a "score"; people search, filter and skim parsed
-  data, and knock-out questions do the automatic rejecting. AI ranking is spreading,
-  so both exact terms and clear context matter.
+  data, and knock-out questions do the automatic rejecting. AI grading is spreading: it
+  compares the resume with each stated qualification and orders the recruiter's list, and
+  it reads the resume, as a rule not the letter. So exact terms, clear context and proof
+  inside the resume all matter.
 - Parseable format wins: single column, standard headings, text-based PDF or DOCX,
   no tables/columns/text boxes/images, contact info in the body, consistent dates.
 - Spell out an acronym once next to its abbreviation so either search term matches.
 
 **Human response**
-- A recruiter decides in seconds from the top of the profile/resume. The match with
-  the target role must be visible there.
+- A recruiter decides fast - well under a minute - from the top of the profile/resume.
+  The match with the target role must be visible there.
 - Numbers and scope (team size, volumes, percentages, time saved) are what get
   quoted to hiring managers.
 - Consistency across LinkedIn, Indeed and the resume is checked; mismatched dates or
