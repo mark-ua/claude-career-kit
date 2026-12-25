@@ -3,6 +3,57 @@
 What each version of the kit changed, newest first. The version of a copy is in
 `.claude/skills/career-kit-share/kit.json`.
 
+## 2.17.0 - 2026-12-25
+
+**The kit tells you about a new version** and installs it after your yes, in Claude Code and
+in Codex. Nothing in `career/` has to change.
+
+- `career-kit-share/scripts/kit_update.py` (new): at the first kit task of a chat the agent
+  runs `--check`. In a git clone of the kit's own repository it asks GitHub for the latest
+  release, at most once in 24 hours for all agents together. A new version that can be
+  installed is shown with its page, commit and whole release notes, and the agent asks; one
+  that cannot is told with the reason. A version is told only when GitHub also gives the
+  commit of its tag: without it the daily check stays quiet until the next day, and
+  `--check --now` says why. `--check --now` looks at once, `--later` and
+  `--skip <version>` put it off, `--disable` switches the check off.
+- The yes counts for what was shown: an offer code stands for the release's ID, tag, commit
+  and text, and only the last check in this folder, at this commit, counts. `--install`
+  refuses when any of them changed since, when files of the kit are changed in the folder,
+  when an application is approved, sending or unconfirmed - also one in a hidden folder -
+  or its log cannot be read or is a link, when an application folder is a link that leads
+  to another lock or to nowhere, for a new major version, for notes that cannot be shown
+  whole, and when `main` cannot simply move forward (`git merge --ff-only`). It overwrites
+  no file of yours. An offer names the versions in between that it brings along, also one
+  you skipped. Before git changes a file the installer looks whether it may write all of
+  them, and what git itself writes after them: a sandbox can forbid that, and the agent then
+  asks for permission for this one command. On Windows it does not see a closed folder.
+  After an installation, kit work goes on in a new chat. If one stops halfway (a full disk,
+  a computer that went off), the answer or the next `--check` says so and names the way to
+  finish it or to go back.
+- While it installs a version the kit holds `outbox.py`'s own lock on `career/applications`,
+  also before the first application, so that no application is approved or sent meanwhile. A
+  lock file that says anything else is left alone, however old, and so is a copy of its own
+  one where the disk tells the two apart. If the lock is lost while files change, the answer
+  says so: look at the applications of the last minutes before you go on. A lock file that a
+  cut-off installation left is named when the kit next offers or installs a version, with
+  what to make sure of before you delete it.
+- The request to GitHub carries nothing about the user. A ZIP copy, a fork and the kit's
+  source folder are not checked and get no file.
+- The time of the last request and your choices are kept in `career/.kit-update.json`,
+  next to an empty `career/.kit-update.lock`, because Codex lets a command write neither
+  `.git` nor the user's cache folder. Both are written only where git ignores them and
+  never through a link; this is looked at again before every write. When only the offer
+  cannot be saved, the version is still told that day, without a code. Without a network
+  permission in Codex the script asks for one first and keeps the day's request.
+- A command with valid arguments answers with one JSON object on standard output, also
+  after an error that nobody foresaw: the daily check stays quiet then. What `--install`
+  answers follows how far it came: a refusal before git changed a file, "not finished" from
+  then until the new version is seen in place, and "installed" after that, whatever else
+  fails. For a kit whose own `kit.json` cannot be read no request to GitHub is spent:
+  `--check --now` says what is wrong, the daily check stays quiet.
+- `AGENTS.md` has the rule for every agent: only the main agent of a chat with the user
+  looks for a new version, never a reviewer, another subagent or an unattended run.
+
 ## 2.16.0 - 2026-12-18
 
 The guard in front of every send (`career-apply`, `outbox.py`) now checks in code three

@@ -20,7 +20,7 @@ jobs:
   tests:
     name: ${{ matrix.os }}, Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 40     # the update tests start git some thousand times, which takes long on Windows
     strategy:
       fail-fast: false
       matrix:

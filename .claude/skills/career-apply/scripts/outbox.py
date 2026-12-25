@@ -56,12 +56,14 @@ Exit code 0 = fine, 1 = refused or problems found.
 """
 import argparse
 import datetime as dt
+import errno
 import hashlib
 import html
 import io
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -194,27 +196,211 @@ def save(path, data):
         tmp.unlink(missing_ok=True)
 
 
+def read_marker(path):
+    """What a lock marker says, for a caller that has just seen a small plain file at its place: at most 65
+    bytes, so that a longer text is seen as one. Something else can lie there by now. So, where the system
+    has the means (POSIX), the opening does not wait for the other end of a pipe and does not follow a link,
+    and the open file itself is asked what it is: b"" for all that is no plain file. A plain file that
+    cannot be read is an error, as it was."""
+    if os.name != "posix":
+        with open(path, "rb") as stream:
+            return stream.read(65)
+    try:
+        marker = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        if not stat.S_ISREG(os.lstat(path).st_mode):  # a link or a socket now: what does not open at all (the
+            return b""                                # systems do not agree on the error for it)
+        raise
+    try:
+        try:
+            info = os.fstat(marker)
+        except OSError:                           # a disk that does not describe an open file: its path is asked
+            info = os.lstat(path)                 # once more. A pipe is not read: what waits in it is not ours
+        return os.read(marker, 65) if stat.S_ISREG(info.st_mode) else b""
+    finally:
+        os.close(marker)
+
+
 class Lock:
     """One outbox command that writes at a time."""
+    label, displaced, stuck = b"", False, False   # for kit_update.py: what its marker says, and how the exit went
+    held, by_id = None, os.name == "posix"        # and the marker itself, kept open where its ID is asked: see same()
+
     def __init__(self, root):
         self.path = root / ".outbox.lock"
 
-    def __enter__(self):
+    def __enter__(self, *, recover=True, text=""):
+        """For kit_update.py - recover=False: never take a marker for a crashed run's, however old it is (one
+        that turns up between its look and this call may be a restored file of a live run). text: what the
+        new marker says, so that its maker knows it again among the files that may lie here later. A marker
+        whose text cannot be written whole is taken away again, where the file system can tell it from a
+        file that took its place. With a text the marker is also kept open (see keep_open); when this call
+        fails it is closed again."""
         try:
-            if time.time() - self.path.stat().st_mtime > 600:
+            if recover and time.time() - self.path.stat().st_mtime > 600:
                 self.path.unlink()                # left by a crashed run
         except OSError:
             pass
         try:
-            os.close(os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            marker = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
-            sys.exit(f"refused: another outbox command is running (if not, delete {self.path})")
+            sys.exit("refused: another outbox command is running, or a new version of the kit is being installed "
+                     f"(if neither, delete {self.path})")
+        made = None
+        try:
+            try:
+                if text:
+                    rest = text.encode("ascii")
+                    while rest:
+                        sent = os.write(marker, rest)
+                        if sent <= 0:
+                            raise OSError("the lock marker could not be written")
+                        rest = rest[sent:]
+                    self.sync(marker)
+            finally:
+                try:                              # which file this call made, however the writing went
+                    if text and self.by_id:
+                        self.keep_open(marker)
+                    elif text:
+                        made = os.fstat(marker)   # noted down, where a file is not kept open (Windows)
+                except OSError:                   # the system does not say which file it is.
+                    pass                          # Not told: the lock works, by its text alone
+                finally:
+                    if self.held != marker:       # else keep_open kept this one on
+                        os.close(marker)
+        except (OSError, ValueError):
+            try:
+                if self.made_here(made):
+                    self.path.unlink()            # the file this call made, not one that took its place
+            except OSError:
+                pass
+            finally:
+                self.close_held()
+            raise
+        except BaseException:                     # the user's stop: nothing is taken away, and nothing stays open
+            self.close_held()
+            raise
+        self.label = text.encode("ascii")
+
+    @staticmethod
+    def sync(marker):
+        """A network disk may say only here that the text did not arrive: while the marker is kept open, no closing
+        tells it. A disk without this call is no reason to stop; what the marker says is read again before
+        anything rests on it."""
+        try:
+            os.fsync(marker)
+        except OSError as failed:
+            if failed.errno not in (errno.EINVAL, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP):
+                raise
+
+    def keep_open(self, marker):
+        """For same(): `marker`, the descriptor that made the file, stays open for as long as the lock is held.
+        So what is kept is the file that was made, whatever lies at its path by now: nothing is asked there. A
+        copy that is put back says the same text and is another file; its ID tells (almost always: see same()),
+        and a marker that is deleted keeps its ID while it is open, which FAT and ext4 otherwise give to the
+        next file at once. Nothing is kept only where the system does not describe an open file at all - asked
+        twice, because one error is no answer. The text is all there is then."""
+        for _ in range(2):
+            try:
+                self.describe(marker)
+            except OSError:
+                continue
+            self.held = marker
+            return
+
+    @staticmethod
+    def describe(descriptor):
+        """os.fstat. None where the system does not find the open file any more (some network disks and shared
+        folders know it only by a name that is gone): nothing shows then that the file at the marker's place
+        is ours."""
+        try:
+            return os.fstat(descriptor)
+        except OSError as failed:
+            if failed.errno in (errno.ENOENT, errno.ESTALE):
+                return None
+            raise
+
+    def made_here(self, made):
+        """After a text that failed: whether the file at the marker's place is still the one this call made.
+        Where the marker is kept open, only that says so: an ID that was noted down may be another file's
+        once the descriptor it came from is closed. Elsewhere (Windows) there is nothing but `made`, that ID."""
+        if self.by_id:
+            return self.held is not None and self.same()
+        return made is not None and os.path.samestat(made, self.path.lstat())
 
     def __exit__(self, *_):
         try:
-            self.path.unlink(missing_ok=True)
-        except OSError as exc:                    # the result is already recorded
-            print(f"note: delete {self.path} ({exc})")
+            try:
+                if self.label and self.says() != self.label:
+                    self.displaced = True         # gone, another command's by now, or a copy of ours: that one stays
+                    return
+            except OSError:
+                self.stuck = True                 # it cannot be looked at: whose it is now is not known
+                return
+            try:
+                self.path.unlink(missing_ok=True)
+            except OSError as exc:                # the result is already recorded
+                self.stuck = True
+                print(f"note: delete {self.path} ({exc})")
+        finally:
+            self.close_held()
+
+    def close_held(self):
+        held, self.held = self.held, None
+        if held is not None:
+            try:
+                os.close(held)
+            except OSError:
+                pass
+
+    def says(self):
+        """What the marker this command made says at this moment; None when no plain file of that length is at
+        its place, or when same() says no. That is asked after the reading, however it went: a file that came
+        during it is seen too, and another file that cannot be read is another file, not a marker that could
+        not be looked at."""
+        try:
+            info = self.path.lstat()
+            if stat.S_ISREG(info.st_mode) and info.st_size == len(self.label):
+                try:
+                    said, failed = read_marker(self.path), None
+                except OSError as exc:
+                    said, failed = b"", exc
+                if self.same():
+                    if failed:
+                        raise failed
+                    return said
+        except (FileNotFoundError, NotADirectoryError):   # also when the folder itself is gone or no folder now
+            pass
+        return None
+
+    def same(self):
+        """Whether the file at the marker's place is the one this command made: its path shows the ID of the
+        marker that is kept open and, where the system tells it (macOS), its creation time. There the ID is not
+        always enough: on a network share without IDs macOS makes one from the name, the same for every file at
+        this path, and on FAT a file that is emptied gives its ID to the next one. What is left there: a copy with
+        the marker's creation time, because it keeps it or was made in the same step of that clock (two seconds
+        on FAT), and on such a share one that another computer puts there (macOS then shows that file's time for
+        the open marker too).
+
+        Only that is a yes, so a yes is as good as the path's last answer. Nothing else that was seen at the path
+        adds up to one: between any two questions another file can come and go. They are asked up to three times,
+        because FAT and exFAT under macOS give a file a new ID each time it is emptied or written again in place.
+        On a disk that never shows a path the ID of its open file the answer is always no, and an installation
+        stops before it changes a file (nobody has seen such a disk). Where no marker is kept open - Windows, a
+        system that does not describe an open file, and after the exit - the text is all there is. No promise
+        either way: after this look another file can still take the place, and a network disk may show only some
+        seconds later what another computer did there."""
+        if self.held is None:
+            return True
+        for _ in range(3):
+            marker = self.describe(self.held)
+            if marker is None:
+                return False
+            there = self.path.lstat()
+            if (os.path.samestat(marker, there)
+                    and getattr(marker, "st_birthtime", None) == getattr(there, "st_birthtime", None)):
+                return True
+        return False
 
 
 def read_app(folder):
@@ -353,6 +539,24 @@ def same_job(a, b):
 
 def app_folders(root):
     return sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith("."))
+
+
+def writable_folders(root):
+    """Every folder in `root` that run() takes as an application folder when it is given its path - a
+    hidden one too, which app_folders() leaves out of every list. For kit_update.py: what a command could
+    still write to while a new version comes in. A link to nowhere is an OSError, not "no application".
+    A link into another folder named applications is Broken: run() resolves the link and takes the lock
+    of that other folder, so the lock on `root` does not keep its commands out. Keep this in step with
+    the first lines of run()."""
+    found = []
+    for entry in root.iterdir():
+        target = entry.resolve(strict=True)
+        if not target.is_dir():
+            continue
+        if target.parent.name.lower() == "applications" and not os.path.samefile(target.parent, root):
+            raise Broken(f"{entry.name} is a link into another applications folder, which has its own lock")
+        found.append(entry)
+    return sorted(found)
 
 
 def hidden_twin(a, b):

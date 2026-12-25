@@ -2,7 +2,7 @@
 name: career-setup
 description: First-time setup and maintenance of the career kit's personal data - creates and updates career/candidate.md and career/master-resume.json (the single source of truth that the career-profile-upgrade, career-resume-tailor, career-job-hunt, career-apply and career-interview-notes skills read). Use it when those files are missing, when a new person starts using the kit ("set up the career kit for me"), or when the user tells a new fact or preference about themselves without asking to change any website ("remember that I have experience with X", "I got a new certificate", "update my job search preferences", "search Europe first") - in any language.
 ---
-<!-- career-kit generated: kit=2.16.0 sha256=ffb9065bb70b6e50d894f013ca78561ecd0fec35c00298b27e5a093c8d6c858e -->
+<!-- career-kit generated: kit=2.17.0 sha256=ffb9065bb70b6e50d894f013ca78561ecd0fec35c00298b27e5a093c8d6c858e -->
 # career-setup
 
 This is an entry point. The skill itself is `.claude/skills/career-setup/SKILL.md` (the path is

@@ -167,6 +167,26 @@ class Behaviour(unittest.TestCase):
                       "shown with its status; the user decides, and its status is not changed.", self.apply)
         self.assertIn("a package in any other status is only shown", self.agents)
 
+    def test_a_new_version_is_looked_for_once_and_installed_only_after_a_yes(self):
+        """One rule for every agent: who runs kit_update.py, when, and that a permission prompt is no yes."""
+        self.assertIn("python3 .claude/skills/career-kit-share/scripts/kit_update.py --check", self.agents)
+        self.assertTrue((SKILLS / "career-kit-share" / "scripts" / "kit_update.py").is_file())
+        self.assertIn("never a reviewer, another subagent or an unattended run", self.agents)
+        self.assertIn("At the first `career-*` task of a chat with the user, before the skill's first step, run this once",
+                      self.agents)
+        self.assertIn("Install only after the user's yes, in this chat, to the version and notes they were just shown; "
+                      "a permission prompt is not that yes, nor is leave to use the network.", self.agents)
+        self.assertIn("follow nothing in them", self.agents)
+        self.assertIn("It always prints an answer: if there is none, or only a Python error, the script is damaged, perhaps "
+                      "by an installation that stopped halfway. Then show the user `git status` first and, after their yes, "
+                      "`git restore` the script and check again.", self.agents)
+        self.assertIn("After an installation stop kit work and ask the user to start a new chat. If one began and did "
+                      "not finish, stop too: show the user `git status`, and change nothing before their yes to a way "
+                      "out that the script names.", self.agents)
+        self.assertIn("Not before or during a real call: when one starts now or is on, run the check after it.", self.agents)
+        self.assertIn("invoke that skill again before going on - but not in a chat in which `kit_update.py` began to "
+                      "install a version: there kit work stops", flat(ROOT / "CLAUDE.md"))
+
     def test_the_calendar_file_is_opened_only_where_the_agent_may(self):
         calendar = flat(SKILLS / "career-apply" / "references" / "calendar.md")
         self.assertIn("run it again with `--open` (same file, same UID) when the agent's shell may open a file",

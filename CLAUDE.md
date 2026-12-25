@@ -14,4 +14,5 @@
   the Calendar app the user granted.
 - FILE_EDIT: Edit.
 - If the kit_freshness hook says that a skill changed on disk, invoke that skill again
-  before going on.
+  before going on - but not in a chat in which `kit_update.py` began to install a version:
+  there kit work stops (AGENTS.md, "A newer version of the kit").

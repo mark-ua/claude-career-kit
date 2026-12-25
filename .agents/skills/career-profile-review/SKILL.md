@@ -2,7 +2,7 @@
 name: career-profile-review
 description: Help SOMEONE ELSE with their LinkedIn - from the profile they sent (a LinkedIn "Save to PDF" export, a resume, pasted text or screenshots), make two files the user can send them - a personal LinkedIn update plan with ready-to-paste texts (PDF to read, DOCX to copy from) and an ATS-safe resume built from the profile. Needs no access to their account; nothing on it is touched. Use when the user wants to review or improve a friend's, colleague's or follower's profile, or make a resume for another person from their LinkedIn - "review this person's LinkedIn", "make an update plan and a resume from this PDF", "help my friend with her profile" - in any language. For the user's own profile use career-profile-upgrade; for a resume aimed at one vacancy use career-resume-tailor.
 ---
-<!-- career-kit generated: kit=2.16.0 sha256=288f5af3769ff7cc8de4ccd16b8d3819eea4b5f7d10e51da9b4a71acd4374085 -->
+<!-- career-kit generated: kit=2.17.0 sha256=288f5af3769ff7cc8de4ccd16b8d3819eea4b5f7d10e51da9b4a71acd4374085 -->
 # career-profile-review
 
 This is an entry point. The skill itself is `.claude/skills/career-profile-review/SKILL.md` (the path is

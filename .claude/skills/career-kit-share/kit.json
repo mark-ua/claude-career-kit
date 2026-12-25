@@ -1,6 +1,6 @@
 {
   "name": "career-kit",
-  "version": "2.16.0",
+  "version": "2.17.0",
   "skills": [
     "career-setup",
     "career-profile-upgrade",
@@ -24,12 +24,14 @@
   "entry_points": ".agents/skills",
   "instruction_files": {
     "AGENTS.md": [
-      "37b56eb37adf3177856aa3f6d876b80dfe11b6db35e5b3b91f089f96232f1aea"
+      "37b56eb37adf3177856aa3f6d876b80dfe11b6db35e5b3b91f089f96232f1aea",
+      "c778d4b5985094d149190a4f5e1e119f8d715f138881f93b2b69d48d54b05588"
     ],
     "CLAUDE.md": [
       "1bc5710017ba9c7e5cb6b10a9a31d86f5174d93354931057b3d906358d1290c0",
       "20df7411df869642feadc79bb3d3ef291e94b1fbc441378c27e7ad246b776aa5",
       "3174c939d8be63a9b76c0a55a7d3fa8c27399de96dc025eee6de37ae1935e1cc",
+      "632a1d01728bae9b60c139ddd68947e83e94c474698c144f7e429638a7416b0f",
       "9969297c8414af48ae8bae3ec28b6d1bad5dac1b182797575cdfba013640cb13",
       "a4fad4b21929a04a09d403211a0bbb9882024c4be95dbfeaa62c87cc4b339cc4",
       "a8407602010954480567b013b0be93dc8f9b6ea7073dbc52831eec3839a3b3cf",

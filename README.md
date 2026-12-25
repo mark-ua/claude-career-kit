@@ -175,8 +175,23 @@ no package `approved`, `sending`, `unconfirmed` or BROKEN - and `git checkout ma
 branch you were on) to return; with a ZIP, unpack 2.14.1 into a new folder and move
 `career/` there.
 
-To update the kit later, run `git pull` in the cloned folder, or download the ZIP
-again and unzip it over the old one. Neither touches your `career/` folder.
+**New versions.** In a git clone of this repository the agent looks for a new version by
+itself: at the first kit task of a chat, at most once in 24 hours for all agents together.
+When there is one and it can be installed, the agent shows you its release notes and asks;
+when it cannot be installed from there, the agent says why. It installs only after your yes
+in that chat, only the version it showed you (with the ones in between, which it names), and
+never while files of the kit are changed in your folder or an application is approved,
+sending or unconfirmed. Then you start a new chat. Installing needs Git 2.31 or newer. To
+look for a new version, the kit asks GitHub for its latest release; the request carries
+nothing about you or from `career/`. The agent may ask for your permission for that one
+command; the yes to install is a separate question. Say "not this version" to skip one, or
+ask for a new version at any time. To switch the check off, run
+`python3 .claude/skills/career-kit-share/scripts/kit_update.py --disable` (`--enable`
+switches it on). The time of the last check and your choices are kept in
+`career/.kit-update.json`. A fork or a copy from a ZIP is never checked by itself.
+
+To update the kit later by hand, run `git pull` in the cloned folder, or download the
+ZIP again and unzip it over the old one. Neither touches your `career/` folder.
 [CHANGELOG.md](CHANGELOG.md) says what each version changed. Then start a new Claude Code session
 (or a new Codex chat): a session that is already open keeps the skill texts it has loaded. If you
 go on in an open Claude Code session anyway, a small hook that ships with the kit
@@ -212,8 +227,8 @@ skill twice. `git pull` removes the old files for you.
 - **Python 3.10 or newer**, to build the PDF resumes and plans and to check them before
   anything is sent (`python3` on macOS/Linux, `py -3` on Windows). Setup installs the
   dependencies after you agree. On a Mac, the `python3` that comes with Apple's developer tools can be 3.9: install
-  a current Python from python.org or Homebrew. On Windows, if `py` is not found, use
-  `python`.
+  a current Python from Homebrew or python.org (then run its `Install Certificates.command`
+  once, or the kit cannot ask GitHub). On Windows, if `py` is not found, use `python`.
 - **On Linux**, one of these fonts: Liberation Sans, DejaVu Sans, Noto Sans or Arimo.
 - **For `career-interview-notes` (optional):** a Mac with macOS 14.2 or newer and the
   Command Line Tools (`xcode-select --install`),
