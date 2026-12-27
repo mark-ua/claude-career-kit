@@ -236,7 +236,7 @@ class File(CalendarCase):
         first, _ = self.written(*self.basic())
         other_title, _ = self.written(*self.basic(title="Interview: second round"))
         other_start, _ = self.written(*self.basic(start=f"{DAY} 15:00"))
-        other_folder = self.folder.with_name("2027-03-02_contoso_baker")
+        other_folder = self.folder.with_name("2027-03-02_contoso_barista")
         other_folder.mkdir()
         elsewhere, _ = self.written(*self.basic(), folder=other_folder)
         self.assertEqual(len({e.one("UID") for e in (first, other_title, other_start, elsewhere)}), 4)

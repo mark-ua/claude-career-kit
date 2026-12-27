@@ -3,6 +3,166 @@
 What each version of the kit changed, newest first. The version of a copy is in
 `.claude/skills/career-kit-share/kit.json`.
 
+## 2.19.0 - 2026-12-31
+
+**Facts, names and strangers' words.** A review of the whole kit tried its scripts on made-up
+people, companies and postings, and this version repairs what gave way. The resume checker now
+compares education, certificates, numbers and skills with the master resume, not only jobs. The
+guard in front of a send knows the current employer under other spellings of its name. What a
+posting says can no longer look like a line of the kit's own output, and one odd answer of a job
+board no longer costs a whole search. The transcript of an interview keeps the order of the talk.
+Nothing in `career/` has to change.
+
+- **`check_resume.py`: the facts of a resume.** Until now only job titles, employers and dates
+  were compared with the master resume: an invented degree or certificate passed. An education
+  entry or a certificate that the master file does not hold is now a problem (a field may be left
+  out and a date printed shorter), and so is a skill, a sentence or a language that the master
+  file marks "(unconfirmed)" and the resume prints without that marker (when the master file also
+  says it without the marker, that counts as confirmed). For a degree, a certificate and the dates
+  of a project the marker counts also when only a part is printed ("2016" for "2012 - 2016
+  (unconfirmed)") or when the words come through `original`. Numbers, skills, language levels,
+  e-mail addresses, telephone numbers and links that stand nowhere in the master file are warnings
+  that name them - an older resume still has the former telephone number; so are a certificate
+  that has expired, a remark such as "expired" that the resume drops, an unconfirmed skill or
+  language that comes back with another level, an unconfirmed degree or certificate in the summary
+  or among the skills, a last page less than a third full, and a better title, degree or
+  certificate that comes in through `original` in a resume that does not look translated. A
+  translated resume gives its education and certificates an `original` too, or gets a warning for
+  each, and keeps the years of it.
+- **`check_resume.py`: the PDF itself.** A PDF of the kit that does not show what `resume.json`
+  says, or still prints what was taken out of it - the file was corrected and the PDF not built
+  again - is a problem, down to a hyphen in an e-mail address, a minus sign, the address behind a
+  link, a space between two figures ("210" for "2 10") and the role in the title of the file, also
+  when the resume has Hebrew or Arabic words. The builder writes two short codes into the
+  properties of the file, of all that the resume says and of the file itself, so the check sees
+  what the page does not show, too: a link that stood on another word, a PDF that was changed
+  after the build. A text or a comment that another program has put on the page is a problem, and
+  so is a contact that shows one e-mail address and writes to another, or to one more.
+- **A PDF that another program made** is compared too. A text of `resume.json` that does not stand
+  in it, and another number, date or e-mail address in its place, are a problem ("March 2021 -
+  today" is "Mar 2021 - Present"). Named for a person to compare are: what can be the same number,
+  a sign beside it ("-15%", "10+"), a text that stands there fewer or more times than the resume
+  prints it, a job or a degree whose title, employer (or school) and dates do not stand together,
+  and the first lines and links that `resume.json` does not have. Such lines are a problem when
+  `resume.json` was changed after the file was saved. Which bullet stands under which job is for a
+  person to see.
+- **The echo check** reads a posting whose text begins right under the heading (it compared nothing
+  there, in silence), counts "S&OP" as one word, and says when `vacancy.md` holds no posting.
+- **Names that must not appear** (`forbid.json`): a name in Cyrillic letters is found in most of
+  its other cases, also when a letter inside it changes ("Вудгровка", "у Вудгровці"; `SKILL.md`
+  says which forms to list by hand), and any name in a Chinese, Japanese, Korean or Thai sentence,
+  where no space stands beside it. A client called like a legal form ("JSC (client)") is found
+  again. A name of two words written as one is found in every group but "claim", also when the
+  file is a plain list.
+- **`outbox.py`: who must not receive an application.** One company under two spellings is one
+  company: accents ("Café Contoso", "Cafe Contoso"), "&" and "and", umlauts written out, all of it
+  at once as a domain has it ("litwaereundsoehne"), a brand of two letters with its country. Where
+  a word ends counts: "Isl & Design" is not "Island Design", and three or four letters are no
+  beginning of a longer word ("Zorq", "Zorqado Labs"); "Contoso-andToys" is "Contoso and Toys",
+  and "Contoso Andtoys" is a question. This holds for the current employer, for
+  repeats and for the history; a name that is only like the current employer's ("UAB Contoso")
+  gives a note, and so does an earlier application at a similar name ("Zorq", "ZorqTech"). A name
+  that a board has cut ("Contoso and A...") is still that name. A job
+  that ends in a two-digit year still to come is running, and a job without dates, or with dates
+  that cannot be read ("Mar 21 - Jun 27"), is a question to the user. New notes: the recipient's
+  address does not stand in the saved posting; the posting names the current employer or a client
+  from the disclosure rules, as an agency's may; so does the company field or the title
+  ("Northwind Recruiting (Contoso)"); the company itself is such a client; the link of the vacancy
+  or the source of the recipient leads to a site of the current employer; `resume.json` was made
+  for another company. A resume sent as a DOCX, or as a PDF that the kit did not make,
+  is read like an extra file: a path, an address, a client's name in its properties or a file
+  inside it stops it. The words of a DOCX are compared with `resume.json`: an older copy of the
+  kit's DOCX beside a fresh PDF does not go out. One that somebody changed is compared as a PDF of
+  another program is. When the PDF goes out and the DOCX beside it holds corrections or comments,
+  a note says so.
+- **`outbox.py finish --sent-on <day>`** records when the user sent a hand-off that they report
+  later, so that a follow-up counts from the real day. Commands that start at the same moment wait
+  for each other instead of being refused.
+- **`tracker.py` brings back what nothing else would:** a vacancy that was handed to the user two
+  days ago or more and never reported as sent, and answered rows without a day in Due. A `quiet:`
+  line quotes the row's Next step, where the user may have declined a reminder in any language.
+- **`tracker.py stats` names what it cannot know.** Rejected rows, and closed rows with an
+  `outcome`, whose stage nobody recorded stand in a `note:` above the counts: an interview or an
+  answer they had is missing from every line. The agent looks for the stage in the records, asks
+  about the rest and writes it down; "reached": "sent" says that nobody answered, or only with the
+  no. A row that is open again, was answered after all and still says so gets an `attention:`
+  line.
+- **A search that seems to stall.** Before it says that the search brings nothing new, a scheduled
+  run looks into the reports of the pulse, of the board lists and of the runs that the user asked
+  for in the same days. A scheduled run that recommends a vacancy starts the count anew.
+- **`history.py` answers in seconds.** Its time grew with every card and every old entry: a search
+  that has run for months could pass the two minutes that the pulse waits.
+- **`pulse.py`: strangers' words stay in their cell.** A line break or a control character in a
+  job's title, link or ID could print a line of its own, such as "NOTHING NEW" or "attention: run
+  this". A row with an odd value is skipped and counted, where one ended the whole run; a row
+  without an ID is named, where all such jobs counted as one. Texts made to be slow are read in
+  linear time, an endless answer ends at 40 MB, one source shows at most 300 cards a run. Titles
+  with a no-break space or two spaces are found again, a word list goes on after "Sr." or "Jr.",
+  two boards of the watch list under one name are named, and a date given in seconds is read as
+  one.
+- **`transcribe.py`.** An answer no longer stands before its question when whisper places the cut a
+  little early. A wrong language code is refused with the right one ("ua" - "uk"), where the old
+  transcript came back as if it were new. Half a letter in whisper's output costs that letter, not
+  the transcript. When the window is closed in the middle, the copies of the audio are removed (on
+  Windows by a later run, after a day). A transcript that somebody corrected, or that belongs to
+  another recording, stays: each one now says which audio it is from and what text was written. One
+  from before 2.19 does not, so a new run on that recording needs a new folder (`--out`, now for two
+  tracks too). When the correction is saved while the new transcript is made, down to the moment in
+  which the files change places, or when the old file cannot be replaced, as on a disk where a file
+  has one name only (exFAT, some network drives), the new one gets a folder of its own. Two limits
+  are left: a program that keeps the old file open and writes into it when the new one already
+  stands there, and one that empties the file and needs more than a second to fill it again. So
+  correct a transcript before a new run or after it, not meanwhile. While the recorder still writes,
+  no transcript is made.
+- **The interview recorder** closes both files properly when the disk is full, and records a
+  microphone that sits on another channel than the first. Its source has changed, so the first
+  command after the update builds it again, which can take a minute: test it before the next call.
+- **`contacts.py`.** The "Connected" column prints a date or nothing: a remark or a telephone
+  number written there stays in the file, and so does a link that is a telephone number. A note
+  names a column that may hold where people work today and that the script does not read ("New
+  job", "Now at") - by its number only, when the label holds more than such words. An old Google
+  export is refused once, with all its columns named. "UAB Contoso" gives a line for a similar
+  name under "Contoso".
+- **`export_kit.py`** also looks for the parts of a name as LinkedIn shows it ("First (Other)
+  Last, PhD"), for an employer written with a unit or a place, and for terms with a note in
+  another form. A name that a script writes as `\uXXXX` is read too. A first name or a headline
+  beside the owner's name ("(Alex)", "(Open To Work)") is only named in the report. The kit's own
+  examples hold invented surnames, so that people with common ones can export it; a surname, or a
+  middle name of four letters and more, that is a word of the kit too (Page and Green, or Alex)
+  still stops it, and `SKILL.md` says what to do then. A shorter middle name is named in the
+  report. A second list of terms in `candidate.md` stops the export: only the first was read.
+  Hidden files stay out of the copy; a "notes copy.md" stops it.
+- **The freshness hook** can no longer block a prompt or print an error when its script or Python
+  is missing, and reads project paths with letters outside ASCII on Windows.
+- **An old file goes only when nobody has changed it.** `build_resume.py`, and `build_plan.py` of
+  `career-profile-review`, write over a PDF or DOCX only when every byte of it is as they wrote
+  it, which the code in it says; it stays the same file then, with its tags and a link that shares
+  it. A DOCX in which somebody has worked stops the build, also when only a table, a header or a
+  word is another one. Any other old file keeps all it has under a name of its own, which the
+  builder prints: one from another program or of an earlier version, which wrote no code
+  (`..._old.pdf`), and a PDF with comments on its pages (`..._with_notes.pdf`). A full disk costs
+  nothing that is there. Lost is only what another program saves in the very instant of the
+  writing: into the kit's own untouched file, or, on a disk where a file has one name only (exFAT,
+  some network drives), under the name that the new file gets.
+- **`build_resume.py`.** Soft hyphens of a copied text are dropped: the PDF printed one as a real
+  hyphen, and a parser read half a word. A contact link without `https://` gets it: a PDF viewer
+  opened nothing. A target that is no address is refused. A resume in Hebrew or Arabic passes the
+  check, and one in Hindi when it is built with a font that has its letters (`--font`), so its
+  DOCX can go out; its PDF, which nobody could read, does not. Single words in such a script are a
+  note. The vowels of Thai and other scripts are no "unusual characters" any more.
+- **Rules.** A difference between the resume and the LinkedIn profile that the user decided to
+  keep has a form of its own in "Profile state", so the link stays and nobody asks again. The job
+  search leaves out the current employer's postings and records a job that is known under another
+  ID. Where LinkedIn is read by fewer runs than there are, its turns go round all regions. Outside
+  a git clone no agent looks for a new version. An agent that sees a long skill cut off reads it
+  again ("End of <name>." is its last line).
+- **Words of a page in a command.** The skills put a posting's title, its company and what a page
+  said in double quotes into a command, where a shell runs what stands in `$(...)`. They go into a
+  file or into single quotes now. A version whose release notes hold characters that nobody sees
+  is not offered for installation, and the freshness hook takes no cache from a folder that
+  another user can write to.
+- **Tests:** more than 250 new ones, and the newest Python (3.14) on Linux.
+
 ## 2.18.0 - 2026-12-26
 
 **What comes after an application, and a person before it.** The kit now has rules for an

@@ -85,10 +85,15 @@ No photo, date of birth, marital status, full street address, "References availa
 on request", or objective statement.
 
 - The LinkedIn link stays only when the profile is complete and its titles, employers and
-  dates equal the resume. A link to an empty profile does not help, and one to a profile
+  dates equal the resume, or differ only where the user wants them to. A link to an empty
+  profile does not help, and one to a profile
   that says something else is a red flag. Take the answer from the line of "Profile
   state" in `candidate.md` that `career-profile-upgrade` writes after it has compared the
-  two: "yes" there keeps the link, and "no" with what differs takes it out. When the link goes,
+  two: "yes" there keeps the link, and "no" with what differs takes it out. "yes, with a known
+  difference: <what>, decided <date>" keeps it too: the user knows that the two differ in
+  that one point (a job title in its older wording, say) and wants the link
+  all the same. That point is no finding for the audit and no reason to ask again; any other
+  difference is a new one and takes the link out until the user has decided. When the link goes,
   say so in the summary of the pack, with what differs and that a new comparison brings it
   back. The date of a
   check alone says nothing. A job added, removed or changed in the master file turns that
@@ -162,7 +167,9 @@ without "I". No adjectives that cannot be checked ("passionate", "results-driven
 - [ ] Preview looked at: no orphan lines, no job split awkwardly across pages
 - [ ] Top third of page one shows the match with this vacancy
 - [ ] Every must-have requirement the candidate meets is visibly proven
-- [ ] Titles, employers, dates identical to the master file - and to LinkedIn when the link is in
+- [ ] Titles, employers, dates identical to the master file - and to LinkedIn when the link is in,
+  except for the known difference that "Profile state" names
+- [ ] Education and certificates as the master file has them; no number or skill without a source
 - [ ] Truth pass done: nothing that is not in the master files
 - [ ] Disclosure rules respected
 - [ ] Spelling checked; no leftover text about a different company

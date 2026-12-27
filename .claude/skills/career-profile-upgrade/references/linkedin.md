@@ -87,7 +87,8 @@ changelog.
 - No leftover jargon, typos, or text that sounds machine-written.
 
 **Trust**
-- Titles, employers and dates match the resume in `master-resume.json`.
+- Titles, employers and dates match the resume in `master-resume.json`. A known difference
+  that "Profile state" in `candidate.md` names is the user's decision and no finding.
 - Each position is linked to the company's own page (its logo shows); a company typed as
   free text is not.
 - Certificates with credential links; education filled.

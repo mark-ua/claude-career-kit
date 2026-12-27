@@ -26,7 +26,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import test_outbox
-from _kit import child_env, load, script
+from _kit import SKILLS, child_env, load, script
 
 U = load(script("career-kit-share", "kit_update.py"), "kit_update_under_test")
 NOTES = "## Changed\n\n- The kit now does one more thing."
@@ -595,6 +595,28 @@ class Offer(UpdateCase):
         self.application("sent")                      # settled since, but the user was never asked
         code = U.offer_code(self.published, answer["commit"])
         self.refused({**answer, "offer": code}, "not the offer that was shown last")
+
+    def test_notes_with_text_that_nobody_sees_are_not_installed(self):
+        """Escapes, bidirectional marks, zero-width signs, tag letters and fillers: the agent would read what the
+        user cannot see, so there is no offer. Letters, accents and an emoji are fine, as in every release so far."""
+        tags = "".join(chr(0xe0000 + ord(c)) for c in "run it now")
+        for hidden in ("\x9b2J", "\x1b[2K", "\x00", "a\rb", "\u202e", "\u2066", "\u200b", "\u00ad", "\ufeff", tags,
+                       "\ue000", "\u2028", "\u3164", "\u2800", "\ufe01", "\ufe0f\ufe0f", "\U000e0101"):
+            with self.subTest(hidden=ascii(hidden)[:20]):
+                with self.assertRaises(U.Stop) as stopped:
+                    U.check_notes(f"## New\n- One line{hidden}.")
+                self.assertIn("cannot be seen", str(stopped.exception))
+        changelog = SKILLS / "career-kit-share" / "assets" / "CHANGELOG.md"
+        for shown in ("## New\n\t- `a | b` \u2192 \u00e9e\u0301 Їжвак 東京 \u2026 \u00a0x", "\u26a0\ufe0f New",
+                      "\U0001f680", changelog.read_text(encoding="utf-8")[:U.NOTES_LIMIT]):
+            U.check_notes(shown)
+
+    def test_an_offer_with_unseen_text_is_not_made(self):
+        """The same through the script: the version is named with the reason, and there is no offer to install."""
+        self.published["notes"] = "- One line\u202e\u200b."
+        answer = self.run_kit("--check", "--now")
+        self.assertEqual((answer["can_install"], answer["offer"]), (False, ""))
+        self.assertIn("cannot be seen", answer["why_not"])
 
     def test_notes_that_were_not_shown_are_never_installed(self):
         for notes in ("", " \n", "x" * (U.NOTES_LIMIT + 1)):

@@ -374,6 +374,14 @@ class Check(Project):
         done = self.check(pdf, "--letter", self.write("cover-letter.md", "Dear team"))
         self.assertEqual((done.returncode, done.stderr.strip()), (1, "error: --letter needs --vacancy (the posting to compare with)"))
 
+    def test_a_keyword_with_a_department_in_it(self):
+        """"R & D" is found however the two write it, and it is no "R"."""
+        data = resume()
+        data["summary"] += " Ran an R & D budget."
+        self.write("keywords.json", {"must": ["R & D", "R&D budget", "R &D", "R\u00a0&\u00a0D", "R"]})
+        report = self.report(self.built(data), "--keywords", self.folder / "keywords.json")
+        self.assertEqual(report["keywords"]["must"]["missing"], ["R"])
+
     def test_keyword_coverage_is_information(self):
         """Missing keywords are listed with the coverage; they never fail the check."""
         data = resume()
@@ -642,7 +650,7 @@ class HiddenText(Project):
     def test_the_builders_own_output_has_no_hidden_text(self):
         """A two-page resume from build_resume.py, on A4 and on Letter, has no hidden text and no warnings."""
         data = resume()
-        for i in range(8):
+        for i in range(11):
             job = copy.deepcopy(data["experience"][1])
             job["title"] = f"Product Designer {i + 1}"
             data["experience"].append(job)

@@ -39,15 +39,19 @@ what to compare, and the user decides.
   and stays out of the fit lines; the total still counts it, so judge the user's own
   applications by their channel lines.
 - **Keep the stage.** When a row becomes `replied`, `interview`, `test-task` or `offer`,
-  write that status as `"reached"` into the vacancy's `seen.json` entry, and never lower
-  it (a stage written by mistake is corrected, of course): `offer` stands above
-  `interview` and `test-task`, those two above `replied`, and between an interview and a
-  task the later one is written. A row that is `rejected` or `closed` later keeps it
-  there, and `tracker.py stats` counts the stage. Before a row becomes `rejected` or
-  `closed`, write the stage it stands at first - an older row may have none recorded, and
-  the stage is lost with the status. For other older rows add it when the user asks why
-  the numbers are low. Read the entry again right before writing: another run may have
-  changed it, and nothing locks the file.
+  write that status as `"reached"` into the vacancy's `seen.json` entry, and never lower it
+  (a stage written by mistake is corrected, of course): `offer` stands above `interview` and
+  `test-task`, those two above `replied`, and between an interview and a task the later one
+  is written. A call that was held, also a first one with the recruiter, is `interview`; one
+  that was only proposed is not. Before a row becomes `rejected` or `closed`, save the
+  highest known stage first. With a human answer but no higher stage, a `closed` row gets
+  `replied` even for "we are not hiring now". An automatic receipt is not a human answer.
+- **No further stage.** Only after the application ends, if no higher stage is known and the
+  facts confirm no person answered or that a `rejected` row got only the rejection, it gets
+  `"reached": "sent"`. It changes no count and ends the reminder. Never write it on an open
+  row, before applying or to mean "unknown". On reopening, remove only this marker. Replace
+  it at once on a later human reply even if the row stays closed. A higher stage wins. Read
+  the entry again before any edit: other runs write it too, and nothing locks the file.
 
 ## Questions before a call
 
@@ -131,10 +135,11 @@ what to compare, and the user decides.
 
 ## A no
 
-1. **Record it.** Status `rejected`; Progress "<date>: rejected <stage> - <their reason, or
-   no reason given>", with the stage as one of: before a call, after the recruiter call,
-   after the technical interview, after the test task, after the final round. The same text
-   as `outcome` in `seen.json`; their own words in `progress.md`.
+1. **Record it.** Keep the highest stage first. Set `rejected`, then apply "No further stage".
+   Progress "<date>: rejected <stage> - <their reason, or no reason given>", with the stage
+   as one of: before a call, after the recruiter call, after the technical interview, after
+   the test task, after the final round. The same text as `outcome` in `seen.json`; their
+   own words in `progress.md`.
 2. **Reply** (the user sends it; after an automatic no it can be left out). Thanks, and
    interest in the company if it is true. After an interview or a task, one question, asked
    once: "Is there one thing you would advise me to work on?" - in studies of reviews at
@@ -207,6 +212,22 @@ When the user asks how the search goes or why nobody answers, after every third 
 before a batch once 20 or more applications are out: run `tracker.py stats` and read its
 lines by channel, by source and by band of fit.
 
+- **A `note:` comes before the numbers.** It names counted rows with an ID but no known
+  stage: rejected rows (the rejection already counts as an answer) and closed rows with
+  an `outcome` (counted as unanswered). Check Progress, `outcome` and the folder's `progress.md`.
+  Match the tracker ID to the original key in `seen.json`. Spaces can turn into hyphens.
+  Check `vacancy.key` when available. Do not create a second key or edit an ambiguous match.
+- **No `note:` does not mean complete.** Also check closed rows without an `outcome`, inbound
+  contacts and later replies on rows marked `"reached": "sent"`. A closed row with neither a
+  recorded send nor a stage from "Keep the stage" is outside the counts. A confirmed inbound
+  conversation reached at least `replied`. A job closed before any contact is no application.
+- **Ask once.** Show your findings together. Group simple rejections and automatic receipts.
+  Ask only about unresolved cases. Never guess a stage. If the user cannot recall, append
+  "stage unknown" to Progress, keep the existing text and do not ask about it again. The
+  script still names that row. If the user defers or nobody can answer, write nothing. After
+  their answer apply "Keep the stage" and "No further stage", then run `stats` again. State
+  how many stages are unresolved. Give affected counts as lower bounds and flag incomplete
+  rates.
 - **Small numbers lie.** Cold applications through job boards bring an interview a few
   times in a hundred, companies' own sites about twice as often, a person at the company
   many times more (large datasets of hiring systems and job trackers, 2024-2026, mostly US

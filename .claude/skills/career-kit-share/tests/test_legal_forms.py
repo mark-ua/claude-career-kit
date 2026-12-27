@@ -17,6 +17,7 @@ NAMES = {
     "Adventure Works Inc.": "Adventure Works", "ТОВ Контосо": "Контосо", "LLC Contoso": "Contoso",
     "ТзОВ «Контосо»": "Контосо", "ПАТ «Фабрікам»": "Фабрікам", "JSC Contoso": "Contoso", "PJSC «Fabrikam»": "Fabrikam",
     'PrJSC "Litware"': "Litware", "Adatum JSC": "Adatum",
+    "Contoso OG": "Contoso", "Fabrikam OHG": "Fabrikam",
 }
 
 

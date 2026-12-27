@@ -26,7 +26,7 @@ args = sys.argv[1:]
 prefix = args[args.index("-of") + 1]
 name = os.path.basename(prefix)
 segments = json.loads(os.environ.get("STUB_SEGMENTS", "{}")).get(name, [])
-with open(prefix + ".args.json", "w", encoding="utf-8") as f:
+with open(os.path.join(os.environ["STUB_ARGS"], name + ".args.json"), "w", encoding="utf-8") as f:
     json.dump(args, f)
 if os.environ.get("STUB_FAIL"):
     sys.stderr.write("stand-in: model could not be loaded\n")
@@ -94,7 +94,7 @@ class Transcribe(unittest.TestCase):
 
     def transcribe(self, *args, segments=None, path=None, **env):
         env = child_env(CAREER_KIT_CACHE=self.root / "cache", PATH=path if path is not None else self.bin,
-                        STUB_SEGMENTS=json.dumps(segments or {}), **env)
+                        STUB_SEGMENTS=json.dumps(segments or {}), STUB_ARGS=self.bin, **env)
         return run(TRANSCRIBE, *args, "--model", self.model, cwd=self.root, env=env)
 
     def record(self, mic=((1, 3), (60, 62)), system=((30, 32),), seconds=65):
@@ -135,16 +135,16 @@ class Transcribe(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("(0 utterances)", done.stdout)
         self.assertEqual(self.lines(), [])
-        self.assertFalse(list((self.rec / "whisper").glob("*.args.json")))
+        self.assertFalse(list(self.bin.glob("*.args.json")))
 
     def test_the_language_goes_to_whisper(self):
         """--language is passed on; without it whisper is asked to detect the language."""
         self.record()
         self.assertEqual(self.transcribe(self.rec, "--language", "de").returncode, 0)
-        args = json.loads((self.rec / "whisper" / "mic.args.json").read_text(encoding="utf-8"))
+        args = json.loads((self.bin / "mic.args.json").read_text(encoding="utf-8"))
         self.assertEqual(args[args.index("-l") + 1], "de")
         self.assertEqual(self.transcribe(self.rec).returncode, 0)
-        args = json.loads((self.rec / "whisper" / "system.args.json").read_text(encoding="utf-8"))
+        args = json.loads((self.bin / "system.args.json").read_text(encoding="utf-8"))
         self.assertEqual(args[args.index("-l") + 1], "auto")
 
     def test_text_in_any_script_is_kept(self):

@@ -219,7 +219,11 @@ the list in every run, scheduled runs included.
   ago gets "posted <date>" in the report.
 - **History.** Cards go through `history.py match` like any others. Key
   `web:<company>/<job id>`: `<company>` is the short lowercase name the watch list
-  gives, `<job id>` the system's own ID (below). The same job found on LinkedIn or a
+  gives, `<job id>` the system's own ID (below). Every board needs a name of its own: two
+  boards with one name share their keys, and a job is lost when their IDs are alike; when the
+  script says so, ask the user to rename one. Two countries of one SmartRecruiters company
+  (`acme/de`, `acme/pl`) may share a name: their IDs never clash. "N row(s) could not be read" means that jobs of
+  that source are missing: open it by hand and name it in the last message. The same job found on LinkedIn or a
   remote board comes back as `seen` or "same title".
 - **Eligibility is read on the posting**: the location list, "remote within ...",
   "must be located in ...", the countries of the legal entity. The watch-list note

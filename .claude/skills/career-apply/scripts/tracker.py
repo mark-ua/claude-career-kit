@@ -3,8 +3,8 @@
 It never sends anything and changes no other file.
 
 Usage (from the project root, with the kit's interpreter):
-    python tracker.py sync  [--project ROOT] [--days 7] [--quiet 10] [--stale 45]
-    python tracker.py check [--project ROOT] [--days 7] [--quiet 10] [--stale 45]
+    python tracker.py sync  [--project ROOT] [--days 7] [--quiet 10] [--stale 45] [--settle 2]
+    python tracker.py check [--project ROOT] [--days 7] [--quiet 10] [--stale 45] [--settle 2]
     python tracker.py stats [--project ROOT]
 sync creates or updates tracker.md; check prints the same report and writes nothing; stats
 writes nothing either: how the applications fared, per channel, per source and in total.
@@ -22,14 +22,18 @@ LinkedIn Easy Apply, DOU - there is no thread to write in; an Indeed or DOU vaca
 the user, channel "manual", went through that board's form too); "stale:" when the first contact
 was --stale days ago or more, or two follow-ups got no answer - time to offer closing the
 row. A contact is each sent package (the application and the messages on top of it, one a
-day), an application recorded only in seen.json ("applied"), and a follow-up the user sent
-by hand ("followed_up": [dates] in the vacancy's seen.json entry). A date in Due that is
+day; the day the user named for a hand-off, "sent_on" in the send log, comes before the day it was
+reported), an application recorded only in seen.json ("applied"), and a follow-up the user sent
+by hand ("followed_up": [dates] in the vacancy's seen.json entry). A "quiet:" line quotes the row's
+Next step: it may say in the user's own language that no reminder is wanted. A date in Due that is
 still ahead silences both until that day; a Next step that is the words "no follow-up" -
 alone, or followed by a note after a comma or a dash with spaces around it - silences
 "quiet:" for that row, and closing is still offered when it is stale. A follow-up folder
 (<folder>_followup, ...) that is sending, unconfirmed, handed off or approved less than a
 day ago gets a "note:" instead of a new offer - also on a row that was answered, on one
-without a dated contact and while a day in Due is still ahead.
+without a dated contact and while a day in Due is still ahead. A vacancy handed off --settle days
+ago or more, whose user never said whether it was sent, gets a "note:" too, and so do, in one line
+for all, the answered rows without a day in Due: nothing else would bring either of them back.
 
 stats counts the rows as sync would leave them, one line per channel and per source (most
 sent first), one per band of the Fit column when a counted row has a score, and a total.
@@ -42,6 +46,11 @@ interviews: interview, test-task or offer. A row that is rejected or closed now 
 stage it got to when the vacancy's seen.json entry has "reached": "replied", "interview",
 "test-task" or "offer" - without it a rejection after two interviews counts as no interview,
 and a row closed after an answer as unanswered ("outcome" is free text and proves neither).
+Such rows are named in a "note:" above the counts: every counted row that is rejected, and every
+one closed with an "outcome", as long as "reached" is none of the four stages. "reached": "sent"
+says that it got no further than the application: the row counts as before and is not named again.
+A row that stands at one of the four stages while "reached" still says "sent" (it was opened again)
+gets an "attention:" line: closed later with that word, it would hide the stage without a note.
 A row that is not yet answered although "reached" says so gets an "attention:" line, and
 neither "quiet:" nor "stale:": it was answered. A follow-up of it that is still out keeps its
 "note:" - an answer does not say what became of that message.
@@ -93,6 +102,7 @@ NO_FOLLOWUP = ("company-site", "indeed", "linkedin-easy-apply", "dou")   # a for
 NOT_WANTED = re.compile(r"no[ _-]?follow[ _-]?ups?\.?", re.I)   # the whole Next step, or its part before "," or a dash
 FOLLOWUP_FOLDER = re.compile(r"_follow[-_]?up\d*$", re.I)
 REACHED = ("replied", "interview", "test-task", "offer")   # "reached" in seen.json: how far an application got
+NO_FURTHER = "sent"                               # "reached" when nobody answered, or a rejected row got only the no
 FIT_BANDS = ((85, "fit 85-100"), (70, "fit 70-84"), (55, "fit 55-69"), (0, "fit below 55"))   # the labels of scoring.md
 NO_FIT = "fit unknown"
 
@@ -285,7 +295,7 @@ def expired(log):
     if log["status"] != "approved":
         return False
     try:
-        approval = log.get("approval") or {}
+        approval = log.get("approval") if isinstance(log.get("approval"), dict) else {}
         at = dt.datetime.fromisoformat(flat(approval.get("at")) + flat(approval.get("utc_offset")))
         now = dt.datetime.now().astimezone() if at.tzinfo else dt.datetime.now()
         return not dt.timedelta(0) <= now - at < dt.timedelta(hours=APPROVAL_HOURS)
@@ -293,16 +303,24 @@ def expired(log):
         return True
 
 
+def day_of(entry):
+    """The day of a history entry: the one the user named for a send they reported later, else the day it was written."""
+    named = flat(entry.get("sent_on"))
+    return named if DATE.fullmatch(named) else flat(entry.get("at"))[:10]
+
+
 def sent_day(history):
-    """The day a package went out: its last "sending" before the "sent" that counts (the button was
-    pressed then, even when the proof came later), else the day "sent" was recorded. A "failed" after
-    it - a bounce, a send that did not arrive - drops that day: the next send that goes out counts."""
+    """The day a package went out: the day the user named ("sent_on"), its last "sending" before the "sent"
+    that counts (the button was pressed then, even when the proof came later), else the day "sent" was
+    recorded. A "failed" after it - a bounce, a send that did not arrive - drops that day: the next send
+    that goes out counts. A "failed" recorded by mistake and corrected drops it too, since the log does not
+    say which of the two it was: the wait then runs from the correction, and "sent_on" puts it right."""
     day = out = ""
     for entry in history:
         if entry.get("status") == "sending":
             day = flat(entry.get("at"))[:10]
         elif entry.get("status") == "sent":
-            out = out or day or flat(entry.get("at"))[:10]
+            out = day_of(entry) if entry.get("sent_on") else out or day or day_of(entry)
         elif entry.get("status") == "failed":    # it did not go out: the next one that does counts
             day = out = ""
     return out
@@ -319,7 +337,8 @@ def collect(root):
         seen_key, entry = entries.get(name, (key, {}))
         return records.setdefault(name, {
             "id": row_id(key), "vacancy": vacancy or vacancy_of(seen_key, entry), "entry": entry, "logs": [],
-            "files": [], "folders": set(), "history": False, "sent_on": [], "sends": [], "channels": [], "pending": [], "open": [],
+            "files": [], "folders": set(), "history": False, "sent_on": [], "sends": [], "channels": [], "pending": [],
+            "open": [], "handed": [],
             "packages": []})
 
     for folder in app_folders(root) if root.is_dir() else []:
@@ -341,7 +360,7 @@ def collect(root):
             continue
         item = record(same_id(key), key, vacancy)
         item["folders"].add(same_id(folder.name))
-        sent = [flat(h.get("at"))[:10] for h in log["history"] if h.get("status") == "sent"]
+        sent = [day_of(h) for h in log["history"] if h.get("status") == "sent"]
         channel = flat((app or {}).get("channel"))
         what = [sent[-1] if sent and log["status"] == "sent" and DATE.fullmatch(sent[-1]) else "",
                 channel if re.fullmatch(r"[a-z-]+", channel) else "", f"[files]({quote(folder.name)}/)"]
@@ -360,6 +379,9 @@ def collect(root):
                 item["pending"].append((log["status"], folder.name))
             if log["status"] in ("sending", "unconfirmed"):
                 item["open"].append((log["status"], folder.name))
+            if log["status"] == "handed-off" and not FOLLOWUP_FOLDER.search(folder.name):
+                item["handed"].append((next((day_of(h) for h in reversed(log["history"])
+                                             if h.get("status") == "handed-off"), ""), folder.name))
     for name, (key, entry) in entries.items():
         if entry.get("applied") or entry.get("outcome"):
             record(name, key)
@@ -469,6 +491,8 @@ def check_row(row, record, entry, jobs, vacancy, today):
         problems.append(f"{row.id}: {status}, but seen.json says it reached {reached_of(entry)} - set the status that fits")
     elif status in ("found", "prepared", "approved") and str(entry.get("verdict")).startswith("excluded"):
         problems.append(f"{row.id}: {status}, but seen.json says {entry['verdict']}")
+    if status in REACHED and stage_in(entry) == NO_FURTHER:
+        problems.append(f'{row.id}: {status}, but seen.json still has "reached": "{NO_FURTHER}" - write {status} there')
     twin = jobs.find(same_id(row.id), vacancy) if status == "found" and vacancy else None
     if twin:
         problems.append(f"{row.id}: the same job has an application as {twin}")
@@ -549,12 +573,36 @@ def silence(row, record, entry, today, quiet, stale):
     if not_wanted(row.cells[NEXT]):               # the user's own mark; "stale:" above still offers closing
         return [], [], []
     if waited >= quiet and not (channels and all(c in NO_FOLLOWUP for c in channels)):
+        step = "" if row.cells[NEXT] in EMPTY else f' (its Next step: "{row.cells[NEXT][:80]}")'
         return [f"{row.id}: no answer for {waited} days since {dates[-1]} "
-                f"(follow-ups: {followups} of {MAX_FOLLOWUPS}) - offer a follow-up"], [], []
+                f"(follow-ups: {followups} of {MAX_FOLLOWUPS}) - offer a follow-up{step}"], [], []
     return [], [], []
 
 
-def synchronise(tracker, root, days, today, quiet=10, stale=45):
+def later(cell, today):
+    """Whether a Due cell holds a day that is still ahead."""
+    try:
+        return bool(DATE.fullmatch(cell)) and dt.date.fromisoformat(cell) > today
+    except ValueError:
+        return False
+
+
+def unsettled(row, record, entry, today, settle):
+    """A "note:" for an application that was handed to the user and never settled: it counts nowhere until then."""
+    if not row.ok or row.status != "handed-off" or not record or not record.get("handed") or entry.get("applied"):
+        return []
+    day, folder = min(record["handed"])
+    try:
+        since = (today - dt.date.fromisoformat(day)).days
+    except ValueError:
+        return []
+    if since < settle or later(row.cells[DUE], today):
+        return []
+    return [f"{row.id}: handed off {since} days ago - ask the user whether they sent it, and when; then outbox.py finish "
+            f"{folder} --status sent --sent-on <day>, or --status failed"]
+
+
+def synchronise(tracker, root, days, today, quiet=10, stale=45, settle=2):
     """Change the tracker in memory; returns (changes, problems, due, notes, quiet, stale)."""
     records, entries, broken, problems = collect(root)
     changes, odd = rename_rows(tracker, records)
@@ -608,7 +656,7 @@ def synchronise(tracker, root, days, today, quiet=10, stale=45):
             shown.add(name, vacancy_of(key, entry))
             changes.append(f"added: {row_id(key)} (found)")
 
-    due, waiting, closing = [], [], []
+    due, waiting, closing, dateless = [], [], [], []
     for row in tracker.rows():
         name = same_id(row.id)
         key, entry = entries.get(name, ("", {}))
@@ -617,7 +665,12 @@ def synchronise(tracker, root, days, today, quiet=10, stale=45):
         problems, due = problems + odd, due + late
         if taken[name] <= 1:                      # a doubled ID is reported above, not guessed at
             soon, old, odd = silence(row, record, entry, today, quiet, stale)
-            waiting, closing, notes = waiting + soon, closing + old, notes + odd
+            waiting, closing, notes = waiting + soon, closing + old, notes + odd + unsettled(row, record, entry, today, settle)
+            if row.ok and row.status in REACHED and row.cells[DUE] in EMPTY:
+                dateless.append(f"{row.id} ({row.status})")
+    if dateless:
+        notes.append(f"answered, but without a day in Due, so nothing brings them back: {', '.join(dateless)} - write the "
+                     "next step and its day")
     changes += [f"moved: {i}" for i in tracker.place()]
     return changes, problems, due, notes, waiting, closing
 
@@ -642,9 +695,14 @@ def channel_of(record, entry):
     return next((c for _, c, s, _ in packages if c and s in ("handed-off", "unconfirmed", "sending")), "unknown")
 
 
+def stage_in(entry):
+    """The "reached" of a seen.json entry, written like a status."""
+    return re.sub(r"[\s_]+", "-", flat(entry.get("reached")).strip("*_`~ ").casefold())
+
+
 def reached_of(entry):
     """How far an application got, as the vacancy's seen.json entry keeps it: a status of REACHED or ""."""
-    value = re.sub(r"[\s_]+", "-", flat(entry.get("reached")).strip("*_`~ ").casefold())
+    value = stage_in(entry)
     return value if value in REACHED else ""
 
 
@@ -658,9 +716,10 @@ def fit_band(cell):
 
 
 def funnel(tracker, records, entries):
-    """The stats lines: per channel, per source (most sent first), per band of the Fit column
-    (only when a counted row has a score; without the rows of the channel "inbound") and in total."""
-    groups, counted, bands = {}, set(), []
+    """The stats lines: a note with the ended rows whose stage nobody recorded, then the counts per
+    channel, per source (most sent first), per band of the Fit column (only when a counted row has a
+    score; without the rows of the channel "inbound") and in total."""
+    groups, counted, bands, rejections, closings = {}, set(), [], [], []
 
     def add(group, counts):
         groups[group] = [a + b for a, b in zip(groups.get(group, (0,) * 5), counts)]
@@ -673,6 +732,11 @@ def funnel(tracker, records, entries):
         if (name and name in counted) or not (status in AFTER_SENDING or (status == "closed" and (recorded or reached))):
             continue
         counted.add(name)
+        if name and not reached and stage_in(entry) != NO_FURTHER:
+            if status == "rejected":
+                rejections.append(row.id)
+            elif status == "closed" and flat(entry.get("outcome")):   # without one it was most likely never answered
+                closings.append(row.id)
         source = flat(row.id.split(":", 1)[0]).casefold() if ":" in row.id else ""
         stages = {status, reached}                # where the row is now, and how far it got before
         counts = (1, bool(stages & set(ANSWERED)), bool(stages & {"interview", "test-task", "offer"}),
@@ -691,7 +755,11 @@ def funnel(tracker, records, entries):
 
     order = (most_sent_first("channel ") + most_sent_first("source ")
              + [band for band in (*(name for _, name in FIT_BANDS), NO_FIT) if band in groups] + ["total"])
-    lines = []
+    lines = [f'note: {counts_as}, but seen.json has no stage in "reached" (look it up or ask, never guess; '
+             f'"{NO_FURTHER}" only when {when}): {", ".join(ids)}'
+             for counts_as, when, ids in (
+                 ("rejected, counted as no interview", "the no was the only answer", rejections),
+                 ("closed with an outcome, counted as unanswered", "no person answered", closings)) if ids]
     for group in order:
         sent, answered, interviews, offers, rejected = groups.get(group, (0,) * 5)
         rate = f"{(200 * answered + sent) // (2 * sent)}%" if sent else "-"
@@ -747,11 +815,11 @@ class TrackerLock(Lock):
             sys.exit(f"refused: another tracker sync is running (if not, delete {self.path})")
 
 
-def run(root, command, days, today, quiet=10, stale=45):
+def run(root, command, days, today, quiet=10, stale=45, settle=2):
     path = (root / "tracker.md").resolve()
     before, text = read_text(path)
     tracker = Tracker(text if before is not None else TEMPLATE.read_text(encoding="utf-8"))
-    changes, problems, due, notes, waiting, closing = synchronise(tracker, root, days, today, quiet, stale)
+    changes, problems, due, notes, waiting, closing = synchronise(tracker, root, days, today, quiet, stale, settle)
     if command == "stats":                        # the rows as sync would leave them; nothing is written
         for line in funnel(tracker, *collect(root)[:2]):
             print(flat(line))
@@ -777,18 +845,19 @@ def main():
     ap.add_argument("--days", type=int, default=7, help="how far back to look for found vacancies")
     ap.add_argument("--quiet", type=int, default=10, help="days without an answer before a follow-up is offered")
     ap.add_argument("--stale", type=int, default=45, help="days after the application before closing is offered")
+    ap.add_argument("--settle", type=int, default=2, help="days after a hand-off before the user is asked about it")
     args = ap.parse_args()
-    if args.quiet < 1 or args.stale < 1:
-        sys.exit("error: --quiet and --stale must be 1 or more days")
+    if args.quiet < 1 or args.stale < 1 or args.settle < 1:
+        sys.exit("error: --quiet, --stale and --settle must be 1 or more days")
     root = Path(args.project).resolve() / "career" / "applications"
     if not root.parent.is_dir():
         sys.exit(f"error: {root.parent} not found - run from the project root or pass --project")
     try:
         if args.command in ("check", "stats"):
-            sys.exit(run(root, args.command, args.days, dt.date.today(), args.quiet, args.stale))
+            sys.exit(run(root, args.command, args.days, dt.date.today(), args.quiet, args.stale, args.settle))
         root.mkdir(exist_ok=True)
         with TrackerLock(root):
-            sys.exit(run(root, "sync", args.days, dt.date.today(), args.quiet, args.stale))
+            sys.exit(run(root, "sync", args.days, dt.date.today(), args.quiet, args.stale, args.settle))
     except (Broken, OSError, ValueError, RecursionError) as exc:
         sys.exit(f"refused: {flat(exc)}")
 

@@ -303,7 +303,7 @@ class NormalPaths(BuildPlanCase):
         """Explanations in the person's language and meta.labels are printed; no glyph warning."""
         plan = plan_with(
             {"type": "where", "text": "олівець у верхній картці, Заголовок"},
-            {"type": "now", "text": "поточний текст: їжак, ґанок, єдність"},
+            {"type": "now", "text": "поточний текст: їдальня, ґанок, єдність"},
             paste("Senior UX Designer", limit=220, label="Рекомендовано"),
             {"type": "note", "text": "Чому: назва посади у стандартній формі."},
             title="LinkedIn: план оновлення профілю", intro=["Профіль уже має сильну основу."],
@@ -313,7 +313,7 @@ class NormalPaths(BuildPlanCase):
         self.assertNotIn("warning", result.stdout)
         text = squash(pdf_text(self.pdf))
         for piece in ("LinkedIn: план оновлення профілю", "Де: олівець у верхній картці, Заголовок", "Зараз",
-                      "поточний текст: їжак, ґанок, єдність", "Рекомендовано · 18 / 220 символів",
+                      "поточний текст: їдальня, ґанок, єдність", "Рекомендовано · 18 / 220 символів",
                       "Чому: назва посади у стандартній формі.", "Стор. 1"):
             self.assertIn(squash(piece), text, piece)
 
@@ -393,6 +393,38 @@ class NormalPaths(BuildPlanCase):
         self.assertIn("second version", pdf_text(self.pdf))
         self.assertNotIn("first version", pdf_text(self.pdf))
         self.assertEqual([value for kind, value in docx_items(self.docx) if kind == "cell"], ["second version"])
+
+    @needs_docx
+    def test_a_plan_built_again_leaves_no_second_file(self):
+        """Without its code every untouched PDF and DOCX would be kept beside the new one."""
+        for text in ("First.", "Second."):
+            done = self.build(plan_with(paste(text)), docx=True)
+            self.assert_built(done)
+            self.assertNotIn("note:", done.stdout)
+        self.assertEqual(sorted(path.name for path in self.folder.iterdir()), sorted(["plan.json", self.pdf.name, self.docx.name]))
+
+    @needs_docx
+    def test_a_plan_that_somebody_has_corrected_is_not_written_over(self):
+        """The DOCX is the one that the user opens and puts right before it goes to the other person."""
+        import docx
+        self.assert_built(self.build(plan_with(paste("First.")), docx=True))
+        self.assert_built(self.build(plan_with(paste("Second.")), docx=True))
+        document = docx.Document(str(self.docx))
+        document.tables[0].cell(0, 0).text = "Put right by hand."
+        document.save(str(self.docx))
+        before = self.pdf.read_bytes(), self.docx.read_bytes()
+        done = self.build(plan_with(paste("Third.")), docx=True)
+        self.assertEqual((done.returncode, (self.pdf.read_bytes(), self.docx.read_bytes())), (1, before))
+        self.assertIn("Bring the plan JSON in line with it", done.stderr)
+        document.core_properties.identifier = ""            # as in one of 2.18.0: nothing tells what has been done to it
+        document.save(str(self.docx))
+        words = self.docx.read_bytes()
+        done = self.build(plan_with(paste("Third.")), docx=True)
+        self.assert_built(done)
+        kept = self.docx.with_name(self.docx.stem + "_old.docx")
+        self.assertIn(f"is {kept} now", done.stdout)
+        self.assertEqual(kept.read_bytes(), words)
+        self.assertIn("Third.", docx_text(self.docx))
 
     @needs_all
     def test_page_size_from_meta_and_from_the_flag(self):

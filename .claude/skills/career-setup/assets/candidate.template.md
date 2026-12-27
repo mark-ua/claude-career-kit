@@ -92,7 +92,7 @@
 ## Profile state
 <!-- Updated by career-profile-upgrade after every run: date checked, what changed, open next steps. The LinkedIn-link line also: "no" when a job of the master resume changes (write protocol), the user's answer when a resume is built. -->
 - LinkedIn last checked:
-- LinkedIn link on resumes - is the profile complete, and do its titles, employers and dates equal the master resume? (yes, or no with what differs; and the date):
+- LinkedIn link on resumes - is the profile complete, and do its titles, employers and dates equal the master resume? (yes; yes, with a known difference: <what>, decided <date>; or no with what differs; and the date):
 - Indeed last checked:
 
 ## Change log

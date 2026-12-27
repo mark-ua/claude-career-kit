@@ -71,8 +71,8 @@ class Functions(unittest.TestCase):
                          {entry: True for entry in cases})
 
     def test_words_that_only_look_like_a_legal_form_stay(self):
-        """"A/B testing", "AG Grid", "PLC programming", "Hewlett-Packard" and "Inc. 5000" are not cut down to one word."""
-        for entry in ("A/B testing", "AB testing", "AG Grid", "PLC programming", "Hewlett-Packard", "Inc. 5000"):
+        """"A/B testing", "AG Grid", "PLC programming", "Litware-Adatum" and "Inc. 5000" are not cut down to one word."""
+        for entry in ("A/B testing", "AB testing", "AG Grid", "PLC programming", "Litware-Adatum", "Inc. 5000"):
             with self.subTest(entry=entry):
                 self.assertEqual(self.module.bare_parts(entry), [entry])
         self.assertFalse(self.named("AB testing", "Wrote usability testing plans."))
@@ -85,8 +85,8 @@ class Functions(unittest.TestCase):
         for entry in ("Woodgrove Bank—NDA client", "Woodgrove Bank–NDA client"):
             with self.subTest(entry=entry):
                 self.assertTrue(self.named(entry, "Designed payment screens for Woodgrove Bank."))
-        self.assertEqual(self.module.bare_parts("Hewlett-Packard - former client"),
-                         ["Hewlett-Packard - former client", "Hewlett-Packard"])
+        self.assertEqual(self.module.bare_parts("Litware-Adatum - former client"),
+                         ["Litware-Adatum - former client", "Litware-Adatum"])
 
     # Caught before 2.11.0 shipped: the new "-ies" plural rule wrote a lower-case "(?:y|ies)" into the
     # case-sensitive pattern of a short term, so "DRY" or "NY" in keywords.json no longer matched itself.

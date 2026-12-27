@@ -27,12 +27,16 @@ These rules apply to the career kit: the `career-*` skills and the private data 
 | share or export the kit | career-kit-share |
 
 Read the whole `SKILL.md` of the chosen skill before the first step, and follow it. A
-typed `$career-apply` or `/career-apply` names a skill directly. In a long conversation
-the earlier turns may reach you only as a summary: when the skill's text is no longer in
-front of you in full, read it again before the next step - but not in a chat in which
-`kit_update.py` began to install a version: there kit work stops.
+typed `$career-apply` or `/career-apply` names a skill directly. Each skill ends with the
+line "End of <its name>.". In a long conversation the earlier turns may reach you only as a
+summary, and a skill only as its first part: when you do not see that last line, read it
+again before the next step - but not in a chat in which `kit_update.py` began to install a
+version: there kit work stops.
 
 ## A newer version of the kit
+
+Only in a git clone of the kit: when there is no `.git` next to this file, skip this section
+(the check would only answer `quiet`), unless the user asks for a new version.
 
 At the first `career-*` task of a chat with the user, before the skill's first step, run
 this once from the project root (`py -3` on Windows) and do what `do` in its answer says:

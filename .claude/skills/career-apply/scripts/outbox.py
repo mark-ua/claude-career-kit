@@ -6,7 +6,7 @@ Usage (from the project root, with the kit's venv interpreter):
     python outbox.py audit   FOLDER --code CODE --verdict GO|NO-GO   the reviewer's verdict on that code
     python outbox.py approve FOLDER --code CODE       after the user said yes to exactly that package
     python outbox.py begin   FOLDER                   right before the final button; refuses if unsafe
-    python outbox.py finish  FOLDER --status sent|failed|unconfirmed --evidence TEXT
+    python outbox.py finish  FOLDER --status sent|failed|unconfirmed --evidence TEXT [--sent-on YYYY-MM-DD]
     python outbox.py handoff FOLDER --code CODE --evidence TEXT   after the user's yes to hand it over
     python outbox.py list    [--project ROOT]
 
@@ -34,11 +34,14 @@ against forbid.json (what a program writes about itself - its name and version, 
 vendor's schemas, a photo's camera, the fonts' registry - does not count); a local path in the
 properties or link targets, an e-mail address in the properties or comments, or a file embedded
 inside is refused.
+The same holds for a resume that goes out as a DOCX (its PDF is read by check_resume.py), and its
+words are compared with resume.json.
+--sent-on: the day the user sent a hand-off, when it is reported later; the follow-up counts from it.
 Status, approval, the audit's verdict and history are kept in send-log.json, which only this
 script writes. Its "schema" is 1 or absent; a log with a newer or any other schema is refused,
 never rewritten. Fields added later to schema 1 ("audit", "package" and "sources" in "approval",
-"via", "code" and "approval_withdrawn" in a hand-off's history entry) are only added: an older kit
-reads such a log. "no_go_codes" keeps every NO-GO until an audit of the same code says GO, also
+"via", "code" and "approval_withdrawn" in a hand-off's history entry, "sent_on" in a "sent" one) are
+only added: an older kit reads such a log. "no_go_codes" keeps every NO-GO until an audit of the same code says GO, also
 when another version was audited in between; "no_go_at" in "approval" marks a yes that a NO-GO
 for its code came after: begin then needs a new yes.
 
@@ -55,17 +58,21 @@ an honest sentence; every other term blocks everywhere.
 Exit code 0 = fine, 1 = refused or problems found.
 """
 import argparse
+import copy
 import datetime as dt
 import errno
+import functools
 import hashlib
 import html
 import io
+import itertools
 import json
 import os
 import re
 import stat
 import subprocess
 import sys
+import textwrap
 import time
 import unicodedata
 import zipfile
@@ -83,8 +90,9 @@ CHECKER = Path(__file__).resolve().parents[2] / "career-resume-tailor" / "script
 KIT_JSON = Path(__file__).resolve().parents[2] / "career-kit-share" / "kit.json"
 sys.path.insert(0, str(CHECKER.parent))
 try:
-    from check_resume import (ECHO_WORDS, LEGAL, LEGAL_AFTER, LEGAL_WORDS, bare_parts, echo_lifts, forbidden,
-                              keyword_terms, norm, rejoined, term_groups, term_regex)
+    from check_resume import (AS_IN_THE_MASTER, CANNOT_DRAW, ECHO_WORDS, HEADINGS, LEGAL, LEGAL_AFTER, LEGAL_WORDS, UNSPACED, bare_parts, compared,
+                              echo_lifts, forbidden, keyword_terms, lines_apart, links_apart, longer_mail, norm, not_in_pdf, only_in_pdf, pdf_actions,
+                              pdf_targets, quoted, rejoined, term_groups, term_regex, unaccented, without_legal_form)
 except ImportError:
     sys.exit(f"error: {CHECKER} is missing or older than career-apply - install both skills from the same "
              "version of the kit")
@@ -105,10 +113,12 @@ APPROVAL_HOURS = 24
 LOG_SCHEMA = 1                                    # the send-log.json format this script reads; a newer one is refused
 FIELDS = {"vacancy", "channel", "from", "recipient", "subject", "message_file", "attachments",
           "extra_attachments", "form_answers", "repeat_reason"}
-EMAIL = re.compile(r"(?<![A-Za-z0-9_.+-])[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")   # one start per run
+EMAIL = re.compile(r"[A-Za-z0-9_.+'&-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")        # of a recipient or a sender
 FOLLOWUP_FOLDER = re.compile(r"_follow[-_]?up\d*$", re.I)       # a message on top of an application (tracker.py: the same)
 MESSAGE_CHANNELS = ("gmail", "linkedin-message", "manual")      # a thread that takes a file besides the resume
 EXTRA = "extra attachment "                                     # the label of such a file in the checks below
+IN_BYTES = " (left in its bytes)"                               # and of what only its bytes show, in no property
+IN_TEMPLATE = " (building blocks of its template)"              # and of the texts that Word offers to insert
 # Where a file came from on this computer, as it can stay in the file's properties or links: a file: link or a network
 # share (smb://, afp://, \\server\share), a home folder (/Users/jane, /home/jane, C:\Users\jane, /mnt/c/Users/jane, ~/),
 # a disk (/Volumes/Work, /media/jane, /run/media/jane) or a Windows drive (D:\Clients\..., C:/Projects/...). A path counts
@@ -117,8 +127,12 @@ LOCAL_PATH = re.compile(r"(?<![\w.+-])(?i:file|smb|afp|nfs|cifs):/+[^\s\"'<>]*"
                         r"|(?<![^\s\"'(<>\[=,;.])(?:(?:/mnt/[a-z]|/run|[A-Za-z]:)?[\\/](?i:users|home|documents and settings"
                         r"|volumes|media)[\\/][^\\/\s\"'<>]+|[A-Za-z]:[\\/][^\s\"'<>]+|~[\\/][^\s\"'<>]+"
                         r"|\\\\[^\\\s\"'<>]+\\[^\s\"'<>]*)")
-EMAIL_SEEN = re.compile(r"(?<![A-Za-z0-9_.+-])[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"
-                        r"(?![A-Za-z0-9-])")
+ADDRESS = re.compile(r"[^\s@<>]+@[^\s@<>]+")                                 # what is read as one, not as a name: "Net@Zorq GmbH" is a name
+# Whole, as MAIL is: a hidden "roe@example.com" does not stand on the page in "jane&roe@example.com". In the bytes of a file a letter such as
+# "é" can be two others, so there only the plain ones count.
+MAIL_SEEN = re.compile(r"(?<![\w.+'&-])[.+'&-]*(\w[\w.+'&-]*@[\w-]+(?:\.[\w-]+)*\.[^\W\d_]{2,})(?![^\W_]|-)")
+MAIL_IN_BYTES = re.compile(r"(?<![A-Za-z0-9_.+'&-])[.+'&-]*([A-Za-z0-9_][A-Za-z0-9_.+'&-]*@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(?![A-Za-z0-9-])")
+XML_SIGNS = re.compile(r"&(?:amp|apos|#0*(?:38|39|64)|#x0*(?:26|27|40));", re.I)      # "&", "'" and "@"; "&region" is no sign
 # A picture's file name is no address: "Step 1@2x.png" ends in a file type, which no mail domain does.
 NOT_A_MAIL = re.compile(r"@(?:[\w-]+\.)*example\.(?:com|org|net)$"
                         r"|\.(?:png|jpe?g|gif|svg|webp|heic|tiff?|bmp|psd|sketch|fig|pdf|docx?|xlsx?|pptx?|mp4)$", re.I)
@@ -130,7 +144,7 @@ NOT_A_MAIL = re.compile(r"@(?:[\w-]+\.)*example\.(?:com|org|net)$"
 SCHEMA_HOSTS = (r"(?:adobe:ns:meta/?|https?://(?:[\w-]+\.)*(?:adobe\.com|microsoft\.com|openxmlformats\.org|purl\.org"
                 r"|w3\.org|apple\.com|iptc\.org|cipa\.jp|useplus\.org|google\.com|aiim\.org)(?:[/#][^\"']*)?)")
 TOOL_FIELDS = (r"CreatorTool|Producer|Application|AppVersion|softwareAgent|xmptk|parameters|DocumentID|InstanceID"
-               r"|OriginalDocumentID|documentID|instanceID|DocumentAncestors|format|ColorMode|ICCProfile|Make|Model"
+               r"|OriginalDocumentID|documentID|instanceID|DocumentAncestors|CreatorSubTool|format|ColorMode|ICCProfile|Make|Model"
                r"|Software|LensModel|Lens|SerialNumber")
 TOOL_STRINGS = re.compile(
     rf"""\b[\w:.-]+=(["']){SCHEMA_HOSTS}\1"""
@@ -141,6 +155,33 @@ TOOL_STRINGS = re.compile(
     r"""|^(?:Producer|Creator): [^\n]*$"""
     r"""|/(?:Producer|Creator|Registry|Ordering)\s*(?:\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)|/[^\s/<>\[\]()]*"""
     r"""|<[0-9A-Fa-f\s]*>)""", re.S | re.M)
+# What the DOCX format itself writes into the properties: the names of its elements ("<Words>0</Words>" is no mention of
+# a client called Words), the labels of the statistics, Word's own template. The name of a property is the user's.
+PDF_FRAME = re.compile(r"^(?:CreationDate|ModDate|Trapped): [^\n]*$|^(?:Title|Author|Subject|Keywords): ", re.M)
+# The same between the texts of a PDF: "2 0 R", the names of its keys and types. The keys that a program adds and the names of fonts stay.
+PDF_WORDS = """Type Subtype Root Info Size Prev Next First Last Parent Kids Count Catalog Pages Page PageMode PageLayout PageLabels UseNone UseOutlines OneColumn SinglePage
+    Contents Resources MediaBox CropBox ArtBox TrimBox BleedBox Rotate Annot Annots Link Border Rect URI Action GoTo Dest Dests Names Outlines Title Author Subject Keywords
+    CreationDate ModDate Trapped True False Font FontDescriptor FontName FontFamily FontBBox FontFile FontFile2 FontFile3 Ascent Descent CapHeight XHeight AvgWidth MaxWidth
+    Leading StemV StemH Flags ItalicAngle MissingWidth FirstChar LastChar Widths Encoding Differences BaseFont DescendantFonts CIDSystemInfo CIDToGIDMap Identity ToUnicode
+    TrueType Type0 Type1 Type3 ProcSet PDF Text Image ImageB ImageC ImageI XObject Form Matrix BBox ColorSpace DeviceRGB DeviceGray DeviceCMYK ICCBased Indexed ExtGState
+    Pattern Shading Function Domain Range Decode Width Height BitsPerComponent Interpolate Mask SMask Group Transparency Properties Length Length1 Length2 Length3 Filter
+    FlateDecode DCTDecode ASCII85Decode LZWDecode DecodeParms Predictor Columns Colors XRef ObjStm Index Extends XML Metadata ID Lang MarkInfo Marked StructTreeRoot StructElem
+    StructParent StructParents ParentTree ParentTreeNextKey RoleMap Tabs Document Sect Span Figure Table TR TH TD LI Lbl LBody Artifact ViewerPreferences DisplayDocTitle
+    Version Extensions Linearized AcroForm Fields Popup Highlight FreeText Widget Rows Limits Nums Open State Fit FitH XYZ Normal""".split()
+PDF_SYNTAX = re.compile(r"(?:^|(?<=\r))%[^\r\n]*|\b\d+ \d+ (?:R|obj)\b|\b(?:endobj|xref|trailer|startxref)\b|/(?:[A-Za-z]{1,2}|H[1-6]|" + "|".join(PDF_WORDS)
+                        + r")(?=[\s/<>\[\]()]|$)", re.M)
+FIELD_SWITCH = re.compile(r"\\[*#@]\s*(?:\"[^\"]*\"|\w+)")         # "PAGE \\* Arabic \\* MERGEFORMAT": how Word writes a number
+DOCX_FRAME = re.compile(
+    r"<\?xml\b[^>]*>|<Template>\s*Normal(?:\.dotm?)?\s*</Template>|<HeadingPairs\b[^>]*>.*?</HeadingPairs>"
+    r"|</?(?:(?:cp|dc|dcterms|dcmitype|vt|op|ap|b|ds):)?(?:coreProperties|category|contentStatus|contentType|created"
+    r"|creator|description|identifier|keywords?|language|lastModifiedBy|lastPrinted|modified|revision|subject|title"
+    r"|version|Properties|Template|Manager|Company|Pages|Words|Characters|CharactersWithSpaces|PresentationFormat|Lines"
+    r"|Paragraphs|Slides|Notes|TotalTime|HiddenSlides|MMClips|ScaleCrop|TitlesOfParts|LinksUpToDate|SharedDoc"
+    r"|HyperlinkBase|HLinks|HyperlinksChanged|DigSig|DocSecurity|property|vector|variant|lpw?str|bstr|i[1248]|ui[1248]"
+    r"|int|uint|r[48]|decimal|bool|date|filetime|cy|error|array|blob|empty|null|clsid|Sources|datastoreItem"
+    r"|schemaRefs?)\b"
+    r"(?:\s+(?:xsi:type|baseType|size|fmtid|pid|SelectedStyle|StyleName|Version|URI|ds:itemID)=(?:\"[^\"]*\"|'[^']*'))*"
+    r"(?:\s+name=(?=[\"']))?\s*/?>?", re.S)
 TREE_LIMIT = 100_000                              # structure elements read for picture descriptions
 # Headings that make a file a resume (with the candidate's name on it): one of each group, as a line of its own.
 RESUME_HEADINGS = (re.compile(r"(?:professional |work |relevant )?experience|employment(?: history)?|work history"
@@ -151,13 +192,23 @@ NOT_A_NAME = LEGAL | {"the", "com", "ооо", "тоо", "тзов", "прат", 
                       "ип"}                       # in Cyrillic the legal form comes first: ПрАТ «Нортвінд»
 AFTER_NAME = LEGAL_AFTER - LEGAL               # legal forms at the end of a name (check_resume.py keeps the table)
                                                   # only ("Contoso KG"); a name may start with such a word
+JOINING = {"and", "und", "et", "og", "och", "та", "і", "й", "и"}       # "Adatum and Litware" is "Adatum & Litware"
+JOINED = ("and", "und", "et", "og", "och")         # what a domain or a handle writes for "&": "contosoetfils"
+LETTERS = str.maketrans({"ø": "o", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "æ": "ae", "œ": "oe", "ı": "i"})
+UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ø": "oe", "å": "aa"})   # "Litwäre" is also "Litwaere"
 DOTTED = re.compile(r"(?<!\w)\w(?:\.\w)+\.?(?!\w)")                    # S.A., B.V., L.L.C. are SA, BV, LLC
+GLUED = 8                                         # letters of a glued name whose beginning is no chance any more
+GLUED_WHOLE = 5                                   # the same when the beginning is itself a whole name: "The Zed", "thezedteam"
+DEPARTMENTS = {"hr", "it", "pr", "qa", "team", "department", "talent", "people", "recruiting", "recruitment", "recruiter", "hiring", "manager",
+               "careers", "jobs", "the", "and"}   # as the name of a recipient they are no company
 ANONYMOUS = {"", "confidential", "anonymous", "stealth", "stealthstartup", "undisclosed"}
 FILLER = {"company", "employer", "client", "mode", "startup"}   # "Confidential Company", "Stealth Mode": still hidden
 PRESENT = re.compile(r"present|présent|current|now\b|today|\bdate\b|ongoing|heute|aujourd|actual|настоящ|наст\."
-                     r"|сейчас|тепер|нині|сьогодн|[-–—+]\s*$", re.I)
+                     r"|сейчас|тепер|нині|сьогодн|поточн|текущ|obecn|současn|derzeit|attual|atual|[-–—+]\s*$", re.I)
 SINCE = re.compile(r"\s*(?:since|from|seit|depuis|desde|з|із|від|с|от)\s", re.I)
 YEAR = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
+SHORT_YEAR = re.compile(r"(?<![\d./])(\d{1,2})\s?[./]\s?(\d{2})(?![\d./])|([^\W\d_]{3,9})\.?\s?['’](\d{2})(?!\d)")   # 06/27, Jun '27
+LOCK_WAIT = 10                                    # seconds: three commands started at once go one after another
 PRIVATE_WORD = (r"(?:prep|interview|fit[-_ ]?analysis|keywords?|forbid|vacancy|study|brief"
                 r"|notes|cover[-_ ]?letter)")
 # A private note starts with one of these words (prep, cover-letter, interview-session-...) or
@@ -241,10 +292,15 @@ class Lock:
                 self.path.unlink()                # left by a crashed run
         except OSError:
             pass
-        try:
-            marker = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
-            sys.exit(self.taken())
+        patience = time.monotonic() + (LOCK_WAIT if recover else 0)
+        while True:
+            try:
+                marker = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                break
+            except FileExistsError:               # another command of this script is done in a moment
+                if time.monotonic() >= patience or self.taken().startswith("refused: a new version"):
+                    sys.exit(self.taken())
+                time.sleep(0.1)
         made = None
         try:
             try:
@@ -464,17 +520,53 @@ def inside(folder, name):
 
 
 def plain(text):
-    text = unicodedata.normalize("NFKC", str(text or "")).casefold()
+    text = unicodedata.normalize("NFKC", re.sub("[\u2122\u00ae\u00a9\u2120]", " ", str(text or ""))).casefold()          # "Zorq\u2122" is not "ZorqTM"
     return "".join(c for c in text if unicodedata.category(c) != "Cf")
 
 
+def as_written(name):
+    """A company's name with its capitals, its "&amp;" as "&", each accent on its letter and no invisible signs."""
+    text = unicodedata.normalize("NFC", XML_SIGNS.sub(lambda m: html.unescape(m[0]), str(name or "")[:600]))
+    return "".join(c for c in text if unicodedata.category(c) != "Cf")
+
+
+def plain_name(name):
+    """plain() of a company's name. None has more than 150 signs: what a crafted feed writes behind them would cost seconds."""
+    return plain(as_written(name))[:150]
+
+
+def remembered(function):
+    """The answer for a text that was asked before: a search compares every card with thousands of old entries."""
+    kept = functools.lru_cache(maxsize=200_000)(function)
+    return functools.wraps(function)(lambda text: kept(str(text or "")))
+
+
+@remembered
 def title_key(text):
     return " ".join(re.sub(r"[^\w#+]+", " ", re.sub(r"\([^)]*\)", " ", plain(text))).split())
 
 
+def name_words(text):
+    """The words of a company name without the accents of Latin letters: "Café Contoso" and "Cafe Contoso" are one."""
+    return re.sub(r"[\W_]+", " ", unaccented(text).translate(LETTERS)).split()
+
+
+@remembered
 def company_key(name):
-    text = DOTTED.sub(lambda m: m.group(0).replace(".", ""), LEGAL_WORDS.sub(" ", plain(name)))
-    words = re.sub(r"[\W_]+", " ", text).split()
+    return key_of(plain_name(name))
+
+
+def cut_off(text):
+    """Whether a board has cut the name: "Contoso and Desi..."."""
+    return text.rstrip().endswith("...")
+
+
+def key_of(text):
+    """company_key() of a text of any length: a letter may name the company far behind its first words."""
+    words = name_words(undotted(text))
+    while len(words) > 1 and words[-1] in JOINING:
+        words.pop()                               # "Contoso and...": a board has cut the name
+    words = [w for n, w in enumerate(words) if w not in JOINING or n in (0, len(words) - 1)]
     hidden = [w for w in words if w in ANONYMOUS]
     if hidden and set(words) <= ANONYMOUS | FILLER | NOT_A_NAME:
         return hidden[0]                          # a hidden employer, whatever words go with it
@@ -484,44 +576,475 @@ def company_key(name):
     return "".join(kept) or "".join(words)
 
 
-def alike(a, b):
+def named_in(company, text):
+    """Whether a letter, the name of a file or of a folder names this company. Between other words "and" says nothing, nor does
+    the "OG" of an Austrian company, so such words are left out on both sides."""
+    mine = key_of(" ".join(w for w in name_words(undotted(plain_name(company))) if w not in JOINING))
+    there = "".join(w for w in name_words(undotted(plain(text))) if w not in JOINING | NOT_A_NAME)
+    return mine != "" and mine in there or company_key(company) in key_of(plain(text))
+
+
+def alike(a, b, shortest=3):
     """The same company, or one name starts with the other ("Northwind", "Northwind Europe")."""
     if a in ANONYMOUS or b in ANONYMOUS:
         return False
-    return a == b or (min(len(a), len(b)) >= 3 and (a.startswith(b) or b.startswith(a)))
+    return a == b or (min(len(a), len(b)) >= shortest and (a.startswith(b) or b.startswith(a)))
 
 
+def ampersand(text):
+    """The text with "&" written out, as a board slug does it."""
+    return re.sub(r"(?<=\w)\s*[&+]\s*(?=\w)", " and ", text)
+
+
+def written_out(text):
+    """The text as it is and with its umlauts written out, each letter in one way: "åsön", "aasön", "åsoen", "aasoen"."""
+    forms = {text}
+    for letter, pair in UMLAUTS.items():
+        if chr(letter) in text:
+            forms |= {form.replace(chr(letter), pair) for form in forms}
+    return forms
+
+
+def undotted(text):
+    """A name with "S.A." as "SA" and without legal forms of several words."""
+    return DOTTED.sub(lambda m: m.group(0).replace(".", ""), LEGAL_WORDS.sub(" ", text))
+
+
+def spelled_words(form):
+    """The words of a name with "S.A." as one word and "&" as "and"."""
+    return name_words(ampersand(undotted(form)))
+
+
+@remembered
+def joined_texts(name):
+    """(whole, cut) - the name with its "&" or "and" as a word that a domain glues in, here with "&" before that word:
+    "litware &and sohne", "litware &und sohne", "litwaere &und soehne" for "Litwäre & Söhne", also with all its words
+    ("litwaere &und soehne gmbh", "the contoso &et fils"); and in cut also what stands before a later word or sign: "contoso
+    &und sohne" for "Contoso & Söhne Toys" and "Contoso & Söhne & Cie". Only when both sides of the sign have three letters or
+    more: "L & S" is not "Lets". Before a legal word ("Zorq & Co.") it is "and" or "und". A part of a domain has 63 letters
+    at most."""
+    whole, cut = set(), set()
+    for form in written_out(plain_name(name)):
+        words = spelled_words(form)
+        parts = [[]]
+        for n, word in enumerate(words):
+            if word in JOINING and 0 < n < len(words) - 1:
+                parts.append([])
+            else:
+                parts[-1].append(word)
+        bare = [[w for w in part if w not in NOT_A_NAME] for part in parts]
+        while len(bare[-1]) > 1 and bare[-1][-1] in AFTER_NAME:
+            bare[-1].pop()
+        for some in (parts, [part for part in bare if set(part) - AFTER_NAME]):         # "... GmbH & Co. KG"
+            for count in range(2, len(some) + 1):
+                *first, last = some[:count]
+                legal = set(last) <= NOT_A_NAME | AFTER_NAME
+                if min(len("".join(part)) for part in first) < 3 or len("".join(last)) < 3 and not legal:
+                    continue
+                for sign in (f" &{sign} " for sign in (("and", "und") if legal else JOINED)):
+                    for joint in (sign, " "):     # "A, B & C": one sign or two
+                        text = joint.join(map(" ".join, first)) + sign.rstrip()
+                        for n, word in enumerate(last, 1):
+                            text += " " + word
+                            if len(re.sub("[ &]", "", text)) > 63:
+                                break
+                            cut.add(text)
+                            if n == len(last) and count == len(some):
+                                whole.add(text)
+    return frozenset(whole), frozenset(cut)
+
+
+def glued(text):
+    return re.sub("[ &]", "", text)
+
+
+@remembered
+def joined_keys(name):
+    """The same as one word: "litwareandsohne", "litwaereundsoehnegmbh"."""
+    return tuple(frozenset(map(glued, texts)) for texts in joined_texts(name))
+
+
+@remembered
+def written_texts(name):
+    """The name with the sign that it writes as a word itself, also with a part of one or two letters, whole and cut behind a
+    later word: "qx &und partner gmbh", "qx &und partner"."""
+    return texts_with_sign(words for form in written_out(plain_name(name)) for words in (name_words(form), name_words(undotted(form))))
+
+
+@remembered
+def sign_texts(name):
+    """The same, and with "&" as "and": "q &and zo group", "q &and zo"."""
+    return written_texts(name) | texts_with_sign(
+        words for form in written_out(plain_name(name)) for words in (name_words(ampersand(form)), spelled_words(form)))
+
+
+def texts_with_sign(lists):
+    out = set()
+    for words in lists:
+        for some in (words, [w for w in words if w not in NOT_A_NAME]):
+            if set(some[1:-1]) & JOINING:
+                marked = ["&" + w if w in JOINING and 0 < n < len(some) - 1 else w for n, w in enumerate(some)]
+                first = next((n for n, w in enumerate(marked) if w[0] == "&"), len(marked))
+                out |= {" ".join(marked[:n]) for n in range(first + 2, len(marked) + 1) if marked[n - 1][0] != "&"}
+    return frozenset(out)
+
+
+@remembered
+def sign_keys(name):
+    """The same as one word: "islanddesign" for "Isl & Design". Another name in several words is not compared with these keys:
+    "Island Design" is another company."""
+    return frozenset(map(glued, sign_texts(name)))
+
+
+@remembered
+def joined_pattern(name):
+    """[(a pattern for a part of a domain, the text it stands for)], the longest first. Hyphens can stand between the words:
+    "litwaere-undsoehne". One behind the sign needs one before it, unless the name writes that word itself: "cabinet-partners" is
+    "Cabinet Partners" and not "Cabin & Partners". Behind the whole name anything can follow, behind a cut one a hyphen, and a
+    name with a short part of a few letters stands alone, or has its sign between two hyphens ("q-and-zo-group")."""
+    whole, cut = joined_texts(name)
+    full = {"".join(w for w in words if w != "&") for words in name_forms(name)}         # its legal form can be left out
+
+    def complete(text):                           # "b &and b" is not all of "B&B Contoso"
+        bare = "".join(w for w in text.split() if w[0] != "&" and w not in NOT_A_NAME | AFTER_NAME)         # "co" says nothing
+        return bool(full & {bare, re.sub(r"&\w+| ", "", text)})
+
+    def end(text):
+        long = len(glued(text)) >= (GLUED_WHOLE if text in written_texts(name) else GLUED)
+        if text in whole or long and complete(text):
+            return ""
+        return "(?![^-])" if long or text in cut else "$"
+
+    def pattern(text, last):
+        def spelled(sign):
+            return re.sub(r" &(\w+) ", sign, text).replace(" ", "-?")
+        # "health-and-safety-..." has only the first words of "Health and Safety Labs"; "healthandsafety-..." is its name.
+        whole_name = complete(text) or text in whole
+        glued_in = spelled((r"-?\1-?" if whole_name else r"(?:-\1|\1-?)") if text in written_texts(name) else
+                           r"(?:-\1-?|\1)" if whole_name else r"-?\1")
+        apart = "|" + spelled(r"-\1-") + ("(?![^-])" if last == "$" and complete(text) else "$")        # "q-and-zo" is all of the domain
+        return re.compile(f"(?:{glued_in}{last}{apart})")
+
+    ends = {text: end(text) for text in {*sign_texts(name), *cut, *whole}}
+    return [(pattern(text, ends[text]), text) for text in sorted(ends, key=lambda text: (-len(glued(text)), text)) if len(glued(text)) < 64]
+
+
+@remembered
 def company_keys(name):
     """The name without legal words and "the", and the name with all its words: a board slug glues them
-    ("Northwind Ltd" and "northwindltd", "The Northwind" and "thenorthwind")."""
-    words = re.sub(r"[\W_]+", " ", plain(name)).split()
-    return {company_key(name), "".join(words)}
+    ("Northwind Ltd" and "northwindltd", "The Northwind" and "thenorthwind", "Adatum & Litware" and
+    "adatumandlitware"). An umlaut may be written out ("Litwäre", "Litwaere")."""
+    every = {"".join(name_words(text)) for form in written_out(plain_name(name)) for text in (form, ampersand(form))}
+    return frozenset(every | own_keys(name))
+
+
+def one_word(name):
+    """Whether a name is one word, a legal form aside."""
+    return sum(w not in NOT_A_NAME | AFTER_NAME for w in spelled_words(plain_name(name))) < 2
+
+
+def glued_keys(name, other):
+    """The keys of a name for a comparison with this other name. One with a sign glued in counts when the other is one word, and
+    then it is long, or the name writes that sign as a word: "qandzogroup" is "Q & Zo Group", "QandZ" is "Q and Z", and "Panda"
+    is not "P & A"."""
+    keys, signed = company_keys(name), sign_keys(name)
+    if not one_word(other):
+        return keys - signed
+    written = {glued(text) for text in written_texts(name)}
+    return keys - signed | {k for k in signed if len(k) > GLUED_WHOLE or k in written}
+
+
+@remembered
+def first_word(name):
+    return next((w for w in name_words(undotted(plain_name(name))) if w not in NOT_A_NAME), "")
+
+
+def first_words(name):
+    """first_word() in each way to write its umlauts: "jöh" is "joh" and "joeh"."""
+    return {first_word(form) for form in written_out(plain_name(name))}
+
+
+def short_brand(a, b):
+    """One name of two characters is the first word of the other: "QX" and "QX Ukraine", "7Z" and "7Z Deutschland", "Q&Z" and "QZ
+    Tech". Not "H und R" and "HR Fabrikam", where a word would be left out, nor "HR Contoso" and "H & R": that is a question."""
+    return any(len(company_key(x)) == 2 and company_key(x) == first_word(y)
+               and (company_key(x) == first_word(x) or x is a and not JOINING & set(name_words(plain_name(x)))) for x, y in ((a, b), (b, a)))
+
+
+@remembered
+def own_keys(name):
+    """The name without legal words and "the", also with its umlauts written out: the keys whose beginning counts."""
+    return frozenset(company_key(form) for form in written_out(plain_name(name)))
+
+
+@remembered
+def name_forms(name):
+    """The words of a name without its signs and legal words, in each way to write its umlauts, and with every sign as "&"."""
+    out = []
+    for form in written_out(plain_name(name)):
+        words = spelled_words(form)
+        words = ["&" if w in JOINING and 0 < n < len(words) - 1 else w for n, w in enumerate(words) if w not in NOT_A_NAME]
+        while len(words) > 1 and words[-1] in AFTER_NAME | {"&"}:
+            words.pop()
+        out.append(tuple(words))
+    return tuple(out)
+
+
+@remembered
+def own_openings(name):
+    """What stands at the beginning of its key when that is cut between two words: "zorq", "zorqgroup" for "The Zorq Group"."""
+    return frozenset("".join(w for w in words[:n + 1] if w != "&") for words in name_forms(name) for n in range(len(words)))
+
+
+@remembered
+def initials(name):
+    """The first letters of its keys. Two names without a common one are two companies: a search compares millions of pairs."""
+    return frozenset(key[0] for key in company_keys(name) | sign_keys(name) if key)
+
+
+@remembered
+def joints(name):
+    """[(its key, the places where a joining word is left out in it, whether the name writes that word itself)]: ("zorquerqen", {5}, True)
+    for "Zorqu und Erqen", and with False for "Zorqu & Erqen"."""
+    out = {}
+    for form in written_out(plain_name(name)):
+        for own, text in ((False, ampersand(undotted(form))), (True, undotted(form))):
+            words = [w for w in name_words(text) if w not in NOT_A_NAME]
+            key, places = "", set()
+            for n, word in enumerate(words):
+                if word in JOINING and 0 < n < len(words) - 1:
+                    places.add(len(key))
+                else:
+                    key += word
+            if places:
+                out[key, frozenset(places)] = own
+    return tuple((*one, own) for one, own in out.items())
+
+
+def over_the_joint(other, name):
+    """Whether another name, or a part of a domain, has the letters of this one, but a word of its own runs over the place where this
+    name writes its joining word: "Zorquer" and "Zorqustoqe Labs" for "Zorqu und Erqen" and "Zorqu and Stoqe". It is another company,
+    or a question. A capital or a hyphen can stand at that place: "ZorquStoqe", "zorqu-stoqe". For a name with "&" only a word that ends
+    behind that place is another one: "Zorqustoqe" is all of "Zorqu & Stoqe", and the beginning of "Zorqu & Stoqe Europe"."""
+    signs = joints(name)
+    return bool(signs) and any(p < len(there) and p not in ends | capitals for key, places, own in signs
+                               for there, ends, _, capitals in map(borders, in_two_letters(without_legal_behind(other)))
+                               if key.startswith(there) and (own or there not in own_openings(name)) or own and there.startswith(key) for p in places)
+
+
+def without_legal_behind(name):
+    """"Zorquer" for "Zorquer GmbH": what stands at the end of the name and is nobody's name."""
+    words = as_written(name).split()
+    while len(words) > 1 and set(name_words(undotted(plain_name(words[-1])))) <= NOT_A_NAME | AFTER_NAME:
+        words.pop()
+    return " ".join(words).rstrip(",")
+
+
+def shortened(x, texts):
+    """Whether one word is a name of these texts with its joining word, cut inside the word behind it: "zorquinandassoc"."""
+    return any(whole != x and whole.startswith(x) and len(x) > len(glued(text[:text.index(" ", text.rindex("&"))]))
+               for text, whole in ((text, glued(text)) for text in texts))
+
+
+def begins(name, other, sure=True):
+    """Whether one name is the beginning of the other: "Northwind" of "Northwind Europe", "Q and Z" of "Q & Z Group". Three or
+    four letters have to end where a word ends: "Zorq" is not the beginning of "Zorqado Labs". Japanese, Chinese and Korean
+    show no such end, so beside one of their signs it counts everywhere. With sure=False the last letter of a name that was cut
+    can begin any joining word: "QX a..." of "QX & Toys"."""
+    for x in own_keys(name):
+        if len(x) >= 3 and x not in ANONYMOUS:
+            for y in own_keys(other):
+                if y.startswith(x) and y not in ANONYMOUS and (len(x) >= GLUED_WHOLE or x == y or x in own_openings(other)
+                                                               or re.search(f"[{UNSPACED}]", y[len(x) - 1:len(x) + 1])):
+                    return True
+    if any("&" in x and y[:len(x)] == x for x in name_forms(name) for y in name_forms(other)):
+        return True
+    if not cut_off(plain_name(name)):
+        return False                              # "Q and Z..." of "Q and Zorquin", "Contoso a..." of "Contoso and Toys"
+    own_signs = JOINING & set(name_words(plain_name(other))) if sure else JOINING          # "Contoso E..." can be "Contoso Energy", and is no "Contoso and Toys"
+    return any(len(y) >= len(x) > 1 and y[:len(x) - 1] == x[:-1] and (
+        "&" in x and y[len(x) - 1].startswith(x[-1])
+        or y[len(x) - 1] == "&" and any(sign.startswith(x[-1]) for sign in own_signs or (JOINING if len(x[-1]) > 1 else ())))
+        for x in name_forms(name) for y in name_forms(other))
+
+
+@remembered
+def behind_sign(name):
+    """The glued name when it is cut right behind a joining word: "island" for "Isl & Design". Another company can be called so."""
+    lists = [words for form in written_out(plain_name(name)) for words in (name_words(form), name_words(ampersand(form)), spelled_words(form))]
+    lists += [[w for w in words if w not in NOT_A_NAME] for words in lists]          # "SA", "The" in front of it
+    return frozenset("".join(words[:n]) for words in lists for n in range(2, len(words)) if words[n - 1] in JOINING)
+
+
+@remembered
+def openings(name):
+    """What stands at the beginning of the glued name when it is cut between two words: "sa", "sazorq", "sazorqgroup" for
+    "SA Zorq Group". With an "and" that is only a guess for "&" it has to be long: "panda" is none of "P & A Media"."""
+    out = set()
+    for form in written_out(plain_name(name)):
+        for words, least in ((name_words(form), 0), (name_words(ampersand(form)), GLUED)):
+            cuts = {"".join(words[:n]): JOINING & set(words[1:n]) for n in range(1, len(words) + 1)}
+            out |= {text for text, signs in cuts.items() if not signs or len(text) >= least}
+    return frozenset(out)
+
+
+@remembered
+def glued_names(name):
+    """The whole name with a word that own_keys() leaves out glued on in front or inside: "thezed" for "The Zed", "sazorq"
+    for "SA Zorq", "qandzo" for "Q & Zo". None for "Zeta SA" and "L & S": "zetasales" and "landscape" begin so by chance."""
+    words = name_words(plain_name(name))
+    if not words or words[-1] in NOT_A_NAME:
+        return frozenset()
+    return frozenset(k for k in company_keys(name) - own_keys(name) if len(k) > GLUED_WHOLE or k == "".join(words))
+
+
+def opens(x, y, whole, cuts=()):
+    """Whether the glued name y begins with x, and not by chance: "theor" is the beginning of "theorqel" too. x is long,
+    or a whole name behind its "the" or "SA" (whole), or ends where a word of y ends (cuts)."""
+    return y.startswith(x) and len(x) >= (GLUED_WHOLE if whole or x in cuts else GLUED)
+
+
+@remembered
+def joined_as_name(name):
+    """[(the glued name, [(beginning and end of a sign in it, whether three letters or more stand on both sides)], where its
+    words end, whether anything can follow, whether the name writes the sign as a word itself, whether it is long enough to be read
+    in one word with others)], for a comparison with the name of another company."""
+    whole, cut = joined_texts(name)
+    written = written_texts(name)
+    long = {text for text in written if len(glued(text)) >= GLUED}
+    open_end, readable = whole | long, whole | cut | long          # once: a crafted name has thousands of texts
+    out = []
+    for text in sorted(whole | cut | sign_texts(name)):
+        words, place, signs, own = text.split(), 0, [], {0}
+        for n, word in enumerate(words):
+            if word[0] == "&":
+                signs.append((place, place + len(word) - 1, min(len(words[n - 1]), len(words[n + 1])) >= 3))
+            place += len(word.lstrip("&"))
+            own.add(place)
+        out.append((glued(text), tuple(signs), own, text in open_end, text in written, text in readable))
+    return tuple(out)
+
+
+@remembered
+def borders(name):
+    """The glued name without a legal form in front, where its words end, where a space stands, and where a capital begins inside a
+    word: ("oqeilandtoyscareers", {0, 1, 12, 19}, {0, 12, 19}, {8}) for "O'QeilandToys Careers"."""
+    def read(text):
+        there, ends, spaces = "", {0}, {0}
+        for piece in undotted(plain_name(text)).split():
+            for word in name_words(piece):
+                if there or word not in NOT_A_NAME:
+                    there += word
+                    ends.add(len(there))
+            spaces.add(len(there))
+        return there, ends, spaces
+
+    there, ends, spaces = read(name)
+    letters = as_written(name)
+    apart, more, _ = read("".join(f" {c}" if c.isupper() and before.islower() else c for before, c in zip(" " + letters, letters)))
+    return there, ends, spaces, more - ends if apart == there else set()
+
+
+def joined_alike(name, other, sure=True):
+    """Whether another name is this name, its "&" written as a word and glued in, or begins with it: "ContosoEtFils" and
+    "contosoetfilsgroup" for "Contoso & Fils", "O'QeilandToys Careers" for "O'Qeil and Toys". With sure=False also what a person has
+    to look at. When a border between two words stands on one side of the sign, these tell it from a part of a word:
+    - a capital: "Contoso AndToys", "ContosoAnd Toys" for "Contoso & Toys";
+    - the name writes the word itself, so that all letters are its own: "Contoso-andToys" for "Contoso and Toys"; with a space
+      before it, or a border behind it, it is a question ("Zorq Andante" for "Zorq and Ante", "Island Design" for "Isl and Design");
+    - a hyphen before the "and" that is only a guess for "&" is a question too ("Contoso-andtoys" for "Contoso & Toys").
+    Nothing else is: "Cabinet Partners" for "Cabin & Partners", "Zorq Andante" for "Zorq & Ante". Without such a border a chance
+    beginning does not count ("litwarsundf" for "Litwars & Fun"); a border in the sign ("Pine Trail" for "Pin & Rail"), a short word
+    that holds it ("Sands Media" for "S and S Media"), or a space where this name has none is a question."""
+    texts = joined_as_name(name)
+    return bool(texts) and any(joined_there(texts, form, sure) for form in in_two_letters(other))
+
+
+def in_two_letters(name):
+    """The name as it is written, and with its umlauts written out, its capitals kept: "Müqller-undSöhne", "Mueqller-undSoehne"."""
+    name = as_written(name)
+    both = {ord(chr(letter).upper()): pair.upper() if name.isupper() else pair.capitalize() for letter, pair in UMLAUTS.items()}
+    return {name, name.translate({**UMLAUTS, **both})}
+
+
+def joined_there(texts, other, sure):
+    """joined_alike() for the texts of one name and one way to write the other."""
+    there, ends, spaces, capitals = borders(other)
+
+    def glued_in_there(start, end, long, written, readable):
+        """2: yes, 1: a question, 0: no; 3: it is a word of its own, and only the other signs can say something."""
+        before, behind = start in ends, end in ends
+        if before and behind:
+            return 3
+        if before or behind:
+            if start in capitals or end in capitals:
+                return 2
+            hyphen = before and start not in spaces
+            return 2 if written and hyphen else 1 if written or hyphen else 0
+        if not readable:
+            return 1 if written else 0
+        return 2 if not any(start < e < end for e in ends | capitals) and (
+            long or min(e for e in spaces if e >= end) - max(e for e in spaces if e <= start) > GLUED) else 1
+
+    for text, signs, own, anything, written, readable in texts:
+        whole = there.startswith(text) and (anything or len(text) in ends or written and not sure)
+        if ((whole or written and signs and len(there) > signs[-1][1] and text.startswith(there))         # "Zorquin-andAssoc"
+                and (not sure or all(e in own for e in spaces if e < min(len(text), len(there))))):
+            found = {glued_in_there(*sign, written, readable) for sign in signs}
+            if found != {3} and min(found) >= (2 if sure else 1):
+                return True
+    return False
+
+
+def keys_alike(a, b):
+    """Whether two names are one company, or one begins the other. In a key with all its words "the", "AB" or "Co" is glued to
+    the name, so a short word can be the beginning of it by chance ("Theor" and "The Orqel", "ABC" and "AB Contoso"): such a key
+    counts whole, or as opens() says ("The Northwind" and "thenorthwindeurope", "SA Zorq" and "sazorqgroup"), but never when the
+    other name goes on right behind its sign ("Island" and "Isl & Design")."""
+    if not initials(a) & initials(b):
+        return False
+    if joined_alike(a, b) or joined_alike(b, a):
+        return True
+    if over_the_joint(a, b) or over_the_joint(b, a):
+        return False
+    if own_keys(a) & own_keys(b) - ANONYMOUS or begins(a, b) or begins(b, a):
+        return True
+    return any(x == y or (len(x) > GLUED_WHOLE or x not in sign_keys(one)) and x not in behind_sign(other)
+               and opens(x, y, x in glued_names(one), openings(other))
+               for one, other in ((a, b), (b, a)) for x in glued_keys(one, other) - ANONYMOUS
+               for y in glued_keys(other, one) - ANONYMOUS)
 
 
 def same_name(a, b):
     """alike() for two company names as written."""
     if company_key(a) in ANONYMOUS or company_key(b) in ANONYMOUS:
         return False
-    return any(alike(x, y) for x in company_keys(a) for y in company_keys(b))
+    return keys_alike(a, b) or short_brand(a, b)
 
 
 def split_url(vacancy):
+    url = str(vacancy.get("url") or "").strip()
     try:
-        return urlsplit(str(vacancy.get("url") or "").strip())
+        return urlsplit(url if "://" in url or not re.match(r"[\w-]+(\.[\w-]+)+/", url) else "https://" + url)
     except ValueError:                            # not a usable link
         return urlsplit("")
 
 
 def job_ids(vacancy):
     """Identities of one job: the board's own ID from the link or key."""
+    return set(ids_of(str(vacancy.get("key") or ""), str(vacancy.get("url") or "")))
+
+
+@functools.lru_cache(maxsize=200_000)
+def ids_of(key, url):
     ids = set()
-    key = plain(vacancy.get("key")).strip()
+    key = plain(key).strip()
     if key and ":~" not in key:
         ids.add(key)
-    parts = split_url(vacancy)
+    parts = split_url({"url": url})
     host, query = parts.netloc.lower(), dict(parse_qsl(parts.query))
     if re.search(r"(^|\.)linkedin\.com$", host):
-        m = re.search(r"/jobs/view/(?:[^/]*?-)?(\d{6,})/?$", parts.path)
+        m = re.search(r"/jobs/view/(?:[^/]*?-)?(\d{6,})(?:/|$)", parts.path)
         job = m.group(1) if m else query.get("currentJobId")
         ids |= {f"linkedin:{job}"} if job else set()
     elif re.search(r"(^|\.)indeed\.", host):
@@ -587,6 +1110,11 @@ def hidden_twin(a, b):
         and company_key(a.get("company")) in ANONYMOUS and company_key(b.get("company")) in ANONYMOUS
 
 
+def same_title(a, b):
+    title = title_key(a.get("title"))
+    return bool(title) and title == title_key(b.get("title"))
+
+
 def duplicates(folder, vacancy, repeat):
     problems, notes = [], []
     hard = notes if repeat else problems
@@ -594,8 +1122,8 @@ def duplicates(folder, vacancy, repeat):
         if path == folder:
             continue
         if not (path / "application.json").exists() and not (path / "send-log.json").exists():
-            mine, slug = company_key(vacancy.get("company")), company_key(path.name)
-            if mine not in ANONYMOUS and len(mine) >= 3 and mine in slug:
+            mine = company_key(vacancy.get("company"))
+            if mine not in ANONYMOUS and len(mine) >= 3 and named_in(vacancy.get("company"), path.name):
                 notes.append(f"earlier folder for this company without a send log: {path.name} - ask the "
                              "user whether an application was sent")
             continue
@@ -612,6 +1140,10 @@ def duplicates(folder, vacancy, repeat):
                 f"this job was handed off to the user: {path.name} - ask whether they sent it")
         elif same_name(vacancy.get("company"), theirs.get("company")):
             notes.append(f"another application to the same company: {path.name} ({status})")
+        elif looks_like(vacancy.get("company"), theirs.get("company")):
+            notes.append(f"{path.name}: the same title at {theirs.get('company')}, a similar name ({status}) - ask the user "
+                         "whether it is the same job" if same_title(vacancy, theirs) else
+                         f"another application at a similar name, {theirs.get('company')}: {path.name} ({status})")
         elif hidden_twin(vacancy, theirs):
             notes.append(f"{path.name}: the same title at a hidden employer ({status}) - ask the user whether "
                          "it is the same job")
@@ -629,6 +1161,9 @@ def duplicates(folder, vacancy, repeat):
             hard.append(f"already applied to this job - {text}")
         elif same_name(vacancy.get("company"), theirs["company"]):
             notes.append(f"same company - {text}")
+        elif looks_like(vacancy.get("company"), theirs["company"]):
+            notes.append(f"the same title at {theirs['company']}, a similar name - {text} - ask the user whether it is the same job"
+                         if same_title(vacancy, theirs) else f"an application at a similar name, {theirs['company']} - {text}")
         elif hidden_twin(vacancy, theirs):
             notes.append(f"the same title at a hidden employer - {text} - ask the user whether it is the same job")
     return problems, notes
@@ -679,8 +1214,17 @@ def still_running(dates):
     if len(years) > 1:
         return end_not_passed(text, int(years[-1].group()), years[-1].span(), today)
     if not years:
-        return False
+        short = list(SHORT_YEAR.finditer(text))   # "03/21 - 06/27", "Mar '21 - Jun '27": the end is what counts
+        if len(short) < 2:
+            return False
+        number, year, name, quoted = short[-1].groups()
+        month = int(number) if number else MONTH_NUMBER.get(name.casefold(), 12)
+        year = int(year or quoted)
+        year += 2000 if year < today.year % 100 + 30 else 1900
+        return (year, month if 1 <= month <= 12 else 12) >= (today.year, today.month)
     rest = text[years[0].end():].strip(" .,")
+    if not rest and int(years[0].group()) == today.year:
+        return True                               # "Dec 2026" alone: begun this year, and nothing says that it ended
     month = re.fullmatch(r"-(?:0[1-9]|1[0-2])", rest)                     # "2021-03", "2011-12": a month, no end
     end = None if month else re.search(r"([./'’]?)(?<!\d)(\d{2})$", rest)   # "2019 - 05/21", "2017-21", "2017–21"
     ended = bool(end) and (bool(end.group(1)) or end.group(2) >= years[0].group()[2:])
@@ -690,29 +1234,228 @@ def still_running(dates):
     return bool(SINCE.match(text)) or bool(rest)
 
 
-def current_employers(folder):
-    """(key, first word of the name) of each employer whose job is still running."""
+def two_digit_years(dates):
+    """Whether still_running() could read all of a date without a four-digit year: "03/21 - 05/22", "Mar '21 - May '22".
+    A figure that is left over says no: in "Mar 21 - Jun 27" nobody knows the day from the year."""
+    text = re.sub(r"\([^)]*\)", " ", dates)
+    return bool(SHORT_YEAR.search(text)) and not re.search(r"\d", SHORT_YEAR.sub(" ", text))
+
+
+def employers(folder):
+    """(names of the employers whose job is still running, names of those whose job has no dates that can be read), as
+    the master resume writes them, without what stands in brackets."""
     master = read_json(folder.parent.parent / "master-resume.json")
-    jobs = master.get("experience", []) if isinstance(master, dict) else []
-    names = {part for j in jobs if isinstance(j, dict) and still_running(str(j.get("dates") or ""))
-             for part in re.split(r"[/|]", re.sub(r"\([^)]*\)", " ", str(j.get("company", ""))))}
-    return {(company_key(n), next((w for w in re.sub(r"[\W_]+", " ", plain(n)).split() if w not in NOT_A_NAME), ""))
-            for n in names if company_key(n) not in ANONYMOUS}
+    jobs = (master.get("experience") or []) if isinstance(master, dict) else []
+    if not isinstance(jobs, list):
+        raise Broken("master-resume.json: \"experience\" must be a list of jobs - the current employer cannot be told")
+    running, undated = set(), set()
+    for job in jobs:
+        if not isinstance(job, dict):
+            continue
+        dates = str(job.get("dates") or "")
+        company = re.sub(r"\([^)]*\)", " ", str(job.get("company") or ""))
+        company = re.sub(r"\b([^\W\d_])/([^\W\d_])\b", r"\1\2", company)          # "Contoso A/S", "Contoso S/A": one name
+        names = {part.strip() for part in re.split(r"[/|]", company)}
+        names = {n for n in names if company_key(n) not in ANONYMOUS}
+        if still_running(dates):
+            running |= names
+        elif not (YEAR.search(dates) or two_digit_years(dates)):
+            undated |= names
+    return sorted(running), sorted(undated - running)
 
 
-def is_employer(employer, text, first=""):
-    """A company name, or an address on the company's domain, that belongs to the employer. `first` is the first
-    word of its name, often the whole domain: coho.example for "Coho Winery". The top-level domain is never
-    compared: .it, .dev, .cloud, .global belong to no employer."""
-    if "@" in text:
-        labels = [re.sub(r"[\W_]+", "", x) for x in plain(text).rsplit("@", 1)[1].split(".")]
-        labels = labels[:-1] or labels            # without the top-level domain, when there is one
-        if len(first) >= 3 and first in labels:
+def readable(label):
+    """A part of a domain with letters outside ASCII, which mail programs write as "xn--...": "litwäre", "litstraße"."""
+    if not label.startswith("xn--"):
+        return label
+    try:
+        return label.encode("ascii").decode("idna")
+    except UnicodeError:                          # Python knows the older rules only, which have no "ß"
+        try:
+            word = label[4:].encode("ascii").decode("punycode")
+            return label if word.isascii() else word
+        except UnicodeError:
+            return label
+
+
+def hyphenated(label, name):
+    """A part of a domain with hyphens, read as a name: "litwaere-und-soehne-gmbh" without its "und" and the legal words
+    behind it. In front a "the" or a legal word goes only when the employer's own name begins with it, or is all that
+    follows ("the-contoso-toys" for "Contoso Toys"): "co-pilot", "co-op" and "the-planet" are names of their own."""
+    words = name_words(label)
+    words = [w for n, w in enumerate(words) if w not in JOINING or n in (0, len(words) - 1)]
+    while len(words) > 1 and words[-1] in NOT_A_NAME | AFTER_NAME:
+        words.pop()
+    if len(words) > 1 and words[0] in NOT_A_NAME and (words[:1] == name_words(plain_name(name))[:1]
+                                                      or len(words) > 2 and words[0] != "co"
+                                                      and "".join(words[1:]) in own_keys(name)):
+        words.pop(0)
+    return "".join(words)
+
+
+def label_words(label):
+    """The words between the hyphens of a part of a domain, without a "the" or a legal form in front."""
+    words = name_words(label)
+    while len(words) > 1 and words[0] in NOT_A_NAME:
+        words.pop(0)
+    return words
+
+
+def joined_in(name, label):
+    """(how many letters at the beginning of a part of a domain are this name with its "&" as a word, where that word begins and
+    ends). A legal form behind the name is not counted: it is nobody's name."""
+    words = "-".join(label_words(label))
+    text = next((text for pattern, text in joined_pattern(name) if pattern.match(words)), "")
+    if not text:
+        return 0, set()
+    before, _, rest = text.partition(" &")
+    start, letters, last = len(before.replace(" ", "")), len(glued(text)), rest.split("&")[-1].split()
+    while len(last) > 1 and last[-1] in NOT_A_NAME | AFTER_NAME:
+        letters -= len(last.pop())
+    return letters, {start, start + len(rest.split()[0])}
+
+
+def explained(company, label, sign):
+    """How many letters at the beginning of a part of a domain are the name of the vacancy's company, whole or up to the end of
+    one of its words, when it reads them in another way than the employer's name. A company that has the employer's sign as a
+    word at the same place (sign: where it begins and ends) reads the same: "SARL Contoso et Fils". Hyphens can stand only
+    between two of its words."""
+    words, most = label_words(label), 0
+    domain, hyphens = "".join(words), set(itertools.accumulate(map(len, words[:-1])))
+    for form in written_out(plain_name(company)):
+        spelled = spelled_words(form)
+        for some in (name_words(form), spelled, [w for n, w in enumerate(spelled) if w not in JOINING or n in (0, len(spelled) - 1)]):
+            some = some[:len(domain)]             # what is longer than the domain cannot be in it
+            while some:                           # "SIA Cabinet Partners": also without the legal form in front
+                ends = {end for end in itertools.accumulate(map(len, some)) if end <= len(domain)}
+                if not sign <= ends:
+                    letters = "".join(some)
+                    most = max([most, *(e for e in ends if domain[:e] == letters[:e] and {h for h in hyphens if h < e} <= ends)])
+                some = some[1:] if some[0] in NOT_A_NAME | AFTER_NAME else []
+    return most
+
+
+@remembered
+def without_front(name):
+    """The name without a legal form in front that can be a word as well: "Contoso" for "UAB Contoso", "SARL Contoso"."""
+    words, name = spelled_words(plain_name(name)), as_written(name)
+    front = next((n for n, w in enumerate(words) if w not in NOT_A_NAME | AFTER_NAME), 0)
+    if not front:
+        return name
+    ends = (m.end() for m in re.finditer(r"\S+\s+", name))         # with its capitals, umlauts and hyphens where it can be cut so
+    return next((name[end:] for end in ends if len(spelled_words(plain_name(name[:end]))) == front), " ".join(words[front:]))
+
+
+@remembered
+def three_letters(name):
+    """How a name begins, its accents kept: "Bäq" is not "Baq"."""
+    return "".join(w for w in re.split(r"[\W_]+", undotted(plain_name(name))) if w not in NOT_A_NAME)[:3]
+
+
+def glued_in(name, word):
+    """Whether a word is this name with its sign glued in ("qandz" for "Q & Z"), or begins so when the name writes the sign as a
+    word ("qandzgroup" for "Q and Z"), or ends with a sign that is a legal form too ("ZorqOG" for "Zorq OG Wien")."""
+    written = tuple(key for key in map(glued, written_texts(name)) if len(key) >= GLUED_WHOLE)
+    legal = any(w in AFTER_NAME for w in name_words(plain_name(name))) and word.endswith(tuple(JOINING & AFTER_NAME))
+    return word in sign_keys(name) or word.startswith(written) or legal and word in behind_sign(name)
+
+
+def sign_in_domain(name, address):
+    """Whether a person has to look at an address whose domain may have a short name with its "&" glued in: "qandzo-group" and
+    "q-andzo" for "Q & Zo", the name behind another word: "karriere-contoso", or shortened: "contosoassoc" and "contosoandassoc", where
+    is_employer() is not sure."""
+    labels = [plain(readable(x)) for x in plain(address).rsplit("@", 1)[-1].split(".")[:-1]]
+    whole = {key for key in own_keys(name) | sign_keys(name) if len(key) >= GLUED_WHOLE}
+
+    def behind_a_word(words):
+        return any("".join(words[n:m]) in whole for n in range(1, len(words)) for m in range(n + 1, len(words) + 1))
+
+    def cut_short(words):
+        return over_the_joint("-".join(words), name) or len("".join(words)) >= GLUED_WHOLE and shortened("".join(words), sign_texts(name))
+
+    def in_front_of_a_department(words):          # "health-and-care-careers" for "Health & Care Institute"
+        while len(words) > 1 and words[-1] in DEPARTMENTS | NOT_A_NAME | {"group"}:
+            words = words[:-1]
+        return joined_in(name, "-".join(words))[0] > 0
+
+    return any(glued_in(name, words[0]) or joined_alike(name, x, sure=False) or behind_a_word(name_words(x)[:8]) or cut_short(words)
+               or in_front_of_a_department(words) for x, words in ((x, label_words(x)) for x in labels) if words)
+
+
+def looks_like(name, other):
+    """Whether a person has to look at two names that are not one company for same_name(): a legal form in front of one, three or
+    four common letters ("Zorq" and "Zorqado Labs", not "Bäq" and "Baq"), or a short name with its "&" glued in ("BandB Group") or
+    left out ("H und R" and "HR Fabrikam")."""
+    if not (initials(name) | initials(without_front(name))) & (initials(other) | initials(without_front(other))):
+        return False                              # a search asks this about every job with the same title
+    if company_key(name) in ANONYMOUS or company_key(other) in ANONYMOUS:
+        return False                              # hidden_twin() has a note of its own for "Confidential Company"
+    same = three_letters(name) == three_letters(other) != "" or over_the_joint(other, name) or over_the_joint(name, other)
+    bare, bare_other = without_front(name), without_front(other)
+
+    def cut_short(x, y):                          # "Contoso an" for "Contoso and Toys", "ContosoandCo" for "Contoso & Company"
+        *words, last = name_words(undotted(plain_name(y))) or [""]
+        return (words and any(sign.startswith(last) for sign in JOINING) and alike(company_key(x), key_of(" ".join(words)))
+                or len(first_word(y)) >= GLUED_WHOLE and shortened(first_word(y), sign_texts(x)))
+
+    return (same and (any(alike(x, y) for x in own_keys(name) for y in own_keys(other)) or cut_short(name, other) or cut_short(other, name))
+            or is_employer(bare, bare_other)
+            or any(cut_off(plain_name(x)) and (begins(x, y, sure=False) or "".join(name_words(plain_name(x))) in openings(y))          # "ContosoAnd..."
+                   for x, y in ((name, other), (other, name)))
+            or any(glued_in(x, first_word(y)) or joined_alike(x, y, sure=False) or len(company_key(x)) == 2
+                   and company_key(x) == first_word(y) for x, y in ((name, other), (other, name), (bare, bare_other), (bare_other, bare))))
+
+
+def names_and_addresses(text):
+    """[(a part, whether it is an address)] of a field: "Contoso Careers <careers@ats.example>" is a name and an address."""
+    mail = r"(?<![^\s@<>(),;])[^\s@<>(),;]+@[^\s@<>(),;]+\.[^\s@<>(),;]+"
+    rest = " ".join(re.sub(rf"[<(]?{mail}[>)]?", " ", text).split())
+    return [part for part in ((rest.strip(" ,;"), False), *((one, True) for one in re.findall(mail, text))) if part[0]]
+
+
+def is_employer(name, text, company=""):
+    """A company's name, or an address on its domain, that belongs to the employer `name`. The first word of
+    its name is often the whole domain: coho.example for "Coho Winery". The top-level domain is never compared:
+    .it, .dev, .cloud, .global belong to no employer. `company` is the vacancy's: its own domain can have the letters of
+    the employer's name with an "et" or "und" in it ("Cabin & Partners", and cabinetpartners.example of "Cabinet
+    Partners"). Such a domain is the employer's when that company's name does not explain as many of its letters."""
+    keys, firsts = company_keys(name), first_words(name)
+    if ADDRESS.fullmatch(text.strip()) and plain(text) != plain(name):
+        written = [plain(readable(x)) for x in plain(text).strip().rsplit("@", 1)[1].split(".")]
+        written = [form for x in written[:-1] or written for form in sorted(written_out(x))]         # without the top-level domain
+        labels = ["".join(name_words(x)) for x in written]
+        as_they_are = dict(zip(labels, written))  # with the hyphens between their words
+        if any(len(first) >= 3 and first in labels for first in firsts):
             return True
-        return any(x == employer or (min(len(x), len(employer)) >= 5 and (x.startswith(employer) or employer.startswith(x)))
-                   for x in labels)               # fabrikamsystems.example, and fabrikam.example too
-    words = re.sub(r"[\W_]+", " ", plain(text)).split()
-    return bool(words) and (alike(employer, company_key(text)) or words[0] == employer)
+        while len(labels) > 1 and labels[-1] in ("co", "com", "net", "org"):   # qx.co.example, qx.com.example
+            labels = labels[:-1]
+        if len(labels[-1]) == 2 and labels[-1] in firsts:     # the domain itself: "ua" and "it" are often a part before it
+            return True
+        own, keys = own_keys(name), keys - sign_keys(name)
+        other = company_key(company) not in ANONYMOUS and not is_employer(name, company)
+        if not other and any(len(key) >= 3 and x.startswith(key + "-") for key in own - ANONYMOUS for x in written):
+            return True                           # "zorq-careers" is "Zorq", as "Zorq Careers" is; at another company it is a note
+        for x in written:
+            (letters, sign), theirs = joined_in(name, x), 0
+            if letters and other:                 # the same reading counts only when it goes on: "Contoso & Fils Toys"
+                longer = joined_in(company, x)[0]
+                theirs = longer if longer > letters else explained(company, x, sign)
+            if letters > theirs:
+                return True
+            whole = "".join(label_words(x))       # "zorquinandassoc" for "Zorquin and Associates"
+            if len(whole) >= GLUED and shortened(whole, written_texts(name)) and not (other and explained(company, x, {-1}) == len(whole)):
+                return True
+        labels += [hyphenated(x, name) for x in written if len(name_words(x)) > 1]
+        as_they_are |= {hyphenated(x, name): x for x in written}
+        return any(x == key or (key in own and min(len(x), len(key)) >= 5 and x.startswith(key)) or opens(key, x, key in glued_names(name))
+                   or (key in own and len(x) >= 5 and key.startswith(x) or opens(x, key, False, openings(name)))
+                   and not over_the_joint(as_they_are[x], name)
+                   for x in labels for key in keys | own)     # fabrikamsystems.example, and fabrikam.example too
+    words = name_words(plain_name(text))
+    if not words:
+        return False
+    first = words[0] in glued_keys(name, text) and (len(words[0]) > 2 or words[0] in firsts) and not over_the_joint(text, name)      # "HR" is not "H und R"
+    return first or keys_alike(name, text) or short_brand(name, text)
 
 
 def docx_text(path, fields=True):
@@ -721,10 +1464,75 @@ def docx_text(path, fields=True):
     try:
         with zipfile.ZipFile(path) as z:
             xml = [z.read(n).decode("utf-8") for n in z.namelist()
-                   if re.fullmatch(r"word/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml", n)]
+                   if re.fullmatch(r"word/(document\d*|header\d*|footer\d*|footnotes|endnotes|comments)\.xml", n)]
     except Exception as exc:                      # a damaged or encrypted zip raises many kinds of errors
         raise Broken(f"{path.name} cannot be read as DOCX: {exc}") from exc
     return ooxml_text("\n".join(xml), fields)
+
+
+def docx_against_json(folder, path, part, older=False):
+    """What a DOCX of the resume shows other than resume.json, whose facts are the ones that check_resume.py compares:
+    (problems, notes). part: docx_parts() of it. In a file as the builder wrote it, and in one of an older builder that shows no
+    change (state_of(), by which the builder too knows what it may write over), every sign counts. One that somebody changed or
+    another program saved has a layout and words of its own: the texts of the JSON must be in it, figure by figure, and a person reads
+    what it says besides. older: than resume.json, which may have lost since what the file still says. That file is the person's work:
+    no message asks to build it again."""
+    name, resume = path.name, read_json(folder / "resume.json")
+    if not isinstance(resume, dict):
+        return [], []                             # check_pdf() says so
+    from build_resume import state_of
+    with zipfile.ZipFile(path) as z:
+        core = z.read("docProps/core.xml").decode("utf-8", "replace") if "docProps/core.xml" in z.namelist() else ""
+    state = state_of(path)
+    # Before 2.19 the builder left the remarks empty; a script that makes a DOCX with the same library leaves words there.
+    ours = " - Resume</dc:title>" in core and (state == "built" or state == "unknown" and re.search(r"<dc:description(?:/>|></)", core) is not None)
+
+    def lines(text):
+        return [line for words in text.splitlines() for line in textwrap.wrap(" ".join(words.split()), 90, break_long_words=False, break_on_hyphens=False)]
+
+    def flat(text):
+        return " ".join(text.split()).casefold().rstrip(":.")
+
+    page = {"pdfplumber": "\n".join(lines(part["seen"]))}
+    try:
+        more = only_in_pdf(resume, page, exact=True)
+    except ValueError as exc:
+        return [f"{name} cannot be compared with resume.json: nothing can be built from that as it is now ({exc}) - correct it"], []
+    hidden, others = links_apart(resume, part["links"], part["seen"])
+    hidden, others = [link for link in hidden if link not in part["unused"]], others + [link for link in hidden if link in part["unused"]]
+    notes = [f"{name}: links in it that resume.json does not have lead to {quoted(others)} - look whether they are right"] if others else []
+    if ours:
+        way = ": build it again" if state == "built" else (
+            ", or changed after the build: write into resume.json what has to stay, then build it again (the builder keeps this one beside it). "
+            "When it is the user's own work, let them save it once more in Word: then only its texts and figures are compared")
+        first = [line for line in more if not line.startswith("(")] or not_in_pdf(resume, page) or more
+        return [f"{name} does not say what resume.json says: {quoted(first, 2)} - it was built from another version{way}"] if more else [], notes
+    way = f" - change it in the program that saved it, or bring resume.json in line with it ({AS_IN_THE_MASTER}) and build only the PDF again"
+    missing, pieces, figures = compared(resume, page, exact=True)
+    margins, explained = set(map(flat, lines(part["margins"]))), set()
+    apart = dict(lines_apart(resume, part["seen"].splitlines(), explained))
+    problems = [f'{name}: a link in it leads to "{link}", an address that neither its page nor resume.json shows{way}' for link in hidden]
+    problems += [f'{name} says "{theirs}" where resume.json says "{mine}"{way}' for mine, theirs, sure in figures if sure]
+    notes += [f'{name} says "{theirs}" where resume.json says "{mine}" - is it the same?' for mine, theirs, sure in figures if not sure]
+    if missing:
+        new = [line for line, new in apart.items() if new]
+        problems.append(f"{name}: texts of resume.json are missing in it: {quoted(missing, 3)}{'; it says ' + quoted(new, 3) if new else ''}{way}")
+    if pieces:
+        notes.append(f"{name}: texts of resume.json that stand in it only in pieces, in another order, or fewer or more times: {quoted(pieces)} - compare "
+                     "each one by eye, its figures and dates too")
+    notes += [f'{name} shows the e-mail address "{near}" and resume.json "{mail}" - compare them letter by letter' for mail, near in longer_mail(resume, page)]
+    lost = [line for line, new in apart.items() if new and flat(line) not in margins]
+    if older and lost:
+        problems.append(f"{name} says {quoted(lost)}, and resume.json, which was changed after it, does not - "
+                        "take it out there; when it is meant to be there, save the file once more in that program")
+    first = sorted(dict.fromkeys([line for line in more if not line.startswith("(") and line not in explained] + [line for line, new in apart.items() if new]),
+                   key=lambda line: (not apart.get(line), flat(line) in HEADINGS, (flat(line) in margins) != bool(apart.get(line)), line not in apart))
+    if first and not (older and lost):            # what is new, a header first; then another order or other signs, then headings
+        notes.append(f"{name} says more than resume.json, or has other signs or another order: {quoted(first)} - read it: "
+                     "only what resume.json says was compared with the master resume")
+    if state == "changed":
+        notes.append(f"{name} was changed or saved in another program after the build - look for lines in it that are struck out, highlighted or hidden")
+    return problems, notes
 
 
 def ooxml_text(xml, fields=True, spaced=False):
@@ -733,13 +1541,54 @@ def ooxml_text(xml, fields=True, spaced=False):
     if not fields:
         xml = re.sub(r"<w:instrText\b[^>]*>.*?</w:instrText>", " ", xml, flags=re.S)
     text = re.sub(r"<w:(?:br|tab)\b[^>]*>", " ", re.sub(r"</w:p>", "\n", xml))
+    text = re.sub(r"<w:sym\b[^>]*>", "\ufffd", re.sub(r"<w:noBreakHyphen\b[^>]*>", "-", text))     # a sign of a symbol font
     return html.unescape(re.sub(r"<[^>]+>", " " if spaced else "", text))
+
+
+def shown_text(xml):
+    """The text of WordprocessingML sign by sign as Word shows it, a line per paragraph. Only what stands in a text element counts: a
+    space between two elements is no space in the line ("2" and "10" in two of them are "210"), nor is one at the end of an element
+    that does not ask to keep it. What was moved while changes are tracked stands where it was moved to. A text box stands behind the
+    paragraph that holds it, and once: the same box for old programs (Fallback) is not shown."""
+    levels, hidden = [([], [])], 0                # (the text, the boxes of its open paragraph) of the document and of each open box
+    for end, name, given, text in re.findall(r"<(/?)(?:[\w.-]+:)?(t|p|br|cr|p?tab|noBreakHyphen|sym|inline|pict|object|moveFrom|Fallback|txbxContent)(?=[\s/>])([^>]*)>([^<]*)", xml):
+        out, boxes = levels[-1]
+        if name in ("moveFrom", "Fallback"):
+            hidden = max(0, hidden + (0 if given.endswith("/") else -1 if end else 1))
+        elif hidden or given.endswith("/") and name in ("t", "p", "txbxContent"):
+            continue
+        elif name == "txbxContent" and not end:
+            levels.append(([], []))
+        elif name == "txbxContent" and len(levels) > 1:
+            levels.pop()
+            levels[-1][1].append("".join(out + boxes))
+        elif end and name == "p":
+            out += ["\n", *boxes]
+            boxes.clear()
+        elif not end and name == "t":
+            out.append(html.unescape(text if "preserve" in given else text.strip(" \t\r\n")))
+        elif not end and name != "p":
+            out.append({"br": "\n", "cr": "\n", "noBreakHyphen": "-", "sym": "\ufffd"}.get(name, " "))
+    return "".join(part for level in levels for some in level for part in some)
+
+
+XMP = re.compile(r"<\?xpacket begin.*?<\?xpacket end[^>]*>|<x:xmpmeta\b.*?</x:xmpmeta>", re.S)
 
 
 def xmp_packets(text):
     """The XMP packets in a text or in a file's bytes read as Latin-1 - a picture keeps its own, with the paths and
     the author of the program that made it - and nothing else of the bytes around them."""
-    return re.findall(r"<\?xpacket begin.*?<\?xpacket end[^>]*>|<x:xmpmeta\b.*?</x:xmpmeta>", text, re.S)
+    return XMP.findall(text)
+
+
+def without_xmp_marks(text):
+    """The properties of a file with only the title, description, keywords and author of an XMP packet: the rest are words of a
+    program ("R=41 G=171", "illustrator:Type"), and no claim of a person."""
+    def words(packet):
+        fields = re.findall(r"<(dc:(?:title|description|subject|creator)|pdf:Keywords|photoshop:Headline)\b[^>]*>(.*?)</\1>", packet[0], re.S)
+        fields += re.findall(r"\b(pdf:Keywords|photoshop:Headline)=\"([^\"]*)\"", packet[0])
+        return "\n".join(re.sub(r"<[^>]*>", " ", some) for _, some in fields)
+    return XMP.sub(words, text)
 
 
 # Attributes of a DOCX that hold names, addresses or paths: the authors and initials of comments and changes, the
@@ -757,7 +1606,8 @@ def docx_parts(path):
     try:
         with zipfile.ZipFile(path) as z:
             names = z.namelist()
-            if "word/document.xml" not in names:
+            main = next((n for n in names if re.fullmatch(r"word/document\d*\.xml", n)), "")   # document2.xml: Word on the web
+            if not main:
                 raise Broken(f"{path.name} cannot be read as DOCX: it has no word/document.xml")
             parts = {n: z.read(n).decode("utf-8", "replace") for n in names
                      if re.fullmatch(r"docProps/[^/]+\.xml|customXml/[^/]+\.xml|word/.+\.xml|(?:.*/)?_rels/[^/]*\.rels", n)}
@@ -767,11 +1617,16 @@ def docx_parts(path):
         raise
     except Exception as exc:
         raise Broken(f"{path.name} cannot be read as DOCX: {exc}") from exc
-    properties, links = list(pictures), []
+    properties, links, unused, template = list(pictures), [], [], ""
     for name, xml in parts.items():
         if name.endswith(".rels"):
-            links += [html.unescape(target) for tag in re.findall(r"<Relationship\b[^>]*>", xml)
-                      if re.search(r"TargetMode=[\"']External", tag) for target in re.findall(r"\bTarget=[\"']([^\"']*)", tag)]
+            user = parts.get(name.replace("_rels/", "").removesuffix(".rels"), "")
+            for tag in re.findall(r"<Relationship\b[^>]*>", xml):
+                if re.search(r"TargetMode=[\"']External", tag):
+                    found = [html.unescape(target) for target in re.findall(r"\bTarget=[\"']([^\"']*)", tag)]
+                    links += found
+                    if not any(re.search(rf"[\"']{re.escape(one)}[\"']", user) for one in re.findall(r"\bId=[\"']([^\"']*)", tag)):
+                        unused += found           # a program has left it there: nobody can click on it
         elif not name.startswith("word/"):
             properties.append(html.unescape(xml))
         else:
@@ -781,45 +1636,23 @@ def docx_parts(path):
             found += fields
             properties += [html.unescape(value) for value in found if value.strip()]
             simple = [value for _, value in re.findall(r"\bw:instr=([\"'])(.*?)\1", xml, re.S)]
+            links += [html.unescape(target) for _, target in re.findall(r"<v:\w+\b[^>]*?\bhref=([\"'])(.*?)\1", xml, re.S)]           # a drawn shape
             codes = html.unescape(" ".join(simple) + " " + "".join(fields))
             links += re.findall(r'HYPERLINK\s+(?:\\\w\s+)*"([^"]+)"', codes)   # a field's link, shown as its text
             if name == "word/comments.xml":
                 properties.append(ooxml_text(xml))          # read with the words too; an address in a note is checked
             elif name == "word/glossary/document.xml":
-                words += "\n" + ooxml_text(xml)
+                template = ooxml_text(xml)          # texts that Word offers to insert
             elif re.fullmatch(r"word/(?:charts/chart|diagrams/data)\d*\.xml", name):
-                words += "\n" + ooxml_text(xml, spaced=True)
-    seen = "\n".join(ooxml_text(re.sub(r"<w:delText\b[^>]*>.*?</w:delText>", " ", xml, flags=re.S), fields=False)
-                     for name, xml in parts.items() if re.fullmatch(r"word/(?:document|header\d*|footer\d*|footnotes"
-                                                                    r"|endnotes)\.xml", name))
-    return {"words": words, "seen": seen, "properties": properties, "links": links, "pages": None, "raw": "",
+                words += "\n" + ooxml_text(re.sub(r"<(c\d*:(?:f|sqref))>[^<]*</\1>", " ", xml), spaced=True)          # not "Sheet1!$C$1"
+    parts = {name: re.sub(r"<c:v>([^<]*)</c:v>", r"<a:p><a:t>\1</a:t></a:p>", xml) if name.startswith("word/charts/") else xml for name, xml in parts.items()}
+    seen = "\n".join(shown_text(xml) for name, xml in parts.items()
+                     if re.fullmatch(r"word/(?:document\d*|header\d*|footer\d*|footnotes|endnotes|diagrams/data\d*|charts/chart\d*)\.xml", name))    # and SmartArt
+    margins = "\n".join(shown_text(xml) for name, xml in parts.items() if re.fullmatch(r"word/(?:header|footer)\d*\.xml", name))
+    return {"words": words, "template": template, "seen": seen, "margins": margins, "properties": properties, "links": links, "unused": unused, "pages": None, "raw": "",
             "embedded": [n for n in names if n.startswith("word/embeddings/") and not n.endswith("/")],
-            "comments": bool(re.search(r"<w:comment\b", parts.get("word/comments.xml", ""))),
-            "changes": bool(re.search(r"<w:(?:ins|del)\b", parts.get("word/document.xml", "")))}
-
-
-def pdf_targets(item, out, depth=0):
-    """Where a PDF action leads - a web address, or a file for /GoToR, /Launch, /SubmitForm and the like - following
-    /Next, a /Win launch and a file specification."""
-    item = item.get_object() if hasattr(item, "get_object") else item
-    if depth > 20 or item is None:
-        return
-    if isinstance(item, (str, bytes)):
-        out.append(item.decode("latin-1") if isinstance(item, bytes) else str(item))
-    elif isinstance(item, list):
-        for part in item:
-            pdf_targets(part, out, depth + 1)
-    elif isinstance(item, dict):
-        for key in ("/URI", "/F", "/UF", "/DOS", "/Mac", "/Unix", "/Win", "/Next"):
-            if item.get(key) is not None:
-                pdf_targets(item[key], out, depth + 1)
-
-
-def pdf_actions(triggers, out):
-    """pdf_targets() of each action in an /AA dictionary (the actions on opening, closing, printing ...)."""
-    triggers = triggers.get_object() if hasattr(triggers, "get_object") else triggers
-    for action in (triggers.values() if isinstance(triggers, dict) else []):
-        pdf_targets(action, out)
+            "comments": bool(re.search(r"<w:comment\b", parts.get("word/comments.xml", ""))), "chunks": bool(re.search(r"<w:altChunk\b", parts.get(main, ""))),
+            "changes": bool(re.search(r"<w:(?:ins|del|moveFrom|moveTo|\w+Change)\b", parts.get(main, "")))}
 
 
 def pdf_unescape(text):
@@ -832,10 +1665,26 @@ def pdf_unescape(text):
     return re.sub(r"\\([0-7]{1,3}|.)", one, text, flags=re.S)
 
 
-def pdf_raw(data):
+def without_syntax(text):
+    """The bytes of a PDF without the words of the format: "2 0 R", "/Type /Catalog". What stands in brackets is a text and stays as it is:
+    "(Portfolio/Root)"."""
+    text = re.sub(r"(?:^|(?<=[\r\n]))%(?:PDF-|%EOF| ReportLab )[^\r\n]*", " ", text)
+    out, end, start, depth = [], 0, 0, 0
+    for m in re.finditer(r"\\.|[()]", text, re.S):
+        if m[0] == "(":
+            start, depth = start if depth else m.start(), depth + 1
+        elif m[0] == ")" and depth:
+            depth -= 1
+            if not depth:
+                out += [PDF_SYNTAX.sub(" ", text[end:start]), text[start:m.end()]]
+                end = m.end()
+    return "".join([*out, text[end:] if depth else PDF_SYNTAX.sub(" ", text[end:])])
+
+
+def pdf_raw(data, syntax=True):
     """A PDF as it lies on disk, without its streams (page content, pictures, fonts) but with the XMP packets in them
     (a picture's own included), literal strings unescaped: an update appends new properties and leaves the old ones
-    in the file, where a reader no longer shows them."""
+    in the file, where a reader no longer shows them. syntax=False: without the words of the format itself between those strings."""
     kept = []
 
     def drop(match):
@@ -843,6 +1692,8 @@ def pdf_raw(data):
             kept.extend(xmp_packets(match.group(1)))
         return " "
     rest = re.sub(r"(?<!end)stream\r?\n(.*?)endstream", drop, data.decode("latin-1"), flags=re.S)
+    if not syntax:
+        rest = without_syntax(TOOL_STRINGS.sub(" ", rest))
     return "\n".join([pdf_unescape(rest), *kept])
 
 
@@ -869,8 +1720,19 @@ def pdf_tree_texts(tree, out, limit=TREE_LIMIT):
     return bool(stack)
 
 
+def shown_field(note):
+    """Whether a reader sees a form field: it is not hidden, and has a size."""
+    flags, box = note.get("/F"), note.get("/Rect")
+    flags, box = (one.get_object() if hasattr(one, "get_object") else one for one in (flags, box))
+    try:
+        sides = [float(side) for side in box]
+        return not int(flags or 0) & 0b100010 and abs(sides[2] - sides[0]) > 1 and abs(sides[3] - sides[1]) > 1
+    except (TypeError, ValueError, IndexError):
+        return False
+
+
 def pdf_meta(reader):
-    """(properties, links, embedded, comments, unread) of a parsed PDF: the document information, the XMP packet, the
+    """(properties, links, embedded, comments, unread, filled) of a parsed PDF: the document information, the XMP packet, the
     text and authors of comments on its pages, bookmarks, the descriptions of its pictures; where links and actions
     lead; files embedded or attached to a page; whether it carries comments; whether its structure was too large to
     read every picture description."""
@@ -880,7 +1742,7 @@ def pdf_meta(reader):
     xmp = root.get("/Metadata")
     if xmp is not None:
         properties.append(xmp.get_object().get_data().decode("utf-8", "replace"))
-    links, embedded, comments = [], list(reader.attachments), False
+    links, embedded, comments, filled = [], list(reader.attachments), False, []
     for page in reader.pages:
         annots = page.get("/Annots")
         annots = annots.get_object() if annots is not None else []
@@ -889,11 +1751,12 @@ def pdf_meta(reader):
             if not isinstance(note, dict):        # a null entry
                 continue
             kind = note.get("/Subtype")
-            for key in ("/Contents", "/RC", "/Subj") + (() if kind in ("/Link", "/Widget") else ("/T",)):
+            for key in ("/Contents", "/RC", "/Subj") + (() if kind == "/Link" else ("/V", "/DV", "/TU") if kind == "/Widget" else ("/T",)):
                 value = note.get(key)
                 value = value.get_object() if hasattr(value, "get_object") else value
                 if isinstance(value, (str, bytes)) and str(value).strip():
                     properties.append(value.decode("latin-1") if isinstance(value, bytes) else str(value))
+                    filled += properties[-1:] if key == "/V" and shown_field(note) else []           # what is filled in stands on the page
                     comments = comments or (key == "/Contents" and kind not in ("/Link", "/Widget", "/Popup"))
             if kind == "/FileAttachment":
                 spec = note.get("/FS")
@@ -904,6 +1767,13 @@ def pdf_meta(reader):
             pdf_actions(note.get("/AA"), links)
     pdf_targets(root.get("/OpenAction"), links)
     pdf_actions(root.get("/AA"), links)
+    layers = root
+    for key in ("/OCProperties", "/OCGs"):
+        layers = layers.get(key) if isinstance(layers, dict) else None
+        layers = layers.get_object() if hasattr(layers, "get_object") else layers
+    for layer in layers if isinstance(layers, list) else []:
+        layer = layer.get_object() if hasattr(layer, "get_object") else layer
+        properties += [str(layer["/Name"])] if isinstance(layer, dict) and "/Name" in layer else []
 
     def titles(items):
         for item in items:
@@ -913,7 +1783,7 @@ def pdf_meta(reader):
                 properties.append(str(item.title))
     titles(reader.outline)
     unread = pdf_tree_texts(root.get("/StructTreeRoot"), properties)
-    return properties, [unquote(link) for link in links], embedded, comments, unread   # "acme%20bank" is "acme bank"
+    return properties, [unquote(link) for link in links], embedded, comments, unread, filled           # "acme%20bank" is "acme bank"
 
 
 def pdf_parts(path):
@@ -928,19 +1798,19 @@ def pdf_parts(path):
         if reader.is_encrypted and not reader.decrypt(""):
             raise Broken(f"{path.name} is protected by a password - attach a copy without one")
         words = "\n".join(page.extract_text() or "" for page in reader.pages)
-        properties, links, embedded, comments, unread = pdf_meta(reader)
+        properties, links, embedded, comments, unread, filled = pdf_meta(reader)
         data = path.read_bytes()
         for end in [m.end() for m in re.finditer(rb"%%EOF", data)][:-1][:30]:     # earlier versions
             try:
                 earlier = PdfReader(io.BytesIO(data[:end]))
-                old = pdf_meta(earlier) if not earlier.is_encrypted else ([], [], [], False, False)
+                old = pdf_meta(earlier) if not earlier.is_encrypted else ([], [], [], False, False, [])
             except Exception:                     # the first part of a linearized file is no whole PDF
                 continue
             properties += old[0]
             links += old[1]
             embedded += [name for name in old[2] if name not in embedded]
-        return {"words": words, "seen": words, "properties": properties, "links": links, "pages": len(reader.pages),
-                "raw": pdf_raw(data), "embedded": embedded, "comments": comments, "changes": False, "unread": unread}
+        return {"words": words, "seen": "\n".join([words, *filled]), "properties": properties, "links": links, "pages": len(reader.pages),
+                "raw": pdf_raw(data), "strings": pdf_raw(data, syntax=False), "embedded": embedded, "comments": comments, "changes": False, "unread": unread}
     except Broken:
         raise
     except Exception as exc:                      # pypdf raises its own types for a damaged file
@@ -964,6 +1834,58 @@ def looks_like_resume(words, who):
     lines = {re.sub(r"[\s:.]+$", "", " ".join(line.split())) for line in words.splitlines()}
     return (any(" ".join(name.split()).casefold() in flat for name in who)
             and all(any(heading.fullmatch(line) for line in lines) for heading in RESUME_HEADINGS))
+
+
+def unseen_parts(name, part):
+    """(problems, notes) about what goes out with a file besides its page: paths and addresses in its properties or
+    links, files inside it, comments and tracked changes. `part` is file_parts() of it."""
+    problems, notes = [], []
+    words, properties, links, raw = part["words"], part["properties"], part["links"], part["raw"]
+    shown = list(dict.fromkeys(m.group(0) for m in LOCAL_PATH.finditer(words)))
+
+    def mails_of(text, pattern=MAIL_SEEN):        # what follows an address without a space is another one
+        text = XML_SIGNS.sub(lambda m: html.unescape(m[0]), text)
+        text = re.sub(rf"(?<=[{UNSPACED}])(?=[A-Za-z0-9])|(?<=[A-Za-z0-9])(?=[{UNSPACED}])", " ", text)          # "...exampleまで"
+        return pattern.findall(re.sub(r"(@[\w-]+(?:\.[\w-]+)+)", r"\1 ", text))
+
+    visible = {mail.casefold() for text in (part["seen"], *links) for mail in mails_of(text)}
+    paths = list(dict.fromkeys([m.group(0) for t in properties + links for m in LOCAL_PATH.finditer(t)]
+                               + [m.group(0) for m in LOCAL_PATH.finditer(raw) if m.group(0) not in shown]))
+    found = [mail for text in properties for mail in mails_of(text) if mail.casefold() not in visible]
+    in_bytes = visible | {mail for one in visible for mail in mails_of(one, MAIL_IN_BYTES)}
+    found += [mail for mail in mails_of(unquote(raw), MAIL_IN_BYTES) if mail.casefold() not in in_bytes]                 # not react@18.2.0
+    mails = [mail for mail in dict.fromkeys(found) if not NOT_A_MAIL.search(mail)]     # placeholders, file names
+    if paths:
+        problems.append(f"{name}: a local path in its properties or links {paths[:3]} - clear the document "
+                        "properties, save its pictures again without their metadata, or export it again")
+    if mails:
+        problems.append(f"{name}: an e-mail address in its properties or comments {mails[:3]} - clear the "
+                        "document properties (author, last modified by) and comments, or export it again")
+    if part["embedded"]:
+        problems.append(f"{name} has files embedded in it {part['embedded'][:3]} - save it again without them, or "
+                        + ("send it as a PDF" if part["pages"] is None else "print it to a new PDF, which leaves them out"))
+    if shown:
+        notes.append(f"{name}: its text shows a local path {shown[:3]} - a printed page header or footer adds "
+                     "one; keep it only if it is meant to be there")
+    if part["comments"]:
+        notes.append(f"{name} has comments in it - they go along with the file; delete the ones not meant for "
+                     "the employer")
+    if part["changes"]:
+        notes.append(f"{name} has tracked changes - deleted text stays inside the file; accept or reject them first")
+    if part.get("unread"):
+        notes.append(f"{name}: its structure is too large to read every picture description - look at them yourself")
+    if part.get("chunks"):
+        notes.append(f"{name}: a part of it is another file (altChunk) whose words were not read - open it in Word and save it once more")
+    return problems, notes
+
+
+def unseen_texts(label, part):
+    """The same parts as texts for the forbid.json check, without what a program writes about itself: what a reader can open, and the bytes
+    of a PDF, where only names are looked for: "R", "C" and "XML" are words of every PDF, not a claim of its author."""
+    kept = [TOOL_STRINGS.sub(" ", text) for text in part["properties"]]           # cut part by part: no cut runs on
+    kept = [(DOCX_FRAME if part["pages"] is None else PDF_FRAME).sub("\n", FIELD_SWITCH.sub(" ", text)) for text in kept]
+    raw = [(f"{label}{IN_BYTES}", TOOL_STRINGS.sub(" ", part.get("strings", part["raw"])))] if part["raw"] else []
+    return [(f"{label} (properties and links)", "\n".join([*kept, *part["links"]])), *raw]
 
 
 def check_extras(folder, app, files):
@@ -1012,7 +1934,7 @@ def check_extras(folder, app, files):
         except Broken as exc:
             problems.append(str(exc))
             continue
-        words, properties, links, raw = part["words"], part["properties"], part["links"], part["raw"]
+        words, properties = "\n".join([part["words"], part.get("template", "")]).strip("\n"), part["properties"]
         if any(re.search(rf"(?:^Title: |<dc:title>){re.escape(n)} - Resume", t, re.M) for n in who for t in properties):
             problems.append(f"{name} {again}")
             continue
@@ -1020,32 +1942,8 @@ def check_extras(folder, app, files):
             notes.append(f"{name} looks like a resume or holds one (your name with Experience and Education "
                          "headings) - a resume goes in attachments; if it is a work sample with an About page, the "
                          "audit checks that page against the master resume")
-        shown = list(dict.fromkeys(m.group(0) for m in LOCAL_PATH.finditer(words)))
-        visible = set(EMAIL_SEEN.findall(part["seen"])) | {m for link in links for m in EMAIL_SEEN.findall(link)}
-        paths = list(dict.fromkeys([m.group(0) for t in properties + links for m in LOCAL_PATH.finditer(t)]
-                                   + [m.group(0) for m in LOCAL_PATH.finditer(raw) if m.group(0) not in shown]))
-        mails = [m for m in dict.fromkeys([m for t in properties for m in EMAIL_SEEN.findall(t)]   # not react@18.2.0
-                                          + EMAIL_SEEN.findall(raw))
-                 if m not in visible and not NOT_A_MAIL.search(m)]   # what the page shows, placeholders, file names
-        if paths:
-            problems.append(f"{name}: a local path in its properties or links {paths[:3]} - clear the document "
-                            "properties, save its pictures again without their metadata, or export it again")
-        if mails:
-            problems.append(f"{name}: an e-mail address in its properties or comments {mails[:3]} - clear the "
-                            "document properties (author, last modified by) and comments, or export it again")
-        if part["embedded"]:
-            problems.append(f"{name} has files embedded in it {part['embedded'][:3]} - save it again without them"
-                            + (", or send it as a PDF" if part["pages"] is None else ""))
-        if shown:
-            notes.append(f"{name}: its text shows a local path {shown[:3]} - a printed page header or footer adds "
-                         "one; keep it only if it is meant to be there")
-        if part["comments"]:
-            notes.append(f"{name} has comments in it - they go along with the file; delete the ones not meant for "
-                         "the employer")
-        if part["changes"]:
-            notes.append(f"{name} has tracked changes - deleted text stays inside the file; accept or reject them first")
-        if part.get("unread"):
-            notes.append(f"{name}: its structure is too large to read every picture description - look at them yourself")
+        found, warned = unseen_parts(name, part)
+        problems, notes = problems + found, notes + warned
         if len(words.split()) < 30:
             notes.append(f"{name}: little text can be read in it - the check does not see words in pictures; "
                          "look at every page")
@@ -1056,18 +1954,56 @@ def check_extras(folder, app, files):
         shape = f"{pages} page{'s' if pages > 1 else ''}, " if pages else ""
         notes.append(f"also attached: {name} ({shape}{size}) - list it in the package; the audit reads it whole")
         texts.append((f"{EXTRA}{name}", f"{words}\n{rejoined(words)}" if pages else words))
-        texts.append((f"{EXTRA}{name} (properties and links)",       # each part on its own: no cut runs into the next
-                      "\n".join([*(TOOL_STRINGS.sub(" ", part) for part in properties + [raw]), *links])))
+        texts += unseen_texts(f"{EXTRA}{name}", part)
     if app.get("channel") == "gmail" and total > 25_000_000:
         notes.append(f"the files come to {total / 1_000_000:.0f} MB - Gmail sends more than 25 MB as a Drive link, "
                      "not as attachments; send fewer or smaller files")
     return problems, notes, texts
 
 
-def check_pdf(folder, pdf):
-    """Run the resume checker now; an old result says nothing about this file.
-    Returns (problems, warnings); warnings (long-dash dates, phrases copied from vacancy.md into
-    the resume) are shown to the user and the auditor, they do not block."""
+def signed_by_another(name, part, person):
+    """A note on the title and the author in the properties of a file, which a reader can open, when they do not name the person."""
+    said = []
+    for what, fields in (("title", r"^Title: (.+)$|<dc:title>([^<]+)</dc:title>"), ("author", r"^Author: (.+)$|<dc:creator>([^<]+)</dc:creator>")):
+        found = next((next(filter(None, m.groups())).strip() for text in part["properties"] for m in re.finditer(fields, text, re.M)), "")
+        if found and set(name_words(plain(person))) - set(name_words(plain(found))) and plain(found) not in ("(unspecified)", "(anonymous)", "untitled", "python-docx"):
+            said.append(f'the {what} "{one_line(found)[:100]}"')
+    return [f"{name}: its properties show {' and '.join(said)} - look whether an employer may see that"] if said else []
+
+
+def corrected_beside(folder, docx):
+    """Notes on a DOCX of the same resume that somebody has changed after the build: the PDF beside it goes out without that."""
+    from build_resume import state_of
+    try:
+        if not docx.is_file() or state_of(docx) != "changed":
+            return []
+        part = docx_parts(docx)
+        found, warned = docx_against_json(folder, docx, part)
+    except Broken:
+        return []
+    said = [f"{docx.name} says something in comments or tracked changes"] if part["comments"] or part["changes"] else []
+    said += [text for text in found + warned if " says " in text or " missing " in text]
+    return [f"the DOCX beside it was changed after the build, and only the PDF goes out: {said[0]}"] if said else []
+
+
+def damaged(docx):
+    """Whether a DOCX was cut short or has a broken part."""
+    from build_resume import state_of
+    return state_of(docx) == "damaged"
+
+
+def proven(pdf):
+    """Whether a PDF is byte for byte as the builder of this kit wrote it."""
+    from build_resume import state_of
+    return state_of(pdf) == "built"
+
+
+def check_pdf(folder, pdf, sent, older=False):
+    """Run the resume checker now; an old result says nothing about this file. sent: the PDF itself goes out, not a DOCX
+    beside it. older: than resume.json. That says nothing against a PDF with the builder's code, which was compared with the JSON as a
+    whole; one of a version before 2.19 is built again; in somebody's own can still stand what the JSON has lost since. Returns
+    (problems, warnings); warnings (long-dash dates, phrases copied from vacancy.md into the resume) are shown to the user and the
+    auditor, they do not block."""
     cmd = [sys.executable, "-B", str(CHECKER), str(pdf), "--resume", str(folder / "resume.json"), "--master",
            str(folder.parent.parent / "master-resume.json"), "--forbid", str(folder / "forbid.json"), "--json"]
     if (folder / "vacancy.md").is_file():
@@ -1077,8 +2013,22 @@ def check_pdf(folder, pdf):
     run = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     try:
         report = json.loads(run.stdout)
-        return ([f"{pdf.name}: {p}" for p in report["problems"]],
-                [f"{pdf.name}: {w}" if w.startswith("date") else w for w in report.get("warnings", [])])
+        problems, notes = [f"{pdf.name}: {p}" for p in report["problems"]], []
+        if sent and older and report.get("state") != "built":
+            if report.get("made_by_the_kit"):
+                problems.append(f"{pdf.name} is older than resume.json - build it again")
+            elif report.get("new_lines"):
+                problems.append(f"{pdf.name} says {quoted(report['new_lines'])}, and resume.json, which was changed after it, does not - take it out "
+                                "there; when it is meant to be there, save the PDF once more in that program")
+            else:
+                notes.append(f"resume.json was changed after {pdf.name} was saved - what it has lost since may still stand in the PDF: read it")
+        for text in report.get("warnings", []):
+            drawing = text.startswith(CANNOT_DRAW)
+            if drawing and not sent:              # the DOCX goes out, and it shows them right
+                continue
+            blocks = drawing and report.get("script_drawn_wrong")
+            (problems if blocks else notes).append(f"{pdf.name}: {text}" if drawing or text.startswith("date") else text)
+        return problems, notes
     except (ValueError, KeyError, TypeError):
         last = (run.stderr.strip() or "no output").splitlines()[-1]
         return [f"{pdf.name}: the resume checker failed ({last}) - use the kit's venv interpreter"], []
@@ -1220,6 +2170,113 @@ def remember_verdict(log, code, verdict):
         log.pop("no_go_codes", None)
 
 
+def stands_whole(address, text):
+    """Whether the text holds the address itself, not a longer one around it: jobs@contoso.example is neither in
+    hr-jobs@contoso.example nor in jobs@contoso.example.org. A new sentence right after it ("...example.Write us") and
+    the marks of Markdown are no part of it; in "Jobs@Contoso.Com.Au" the end is one."""
+    return any(not (re.search(r"\.[A-Z][a-z]*$", m[0]) and re.match(r"\.[A-Z][a-z]{1,3}\b", text[m.end():]))
+               for m in re.finditer(rf"(?<![A-Za-z0-9])(?<![A-Za-z0-9][_.+&'!#$%?^`{{}}~-])(?i:{re.escape(address)})"
+                                    r"(?!-?[A-Za-z0-9]|\.(?![A-Z][a-z]+\b)[A-Za-z0-9])", text))
+
+
+def names_company(name, text):
+    """Whether the text names the company in any of its spellings: accents, umlauts written out, "&" or "and", capitals.
+    In small letters only a name that is written so: "target" is a word. A name of two or three characters: as it
+    stands."""
+    signs = "|".join(sorted(JOINING, key=len, reverse=True))
+    for table in (LETTERS, UMLAUTS):
+        both = {**table, **{ord(chr(c).upper()): new.capitalize() for c, new in table.items()}, ord("ß"): "ss"}
+        mine, where = (unaccented(t.translate(both)) for t in (name, text))
+        words = re.findall(r"[^\W_]+|[&+]", mine)
+        joins = [0 < n < len(words) - 1 and (w in "&+" or w.casefold() in JOINING) for n, w in enumerate(words)]
+        # A sign that the name writes itself is its own, also glued in: "Contoso-andToys". Another one has to stand alone.
+        body = r"[\W_]{0,3}".join((rf"(?:[&+]|\b(?:{signs})\b" + (rf"|{re.escape(w)})" if w not in "&+" else ")")) if j else re.escape(w)
+                                  for w, j in zip(words, joins))
+        flags = 0 if len("".join(words)) <= 3 else re.I
+        for hit in re.finditer(rf"(?<!\w){body}(?!\w)", where, flags) if words else ():
+            one_word_there = len(words) > 1 and len(hit.group()) >= GLUED and hit.group().isalnum()          # "www.contosoandtoys.example"
+            if hit.group() != hit.group().lower() or mine == mine.lower() or one_word_there:
+                return True
+    return False
+
+
+BOARDS = re.compile(r"(?:^|\.)(?:linkedin\.com|indeed\.[a-z.]+|djinni\.co|dou\.ua)$", re.I)          # their own sites say nothing about who hires
+
+
+def sites_in(text):
+    """What the links and addresses of a text lead to, each in the form of an address: "x@careers.contoso.example" for a page there, and
+    "contoso" for the page of a company at a service that many employers use ("boards.ats.example/contoso/jobs/1")."""
+    out, text = [], text[:200_000].strip()
+    whole = re.sub(r"(?<![\w.@/:-])(?=(?:[\w-]{1,63}\.){1,9}[^\W\d_]{2,20}(?![\w-]))", "https://", text)          # "careers.contoso.example"
+    for host, *path in re.findall(r"(?i)\b(?:https?://|www\.)([\w-]+(?:\.[\w-]+)+)(?::\d+)?(?:/([\w%-]+))?(?:/([\w%-]+))?(?:/([\w%-]+))?", whole):
+        out += [] if BOARDS.search(host) else [f"x@{host}"]
+        at = next((n + 1 for n, part in enumerate(path[:2]) if part.casefold() in ("company", "companies", "c", "o", "cmp", "pages", "recruiting")), 0)
+        out += [unquote(part) for part in (path[:1] if at == 2 else []) + path[at:at + 1] if len(part) > 2]
+    return list(dict.fromkeys(out + [f"x@{mail.rsplit('@', 1)[1]}" for mail in MAIL_SEEN.findall(text)]))
+
+
+def on_a_site_of(name, text, company):
+    """The first page or address in a text that stands on a site of the employer `name`; "" when there is none. company: the vacancy's, as
+    for is_employer()."""
+    for site in sites_in(text):
+        if ADDRESS.fullmatch(site) and (is_employer(name, site, company) or is_employer(without_front(name), site, company)
+                                        or sign_in_domain(name, site) and not is_employer(company, site)):
+            return site.removeprefix("x@")
+        words = site.replace("-", " ")
+        if not ADDRESS.fullmatch(site) and site.casefold() not in DEPARTMENTS and len(company_key(name)) > 2 and (
+                same_name(name, words) or over_the_joint(words, name) and looks_like(name, words)):
+            return site
+    return ""
+
+
+def pieces_behind(text):
+    """The names behind the first one of a field: "Contoso" in "Northwind Recruiting (Contoso)" and "Product Designer at Contoso". Split in three
+    ways, for a name can hold one of the rarer signs and words itself: "Q by Contoso", "Q\u2022Contoso", "Q + Contoso"."""
+    text, out = html.unescape(text[:600]), []
+    for between in (r"[(),;|/@\[\]:]|\s(?:at|for|via|c/o|bei|f\u00fcr|chez|pour|en|\u0432|\u0443|\u0434\u043b\u044f)\s|\s[-\u2013\u2014]\s",
+                    r"[(),;|/@\[\]:\u00b7\u2022>\u2192\"\u00ab\u00bb\u201e\u201c\u201d]|\s(?:at|for|via|c/o|with|client|on behalf of|bei|f\u00fcr|im auftrag von|chez|pour|en"
+                    r"|\u0432|\u0443|\u0434\u043b\u044f)\s|\s[-\u2013\u2014]\s",
+                    r"[(),;|/@\[\]{}:=\n\u00b7\u2022\u2219\u25cf>\u2192\"\u00ab\u00bb\u201e\u201c\u201d\u201a]|(?<!\w)['\u2018\u2019]|['\u2018\u2019](?!\w)|['\u2019]s\b|\s\+\s|(?<=\w{3})\+(?=\w{3})"
+                    r"|\s(?:at|for|via|c/o|by|with|clients?|on behalf of|i\.\s?a\.|bei|f\u00fcr(?: die)?|im auftrag (?:von|der)|kunde|chez|pour|en|\u0432|\u0443|\u0434\u043b\u044f)\s"
+                    r"|\s[-\u2013\u2014\u2015](?:\s|(?=\w))"):
+        out += [part.strip(" _*") for part in re.split(between, text, flags=re.I)[1:] if part and len(part.strip(" _*")) > 1]
+    return list(dict.fromkeys(out))
+
+
+def from_the_posting(source, vacancy, recipient, running, groups):
+    """Notes on what the saved posting and the fields say about who gets the application: an address that does not stand in the
+    posting, and a name that must not get this - an agency passes an application on to its client."""
+    notes, body, company = [], norm(source), str(vacancy.get("company") or "")
+    fields = [("company field", company), ("job title", str(vacancy.get("title") or "")), ("recipient's field", str(recipient.get("name") or "")),
+              ("link of the vacancy", unquote(str(vacancy.get("url") or "")))]
+    address = recipient.get("address", "")
+    if body.strip() and EMAIL.fullmatch(address) and not stands_whole(address, body):
+        notes.append(f"{address} does not stand in the saved posting (vacancy.md) - compare it letter by letter with its "
+                     f"source: {recipient.get('source', '').strip() or 'none is given'}")
+    for name in running:
+        bare = norm(without_legal_form(name))
+        site = "" if same_name(name, company) else on_a_site_of(name, body, company)
+        if len(bare) > 1 and not same_name(name, company) and (names_company(bare, body) or site):
+            notes.append(f"the posting names {bare}{f' ({site})' if site and not names_company(bare, body) else ''}, the current employer - it may be "
+                         "where the application ends up: ask the user before anything goes out")
+            continue
+        first, *more = [w for w in re.findall(r"[^\W_]+", bare) if w.casefold() not in NOT_A_NAME] or [""]        # "Contoso" for "Contoso Europe"; and
+        if (more and len(first) >= GLUED_WHOLE and first[0].isupper() and not same_name(name, company)
+                and names_company(first, body) and not re.search(rf"(?<![\w.@#/-]){re.escape(first.lower())}(?![\w@/-]|\.\w)", body)):         # "digital" is a word, "#contoso" is none
+            notes.append(f'the posting names "{first}", which can be {bare}, the current employer - it may be where the application ends up: ask the user '
+                         "before anything goes out")
+    for part in dict.fromkeys(p for group, terms in groups.items() if group != "claim" for t in terms for p in bare_parts(t)):
+        if company and same_name(part, company):
+            notes.append(f"{company} is a name from the disclosure rules - stop and ask the user whether it may receive this")
+        elif forbidden(part, body):
+            notes.append(f"the posting names {part}, a name from the disclosure rules - if it is the client behind the "
+                         "posting, ask the user before anything goes out")
+        else:
+            notes += [f"the {label} names {part}, a name from the disclosure rules - if it is the client behind the vacancy, ask the user before "
+                      "anything goes out" for label, text in fields if forbidden(part, norm(text))][:1]
+    return notes
+
+
 def check(folder, app):
     """Return (problems, notes). Problems block approval and sending; notes are shown to the user."""
     problems, notes = [], []
@@ -1235,7 +2292,7 @@ def check(folder, app):
     address, sender = recipient.get("address", ""), app.get("from") or ""
     if channel == "gmail":
         if not EMAIL.fullmatch(address):
-            problems.append("recipient.address must be exactly one plain e-mail address")
+            problems.append('recipient.address must be exactly one plain e-mail address (one with other signs goes by the channel "manual")')
         if not EMAIL.fullmatch(sender):
             problems.append('"from" must be the Gmail address the message is sent from')
         if not (app.get("subject") or "").strip():
@@ -1248,12 +2305,65 @@ def check(folder, app):
     if channel == "linkedin-message" and not recipient.get("name", "").strip():
         problems.append("recipient.name is empty")
 
+    company = vacancy.get("company") or ""        # it can explain the recipient's domain, never the one the user sends from
+    person, running, near, short = recipient.get("name") or "", [], [], []
+
+    def goes_to(name):
+        return any(is_employer(name, n, where) for n, where in near)
+
+    def can_be(name):
+        """What a person has to look at, for a name that goes_to() lets pass; "" when there is nothing. The end of the sentence follows:
+        "..., the current employer - look whose it is"."""
+        bare, mails = norm(without_legal_form(name)), [n for n, _ in near if ADDRESS.fullmatch(n)]
+        if any(is_employer(x, n) or sign_in_domain(x, n) for x in (name, without_front(name)) for n in mails):
+            return f"the domain can also be read as {name}"
+        for n, _ in near + short:
+            if n not in mails and n != sender and looks_like(name, n):
+                return f"the name {n} is like {name}"
+        for n in (n for n in mails if n != sender):               # "contoso@jobs.ats.example": the service that many employers use
+            if any(is_employer(name, part) for part in re.split(r"[+._]", n.split("@")[0]) if len(part) > 2 and part not in DEPARTMENTS):
+                return f"the address {n} names {name}"
+        # Behind another company: "Northwind Recruiting (Contoso)", "Product Designer at Contoso".
+        for label, text in (("company field", company), ("job title", vacancy.get("title") or ""), ("recipient's field", person)):
+            if len(bare) > 1 and names_company(bare, norm(text)):
+                return f"the {label} names {bare}"
+            for piece in pieces_behind(text):     # an agency writes the short name: "Contoso" for "Contoso Europe GmbH"
+                if is_employer(name, piece) or looks_like(name, piece):
+                    return f'the {label} names "{piece}", which can be {name}'
+        for label, text in (("link of the vacancy", vacancy.get("url") or ""), ("source of the recipient", recipient.get("source") or ""),
+                            ("address of the recipient", "" if EMAIL.fullmatch(address) else address)):
+            site = on_a_site_of(name, text, company)
+            if site:
+                return f"the {label} leads to {site}, a site that can belong to {name}"
+        return ""
+
     try:
-        for employer, first in sorted(current_employers(folder)):
-            near = [vacancy.get("company"), recipient.get("name"), address, sender]
-            if any(is_employer(employer, n, first) for n in near if n):
-                problems.append(f"the current employer ({employer}) is the company, the recipient or the sender - "
-                                "stop and tell the user")
+        running, undated = employers(folder)
+        fields = names_and_addresses(person)
+        words = name_words(plain(next((part for part, mail in fields if not mail), "")))
+        if set(words) <= DEPARTMENTS and (len(words) < 2 or "".join(words) not in map(company_key, [*running, *undated])):
+            fields = [one for one in fields if one[1]]         # "HR" is nobody's name; a firm can be called "IT People"
+        person = " ".join(part for part, _ in fields)
+        short = [(part, company) for part, _ in fields if len(part) < 3]             # "Al" is somebody's name, and "Al Contoso" a company
+        near = [(part, "") for part, _ in names_and_addresses(company)] + [(part, company) for part, _ in fields if len(part) > 2]
+        near += [(part, where) for n, where in ((address, company), (sender, "")) for part, _ in names_and_addresses(n)]
+        near += [(f"x@{part}", where) for n, where in ((company, ""), (person, company), (address, company), (sender, "")) if not ADDRESS.fullmatch(n.strip())
+                 for rest in n[:600].split("@")[1:] for part in ["".join(re.split(r"[<>(),;\[\]]", rest.strip(" ()[]\t\n\u00a0"))[0].split())]
+                 if part.strip(".")]              # a space in an address: "jobs @ contoso.example", "jobs@careers. contoso.example"
+        near += [(part, where) for n, where in ((address, company), (sender, "")) if not ADDRESS.fullmatch(n.strip()) for rest in n[:600].split("@")[1:]
+                 for part in [re.split(r"[<>(),;\[\]|/\u00b7\u2022\n]|\s[-\u2013\u2014]\s", rest.strip())[0].strip()] if part and not re.search(r"\w\s?\.\w{2}", part)]       # "@Zorq / HR", "@ Contoso Inc."
+        for employer in sorted({company_key(name) for name in running if goes_to(name)}):
+            problems.append(f"the current employer ({employer}) is the company, the recipient or the sender - "
+                            "stop and tell the user")
+        for name in running:
+            seen = "" if goes_to(name) else can_be(name)
+            if seen:
+                notes.append(f"{seen}, the current employer - look whose it is")
+        for name in undated:
+            seen = "" if goes_to(name) else can_be(name)
+            if goes_to(name) or seen:
+                notes.append(f"{seen + ', and ' if seen else ''}master-resume.json gives no dates for the job at {name} that this check can read - ask "
+                             "the user whether they still work there; the current employer must never receive this")
     except Broken as exc:
         problems.append(str(exc))
 
@@ -1282,7 +2392,7 @@ def check(folder, app):
                 problems.append("message.md is not UTF-8")
             if not body.strip():
                 problems.append("message.md is empty")
-            elif company_key(vacancy.get("company")) not in company_key(body):
+            elif not named_in(vacancy.get("company"), body):
                 notes.append("message.md does not name the company - is it the right letter?")
             if MARKDOWN.search(body):
                 problems.append("message.md has a heading, a Subject: line or Markdown marks that would be sent as text")
@@ -1319,58 +2429,88 @@ def check(folder, app):
         if not resume.is_file():
             problems.append("resume.json is missing - the attachment cannot be checked")
             continue
-        if resume.stat().st_mtime > path.stat().st_mtime + 1:
-            problems.append(f"{name} is older than resume.json - rebuild it")
-        mine = company_key(vacancy.get("company"))
-        if mine not in ANONYMOUS and mine not in company_key(path.stem):
+        older = resume.stat().st_mtime > path.stat().st_mtime + 1
+        if company_key(vacancy.get("company")) not in ANONYMOUS and not named_in(vacancy.get("company"), path.stem):
             notes.append(f"{name} does not name {vacancy.get('company')} - is it the right resume?")
         texts.append(("attachment name", path.stem.replace("_", " ")))
-        pdf = path.with_suffix(".pdf")
+        pdf = path if path.suffix.lower() == ".pdf" else path.with_suffix(".pdf")          # X.PDF is not X.pdf on every disk
         if not pdf.is_file():
             problems.append(f"{name}: build the PDF of the same name too - the checker needs it")
         elif forbid.is_file():
-            found, warned = check_pdf(folder, pdf)
+            found, warned = check_pdf(folder, pdf, pdf == path, older)
             problems, notes = problems + found, notes + warned
-        if path.suffix.lower() == ".docx":
-            texts.append((name, docx_text(path)))
-            notes.append(f"{name}: only its words were checked - open it and look at it")
+        part = None
+        if path.suffix.lower() == ".docx" and damaged(path):
+            problems.append(f"{name} is damaged (a full disk, a broken copy) - save it once more in the program that made it, or build it again (the "
+                            "builder keeps this one beside it)")
+        elif path.suffix.lower() == ".docx":
+            part = docx_parts(path)
+            texts.append((name, f"{FIELD_SWITCH.sub(' ', docx_text(path))}\n{part['words']}"))
+            texts += [(f"{name}{IN_TEMPLATE}", part["template"])] if part["template"].strip() else []
+            found, warned = docx_against_json(folder, path, part, older)
+            problems, notes = problems + found, [*notes, *warned, f"{name}: its layout was not checked - open it and look at it"]
+        elif not proven(path):                    # it can carry what a file in extra_attachments can: properties, files, an earlier version
+            try:
+                part = file_parts(path)
+            except Broken as exc:
+                problems.append(str(exc))
+        if part:
+            found, warned = unseen_parts(name, part)
+            problems, notes = problems + found, notes + warned
+            texts += unseen_texts(name, part)
+        if path.suffix.lower() == ".pdf":
+            notes += corrected_beside(folder, path.with_suffix(".docx"))
+        data = read_json(resume)
+        data = data if isinstance(data, dict) else {}
+        if part:
+            notes += signed_by_another(name, part, str(data.get("name") or ""))
+        made_for = str(data["meta"].get("company") or "") if isinstance(data.get("meta"), dict) else ""
+        if made_for and company and not {company_key(made_for), company_key(company)} & ANONYMOUS and not same_name(made_for, company):
+            notes.append(f"resume.json was made for {made_for} (meta.company), and this application goes to {company} - is it the right resume?")
 
     found, warned, more = check_extras(folder, app, files)
     problems, notes, texts = problems + found, notes + warned, texts + more
 
+    named = set()                                 # {(a file, a term found in it)}
     for label, text in texts:
         flat = norm(text)
         compact = re.sub(r"[\W_]+", "", flat.casefold())
-        resume_file = label.lower().endswith(".docx") and not label.startswith(EXTRA)
+        claims = flat if "<" not in text or not label.endswith("(properties and links)") else norm(without_xmp_marks(text))
+        unseen = label.endswith(("(properties and links)", IN_BYTES))
+        resume_file = re.search(r"\.(?:docx|pdf)(?: \(properties and links\))?$", label, re.I) and not label.startswith(EXTRA)
         for group, terms in groups.items():
             hits = []
-            for entry in terms:
+            for entry in terms if group != "claim" or not label.endswith((IN_BYTES, IN_TEMPLATE)) else ():
                 for part in bare_parts(entry):
                     squeezed = re.sub(r"[\W_]+", "", norm(part).casefold())
-                    if part not in hits and (forbidden(part, flat) or
-                                             (group == "disclosure" and len(squeezed) >= 5 and re.search(r"\w[\s-]+\w", part)
+                    if part not in hits and (forbidden(part, claims if group == "claim" else flat) or
+                                             (group != "claim" and len(squeezed) >= 5 and re.search(r"\w[\s-]+\w", part)
                                               and squeezed in compact)):
                         hits.append(part)
+            file = label.removesuffix(IN_BYTES).removesuffix(" (properties and links)")
+            hits = [part for part in hits if not label.endswith(IN_BYTES) or (file, part) not in named]          # said once
+            named |= {(file, part) for part in hits}
             if hits and group == "claim" and not resume_file:
                 notes.append(f"{label}: names {hits}, which must not be claimed - fine only as an honest "
                              "\"no\" or as the vacancy's own title")
             elif hits:
-                where = context_of(hits[0], flat) if label.endswith("(properties and links)") else ""
-                problems.append(f"{label}: forbidden terms present: {hits}" + (f' - near "{where}"' if where else ""))
+                where = context_of(hits[0], flat) if unseen else ""
+                problems.append(f"{label}: forbidden terms present: {hits}" + (f' - near "{where}"' if where else "")
+                                + (" - print the file to a new PDF, or build it again with the kit" if label.endswith(IN_BYTES) else
+                                   " - copy its text into a new document, or send the PDF" if label.endswith(IN_TEMPLATE) else ""))
         marks = sorted({m.group(0) for m in PLACEHOLDER.finditer(flat)
                         if not (label == "subject" and re.search(r"\d", m.group(0)))})
-        if (marks and label not in ("attachment name", "recipient") and not resume_file
-                and not label.startswith(EXTRA)):  # a work sample may show code: <div>, {{ name }}, [x]
+        if (marks and label not in ("attachment name", "recipient") and not resume_file and not unseen
+                and not label.startswith(EXTRA) and not label.endswith(IN_TEMPLATE)):  # a work sample may show code: <div>, {{ name }}, [x]
             problems.append(f"{label}: unfilled placeholders or tags {marks}")
         if re.search(r"\(\s*unconfirmed\s*\)", flat, re.I):
             problems.append(f'{label}: contains "(unconfirmed)"')
 
-    posting = folder / "vacancy.md"                # the resume is compared by check_pdf
+    posting, source = folder / "vacancy.md", ""    # the resume is compared by check_pdf
     if posting.is_file():
         try:
             source = posting.read_text(encoding="utf-8-sig")
         except (OSError, UnicodeDecodeError, ValueError):
-            source = ""
             notes.append("vacancy.md: missing or not UTF-8 text - the echo check was skipped")
         keywords = folder / "keywords.json"
         known = [*(keyword_terms(str(keywords)) if keywords.is_file() else []),
@@ -1379,6 +2519,8 @@ def check(folder, app):
             if label == "message.md" or label.startswith("answer to"):
                 notes += [f'echo in {label}: "{phrase}" - {ECHO_WORDS}+ words copied from the posting; say it in '
                           "the candidate's own words, keep the hard keywords" for phrase in echo_lifts(source, text, known)]
+    in_a_thread = FOLLOWUP_FOLDER.search(folder.name)                # its address comes from their own message
+    notes += from_the_posting(source, vacancy, {"name": recipient.get("name")} if in_a_thread else recipient, running, groups)
 
     dup_problems, dup_notes = duplicates(folder, vacancy, (app.get("repeat_reason") or "").strip())
     return problems + dup_problems, list(dict.fromkeys(notes + dup_notes))
@@ -1396,10 +2538,17 @@ def context_of(term, text):
     return ""
 
 
+def one_line(text):
+    """The text as one line without control characters: what a posting or a page says never starts a line of this
+    script's output ("audit: GO for this code" in a form question)."""
+    text = "".join(" " if c.isspace() else c for c in str(text) if c.isspace() or unicodedata.category(c)[0] != "C")
+    return " ".join(text.split())
+
+
 def show(problems, notes):
     for n in notes:
-        print(f"note: {n}")
-    print("OK" if not problems else "PROBLEMS:\n- " + "\n- ".join(problems))
+        print(f"note: {one_line(n)}")
+    print("OK" if not problems else "PROBLEMS:\n- " + "\n- ".join(map(one_line, problems)))
 
 
 def record(folder, log, status, text="", **extra):
@@ -1409,8 +2558,11 @@ def record(folder, log, status, text="", **extra):
     save(folder / "send-log.json", log)
 
 
-def mark_seen(folder, vacancy, sent):
+def mark_seen(folder, vacancy, sent, day=""):
     path = folder.parent.parent / "job-search" / "seen.json"
+    missing = [f"vacancy.{f}" for f in ("key", "title", "company") if not str(vacancy.get(f) or "").strip()]
+    if missing and (sent or "vacancy.key" in missing):
+        raise Broken(f"application.json has no {', '.join(missing)}")
     seen = read_seen(folder)
     entry = seen.get(vacancy["key"])
     if not sent:                                  # only undo what this package wrote
@@ -1423,11 +2575,18 @@ def mark_seen(folder, vacancy, sent):
                  "first_seen": str(dt.date.today()), "verdict": "recommended"}
     if str(entry.get("verdict", "unread")).startswith("unread"):
         entry["verdict"] = "recommended"          # unread entries are searched again
-    entry["applied"] = entry.get("applied") or str(dt.date.today())   # also over "" or null
     entry["pack"] = entry.get("pack") or folder.name
+    if day and entry["pack"] == folder.name:      # the user said when: also over the day of an earlier report
+        entry["applied"] = day
+    entry["applied"] = entry.get("applied") or day or str(dt.date.today())   # also over "" or null
     seen[vacancy["key"]] = entry
     path.parent.mkdir(parents=True, exist_ok=True)
     save(path, seen)
+
+
+def cell(text):
+    """One cell of a line of list_all(): its own " | " would begin the next one."""
+    return re.sub(r"\s\|(?=\s|$)|^\|(?=\s)", " /", one_line(text))
 
 
 def list_all(root):
@@ -1440,19 +2599,35 @@ def list_all(root):
             app = read_app(folder) if (folder / "application.json").exists() else None
             log = read_log(folder)
         except Broken as exc:
-            print(f"{folder.name} | BROKEN: {exc}")
+            print(f"{folder.name} | BROKEN: {one_line(exc)}")
             continue
         last = (log["history"] or [{}])[-1]
         if app is None and not (folder / "send-log.json").exists():
             print(f"{folder.name} | no send log - not sent through this kit; ask the user")
             continue
         if app is None:
-            print(f"{folder.name} | {log['status']} | application.json is missing | {last.get('at', '-')} | "
-                  f"{last.get('evidence', '')}")
+            print(f"{folder.name} | {log['status']} | application.json is missing | {cell(last.get('at', '-'))} | "
+                  f"{one_line(last.get('evidence', ''))}")
             continue
         v = app.get("vacancy") or {}
-        print(" | ".join(str(x) for x in (folder.name, log["status"], v.get("title"), v.get("company"), v.get("key"),
-                                          app.get("channel"), last.get("at", "-"), last.get("evidence", ""))))
+        cells = [cell(x) for x in (folder.name, log["status"], v.get("title"), v.get("company"), v.get("key"),
+                                   app.get("channel"), last.get("at", "-"))]
+        print(" | ".join([*cells, one_line(last.get("evidence", ""))]))      # the last one may hold a "|"
+
+
+def sent_on(args):
+    """--sent-on as a day, "" without it; refused when it cannot be the day of a send."""
+    if not args.sent_on:
+        return ""
+    if args.status != "sent":
+        sys.exit("refused: --sent-on goes with --status sent only")
+    try:
+        day = dt.datetime.strptime(args.sent_on, "%Y-%m-%d").date()
+    except ValueError:
+        sys.exit(f"refused: --sent-on must be a day like {dt.date.today()}, not {args.sent_on!r}")
+    if not dt.timedelta(0) <= dt.date.today() - day <= dt.timedelta(days=366):
+        sys.exit(f"refused: --sent-on {day} is in the future or more than a year ago - ask the user for the day")
+    return str(day)
 
 
 def run(args):
@@ -1490,15 +2665,16 @@ def run(args):
                          "--evidence <why>, after check, the package shown and the user's yes to hand it over")
             if args.status not in FINISH_FROM[status]:
                 sys.exit(f"refused: status is {status}; {args.status} is not possible from there")
-            record(folder, log, args.status, args.evidence)
-            print(f"recorded: {args.status}")
+            day = sent_on(args)
+            record(folder, log, args.status, args.evidence, **({"sent_on": day} if day else {}))
+            print(f"recorded: {args.status}" + (f", sent on {day}" if day else ""))
             if args.status in ("sent", "failed"):
                 try:
                     if args.status == "sent" or not (app.get("repeat_reason") or "").strip():
-                        mark_seen(folder, app.get("vacancy") or {}, args.status == "sent")
-                except (Broken, OSError, KeyError) as exc:
+                        mark_seen(folder, app.get("vacancy") or {}, args.status == "sent", day)
+                except (Broken, OSError) as exc:
                     sys.exit(f"{args.status} IS recorded, but seen.json was not updated ({exc}). Do not send "
-                             "again; fix seen.json and run the same finish command once more")
+                             "again; fix that file and run the same finish command once more")
             return
 
         if args.cmd == "handoff" and status == "sending":
@@ -1587,7 +2763,7 @@ def run(args):
         confirm(folder, full)
         record(folder, log, "sending", channel=app["channel"])
         for n in notes:
-            print(f"note: {n}")
+            print(f"note: {one_line(n)}")
         print("OK - press the final button once")
 
 
@@ -1604,6 +2780,8 @@ def main():
             p.add_argument("--verdict", required=True, choices=VERDICTS)
         if name == "finish":
             p.add_argument("--status", required=True, choices=STATUSES[3:])   # handed-off: refused, see handoff
+            p.add_argument("--sent-on", metavar="YYYY-MM-DD", help="with --status sent: the day the user sent it, when it "
+                                                                   "was not today")
         if name in ("finish", "handoff"):
             p.add_argument("--evidence", required=True, help="what was seen on the site, or why it is handed "
                                                              "off, without quotation marks")
@@ -1612,7 +2790,7 @@ def main():
     try:
         list_all(Path(args.project).resolve() / "career" / "applications") if args.cmd == "list" else run(args)
     except (Broken, OSError) as exc:
-        sys.exit(f"refused: {exc}")
+        sys.exit(f"refused: {one_line(exc)}")
 
 
 if __name__ == "__main__":

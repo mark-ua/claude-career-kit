@@ -6,7 +6,7 @@
           {
             "type": "command",
             "timeout": 10,
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/skills/career-kit-share/scripts/kit_freshness.py\" || py -3 \"$CLAUDE_PROJECT_DIR/.claude/skills/career-kit-share/scripts/kit_freshness.py\""
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/skills/career-kit-share/scripts/kit_freshness.py\"; [ -n \"$KIT_FRESHNESS_DEBUG\" ] || exec 2>/dev/null; [ -f \"$f\" ] && { python3 \"$f\" || py -3 \"$f\"; }; exit 0"
           }
         ]
       }
@@ -18,7 +18,7 @@
           {
             "type": "command",
             "timeout": 10,
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/skills/career-kit-share/scripts/kit_freshness.py\" || py -3 \"$CLAUDE_PROJECT_DIR/.claude/skills/career-kit-share/scripts/kit_freshness.py\""
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/skills/career-kit-share/scripts/kit_freshness.py\"; [ -n \"$KIT_FRESHNESS_DEBUG\" ] || exec 2>/dev/null; [ -f \"$f\" ] && { python3 \"$f\" || py -3 \"$f\"; }; exit 0"
           }
         ]
       }

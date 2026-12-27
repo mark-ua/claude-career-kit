@@ -40,7 +40,7 @@ brackets when the two languages differ.
 
 <HH:MM>-<HH:MM> (<zone>) · <length> min · <Zoom / Teams / Meet / phone> · language: <...>
 Interviewers: <name, role> (as introduced in the call or as the user says; "(?)" when unsure)
-Recording: interviews/<folder>/transcript.md (or: none - not recorded, notes from memory)
+Recording: interviews/<folder>/transcript.md, the one that these notes follow (or: none - not recorded, notes from memory)
 Consent: <who agreed to the recording, and when>, as the user said
 
 ## How it went

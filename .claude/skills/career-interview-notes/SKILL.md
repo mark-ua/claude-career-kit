@@ -34,7 +34,8 @@ for practice. Reading or coaching happens before or after, never during.
   delete what was recorded. The notes file says who agreed and when, as the user told it.
 - **Recorded and transcribed here.** The recording, the transcript and the notes live in
   `career/`; speech recognition runs on this machine (whisper.cpp), and this skill uploads
-  and sends nothing. As with all `career/` files, the AI agent reads the transcript while it
+  and sends nothing. While whisper works, a copy of the speech
+  lies in the system's temp folder; it is removed when the run ends or is stopped. As with all `career/` files, the AI agent reads the transcript while it
   works, and a kit folder in a cloud-synced place (iCloud Drive, OneDrive, Dropbox, a synced
   Documents folder) copies the recordings to that cloud: mention this once before the first
   recording. Audio is large (about 230 MB per hour for both tracks): after the notes are
@@ -52,6 +53,19 @@ for practice. Reading or coaching happens before or after, never during.
   call with the meeting tool, OBS or a phone and gives the file to `transcribe.py --mixed`
   (no speaker labels then).
 
+Give every recording its own folder. A second run on a recording replaces its transcript only
+while nobody has touched it. A transcript that somebody corrected, that is from another
+recording or from a version before 2.19 (it does not say which), or a file of the same name
+that the script did not write is never written over: the run stops before whisper starts. Give
+it `--out <new folder>` then, tell the user where the old text is, and take over from it what
+they corrected; never delete or move it for the run. When somebody saves the old text after the
+start, or it cannot be replaced, a `note:` says so and the new transcript goes into a folder of
+its own: the line `written:` names it. An `error:` line with a file whose name begins with a
+dot: that file is the old transcript, with the user's correction when the line says so - tell
+them, and give it its name back when no file has that name; otherwise show them both.
+`--language` takes a language code, not a country's: Ukrainian is `uk`, Czech `cs`. A `note:`
+about half a letter: read the word at the `�` from its context.
+
 ## Setup - once, days before the first interview
 
 Not on the interview day: permissions and a model download take a few minutes and a calm
@@ -61,7 +75,7 @@ head. From the project root:
    It compiles the recorder (needs the Command Line Tools: `xcode-select --install`, or
    Xcode) into `~/.cache/career-kit/bin`, and reports whether `whisper-cli` and a model are
    there. The cache folder is used so that a synced Documents folder does not get binaries
-   and models; `CAREER_KIT_CACHE` moves it.
+   and models; `CAREER_KIT_CACHE` moves it (an empty value counts as not set).
 2. **whisper.cpp:** `brew install whisper.cpp` (or a build from
    https://github.com/ggml-org/whisper.cpp). Ask before installing.
 3. **A model** into `~/.cache/career-kit/whisper/`. Recommend
@@ -133,7 +147,10 @@ head. From the project root:
    transcript's times after the sleep are early by as much; say so. A `warning:` line means
    that a track is much shorter than the call (part of its audio did not arrive: the Mac
    slept, or the sound device changed): say so and name the track. A short dropout is
-   filled with silence (`gap_frames_filled` of a track in `meta.json`). If the recorder was
+   filled with silence (`gap_frames_filled` of a track in `meta.json`). When a file cannot be written any
+   further (the disk is full), the recorder stops by itself, closes both files and names the
+   reason (`error` in `meta.json`, a `warning:` line of `status` and `stop`): tell the user at
+   once that the rest of the call is not recorded. If the recorder was
    killed or the Mac shut down there is no `meta.json`; the audio that reached the disk is
    still in `mic.wav` and `system.wav`, `transcribe.py` reads it, and the notes say that
    the end of the call may be missing.
@@ -144,7 +161,7 @@ head. From the project root:
    less so for calls that switch mid-way - then `--language` for the main one, and the notes say
    where the other language was. The transcript lands in `transcript.md` (one line per
    utterance, `Me` / `Interviewer`, timestamps) and `transcript.json`.
-3. Read `transcript.md` end to end. Check the speakers: if "Me" lines carry the
+3. Read the `transcript.md` that the line `written:` names end to end. Check the speakers: if "Me" lines carry the
    interviewer's words (speakers were on), write in the notes header that the tracks are not
    clean and attribute speakers from context. If the audio was very short or silent, say so
    rather than writing notes from nothing.
@@ -234,7 +251,7 @@ Windows only `transcribe.py` is used: `py -3`, or `career/.venv/Scripts/python.e
 | `... recorder.py command --out <folder> [--mic <uid>]` | print the start line for a terminal |
 | `... recorder.py status --out <folder>` | running? elapsed, peak levels |
 | `... recorder.py stop --out <folder>` | stop, close the files, print the length |
-| `... transcribe.py <folder> [--language auto] [--model <path>]` | transcript with speakers from mic.wav + system.wav |
+| `... transcribe.py <folder> [--out <new folder>] [--language auto] [--model <path>]` | transcript with speakers from mic.wav + system.wav |
 | `... transcribe.py --mixed <file> --out <folder>` | transcript of one mixed file |
 
 Exit code 0 is fine; 1 means something is missing or failed and the message says what to do.

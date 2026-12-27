@@ -53,10 +53,10 @@ itself is written in English.
      refuses a file halfway, every file in the folder is still whole: fix the cause and
      run the same export again. Add `--out` to get a zip as well.
    - `--project <root>` (default: current directory)
-   - `--extra-term "<text>"` (repeatable) - extra terms for this run. The names of
+   - `--extra-term '<text>'` (repeatable) - extra terms for this run. The names of
      people reviewed with `career-profile-review` are taken from `career/reviews/`
      automatically; use this for anyone else.
-   - `--allow "<term>"` (repeatable) - skip one term, see step 2; `--allow phone` turns
+   - `--allow '<term>'` (repeatable) - skip one term, see step 2; `--allow phone` turns
      the phone-number check off
    - `--allow-empty-terms` - only when `career/` holds no personal data yet
    - `--mark-reviewed` - record the export as read through, see step 3
@@ -68,12 +68,16 @@ itself is written in English.
      `AGENTS.md` or `CLAUDE.md` it never shipped, stop the export before anything is written.
 
    The script blocks the export and writes nothing when it finds a private term in a
-   file's text or in a file name, a file of an unknown type, a file that is not
+   file's text or in a file name, a file of an unknown type, a file named like a copy that a program made
+   (`notes copy.md`, `notes 2.md`), a file that is not
    UTF-8 (UTF-16 included), a `.json` file that is not valid JSON, a symlink, a
    `career/` folder that is set up only halfway (a missing file or no "Export check
-   terms" section), a line under "Export check terms" that is not a list item, an
+   terms" section), a line under "Export check terms" that is not a list item, a second section of that name, an
    incomplete `kit.json`, a `.gitignore` in the `--to-dir` folder that cannot be read
-   as UTF-8, or no private terms to check against.
+   as UTF-8, or no private terms to check against. Caches, backups and everything whose
+   name starts with a dot are left out and listed after `not shipped (junk)`. Lines of "Export
+   check terms" that the report names by number hold two terms or a note in another form:
+   rewrite them as `- term  # note`, one term per line.
 
 2. **If the export is blocked**, do not work around it.
    - Leak hit: open the file, replace the personal detail with a neutral example (or
@@ -88,12 +92,14 @@ itself is written in English.
      repaired. The check itself is never removed or weakened.
    - False positive (a common word that equals a private term, or a phrase the script
      took from an employer's name before its number: "Design Studio" from "Design Studio
-     5"): tell the user which term matched and where, and rerun with `--allow "<term>"`
-     only on their say-so.
-     Never allow a person's name or e-mail. An employer, school or client may be
-     allowed only when its name is a word the kit itself needs (an employer called
-     "LinkedIn", say); the GitHub handle a kit is published under may stay in the
-     README and LICENSE. The site of a profile link is a term too: the domain of a public
+     5"; or one word of a listed name, "Sons" of "Contoso and Sons"): tell the user which
+     term matched and where, and rerun with `--allow '<term>'` only on their say-so.
+     Never allow a person's name or e-mail, with one exception: a part of the owner's name
+     that is an ordinary word too (Page, Long, Green), or a first name that the kit's own
+     examples use (Alex or Michael), when every place shown is that word in the kit's own
+     text and none is the person. An employer, school or client may be allowed
+     only when its name is a word the kit itself needs (an employer called "LinkedIn",
+     say); the GitHub handle a kit is published under may stay in the README and LICENSE. The site of a profile link is a term too: the domain of a public
      service that only hosts the owner's page (a job board the kit names, say) may be
      allowed, the owner's own domain never. `--allow` covers every file: the script
      prints where the term was found, so make sure that these are the only places.

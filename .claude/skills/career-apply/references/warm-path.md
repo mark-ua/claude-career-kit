@@ -39,7 +39,7 @@ the strong band still goes out when they want it.
    filtered by "Current company" ([LinkedIn Help](https://www.linkedin.com/help/linkedin/answer/53657)),
    are those whose profile names that company now. They tell you the names they choose.
 2. **Their contacts file**, when `career/network/Connections.csv` exists ("The contacts
-   file" below): `contacts.py match --company "<company>"` for each pick. Say whom it found
+   file" below): `contacts.py match --company '<company>'` (single quotes: the name comes from a page) for each pick. Say whom it found
    - name, position, since when they are connected - and nothing when it found nobody. A
    `similar name` line is a company of the file with a longer or shorter name, and how many
    people stand under it: nobody is printed, because it may be another employer. Ask the
@@ -87,8 +87,10 @@ LinkedIn's archive stays out of `career/`.
   "nobody", and ask the user (point 1).
 - "Company" is where the person works now. A second column for that ("Current company") is
   refused, because nobody can say which of the two holds today; an earlier employer goes into
-  a column called "Former employer". A column in other words ("New job", "Now at") is the
-  user's own: the script does not look at it.
+  a column called "Former employer". A column in other words ("New job", "Now at") is not read,
+  and a `note:` names it - by its number when its label holds more than such words, which may be
+  somebody's name: ask the user whether it holds where people work today; if so, that
+  column is called "Company" and the other one "Former employer".
 - The file holds one table under one header, and only notes above it. More rows go in
   with the columns of that header, in the same order: a row that reads like another
   header stops the reading, and a second list without a header, or under one whose labels
@@ -156,7 +158,8 @@ do not, the same text to several people of one company at once.
 - **The contact takes the files**: the package has channel `manual`, the contact as
   recipient (source: named by the user). Show it, audit it and hand it over (stage 5,
   "Hand-off"); the user sends the files to the contact. When the user says that it went:
-  `finish --status sent --evidence "user reported"`.
+  `finish --status sent --evidence "user reported"`, with `--sent-on <YYYY-MM-DD>` when that
+  was not today.
 - **Record it**, once the user says that the application went through the person - knowing
   somebody at the company is not yet a referral. In `progress.md`: the date, who passed it on
   (as the user wants the name kept) and which file they got. In the vacancy's `seen.json`

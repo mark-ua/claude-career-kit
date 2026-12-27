@@ -430,7 +430,8 @@ class KeysWithKitHistory(RoundCase):
         names = ["North\twind", "North　wind", "North  wind", "‏Northwind", "North﻿wind",
                  "North‍wind", "North\ud83dwind", "North\x7fwind"]
         self.fixtures = base.ashby()
-        boards = [{"name": name, "system": "ashby", "slug": "northwind"} for name in names]
+        # the number tells the cards apart: since 2.19 the cards file holds the cleaned keys, which are alike without it
+        boards = [{"name": f"{name} {n}", "system": "ashby", "slug": "northwind"} for n, name in enumerate(names)]
         (self.tmp / "boards.json").write_text(json.dumps(boards), encoding="utf-8")
         output = self.ok("--boards", self.tmp / "boards.json", "--no-feeds", "--no-state", "--cards", self.cards_file)
         self.assertNotIn("HISTORY FAILED", output)

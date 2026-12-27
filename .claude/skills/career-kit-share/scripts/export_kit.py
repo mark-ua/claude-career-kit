@@ -10,13 +10,16 @@ career/candidate.md). It cannot recognise a personal fact that was paraphrased i
 It fails closed. Nothing is written when:
   * a private term appears in a file's text or in a file/folder name - also when it is
     written with %20, an HTML entity or an escaped line break in a JSON string;
-  * a file is not a known text type and is not listed in kit.json "binary_files";
+  * a file is not a known text type and is not listed in kit.json "binary_files", or has the name
+    of a copy that a program made ("notes copy.md", "notes 2.md", "notes (1).md");
   * a text file is not valid UTF-8 or holds NUL bytes (UTF-16), a .json file is not valid
     JSON, or a path is a symlink;
   * career/ is set up only halfway (candidate.md or master-resume.json missing or unreadable),
     or a line under "Export check terms" is not a list item and so cannot be used;
   * kit.json is incomplete, or the target folder's .gitignore cannot be read;
   * no private terms could be collected (unless --allow-empty-terms).
+What stands in a skill folder but is no part of a skill is left out and listed: caches, backups and
+every file or folder whose name starts with a dot.
 
 Usage (from the project root; use `py -3` instead of `python3` on Windows):
     python3 .claude/skills/career-kit-share/scripts/export_kit.py
@@ -56,6 +59,7 @@ ones that are missing, out of date, retired or not the kit's.
 import argparse
 import atexit
 import datetime as dt
+import difflib
 import hashlib
 import html
 import json
@@ -79,13 +83,17 @@ for _stream in (sys.stdout, sys.stderr):          # Windows consoles are often c
 TEXT_SUFFIXES = {".md", ".txt", ".json", ".py", ".yaml", ".yml", ".swift"}
 JUNK_NAMES = {".DS_Store", "Thumbs.db", "desktop.ini", "__pycache__", ".venv", "node_modules"}
 JUNK_SUFFIXES = {".pyc", ".bak", ".orig", ".tmp", ".swp"}
+COPY_NAME = re.compile(                           # "notes copy", "notes 2", "notes (1)", "notes (conflicted copy ...)"
+    r"\s\d{1,3}$|\(\d{1,3}\)$|[\s(](?:copy|copie|kopie|kopia|copia|cópia|копия|копія)(?:\s\d{1,3})?\)?$"
+    r"|\([^()]*(?:conflict|конфл)[^()]*\)|\.sync-conflict-|^(?:copy (?:\(\d+\) )?of|kopie von|копия|копія)\s"
+    r"|-(?-i:DESKTOP|LAPTOP)-(?-i:[A-Z0-9]{7,8})$", re.I)
 SKIP_DIR_SUFFIX = "-workspace"                    # skill-creator eval workspaces
 FILE_MANAGER_CACHES = {".DS_Store", "Thumbs.db"}  # what Finder and Explorer leave in a folder they showed
 SKILL_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 ALNUM = r"[^\W_]"
-EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+EMAIL = re.compile(r"(?<![\w.+'&-])[.+'&-]*(\w[\w.+'&-]*@[\w-]+(?:\.[\w-]+)+)")          # findall(): without a quote in front
 HANDLE = re.compile(r"(?<![\w.@/])@([A-Za-z0-9_][A-Za-z0-9_.]{2,})")   # @name, not an e-mail
-PHONE = re.compile(r"\+?\d[\d\s().-]{5,}\d")
+PHONE = re.compile(r"\+?\d[-\u2010-\u2015\u2212\d\s().]{5,}\d")          # with every hyphen and dash that an editor writes
 URLISH = re.compile(r"(https?://)?(www\.)?[\w-]+(\.[\w-]+)*\.[a-z]{2,}(/\S*)?", re.I)
 URL_IN_TEXT = re.compile(r"(?<![\w/.@-])(?:https?://)?(?:www\.)?[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}"
                          r"(?:/[^\s<>()\[\]`\"'*|]*)?", re.I)       # a link standing on its own, not a path's tail
@@ -100,7 +108,7 @@ HANDLE_FIRST = {"github.com", "gitlab.com", "behance.net", "dribbble.com", "medi
                 "twitter.com", "facebook.com", "instagram.com", "youtube.com",
                 "dev.to", "linktr.ee", "about.me", "calendly.com"}               # <site>/<handle>/...
 LEGAL = re.compile(r"(inc|llc|llp|lp|ltd|gmbh|corp|corporation|co|limited|s\.?a|ag|b\.?v|n\.?v|plc|ab|oy|oyj|aps|as"
-                   r"|srl|sarl|sas|pty|pvt|pte|kft|zrt|uab|sia|o[uü]|d\.?o\.?o|kg|sl|spa|sro|bhd|kk"
+                   r"|srl|sarl|sas|pty|pvt|pte|kft|zrt|uab|sia|o[uü]|d\.?o\.?o|kg|og|ohg|sl|spa|sro|bhd|kk"
                    r"|(?:pr?|o|c)?jsc|тов|ооо|тоо|ао|пао)\.?", re.I)   # the forms of check_resume.py's LEGAL_AFTER, and more
 LEGAL_FIRST = re.compile(r"(llc|llp|ltd|inc|gmbh|plc|(?:pr?|o|c)?jsc"
                          r"|тов|тзов|ооо|тоо|фоп|прат|пат|зат|ат|пп|чп|ао|пао|ип)\.?", re.I)
@@ -108,6 +116,24 @@ QUOTES = " ,;:&«»\"“”„‟'‘’‚"                               # aro
 LEGAL_WORDS = re.compile(r"(?<![^\W_])(?:sp\.?\s*z\.?\s*o\.?\s*o|s\.\s?r\.\s?o|s\.\s?[aà]\.?\s?r\.\s?l|s\.\s?p\.\s?a)"
                          r"(?![^\W_])\.?", re.I)                               # "Sp. z o.o.", "s.r.o."
 CONFUSABLE = str.maketrans("аеорсухіјѕ", "aeopcyxijs")   # Cyrillic letters that look Latin
+DASH = "-\u2010\u2011\u2012\u2013\u2014\u2015\u2212"        # every hyphen and dash a keyboard or an editor writes
+BRACKETED = re.compile(r"[(\[{]([^()\[\]{}]*)[)\]}]")
+NAME_BREAK = re.compile(rf"[,;:|/#\u2022\u00b7]|\s[{DASH}]+\s?|[{DASH}]+\s|[\u2014\u2015]")   # a headline follows
+NAME_TITLE = re.compile(r"(mr|mrs|ms|mx|miss|dr|prof|s[i]r|пан|пані|д-р)\.?", re.I)
+NAME_LEAD = re.compile(r"\b(?:n[ée]e?|born|formerly|previously|maiden name|aka|a\.k\.a\.?|geb(?:orene?|\.)?"
+                       r"|known as|goes by|урожд\w*\.?|уродж\w*\.?|дев\w*\.?|раніше|ранее)(?=[\s:])[\s:]*", re.I)
+PRONOUN = re.compile(r"(s?h[e]|h[e]rs?|h(?:im|is)|they|them|theirs?|any|all|pronouns|elle|вона|його|она|него)", re.I)
+PARTICLES = {"al", "el", "be" "n", "bin", "ibn", "abu", "bar", "von", "va" "n", "der", "den", "de", "la", "le", "le" "s", "du",
+             "di", "da", "do", "do" "s", "da" "s", "del", "della", "san", "st", "ter", "ten"}
+SURNAME_END = re.compile(r"(?:enko|chuk|czuk|czyk|sk(?:y|yi|yy|iy|ij|i|a|aya|aia)|[wn]ick[ai]|wicz|shvili|adze|escu"
+                         r"|opoulos|[oe]v|[oe]va|енко|чук|щук|ськ(?:ий|а)|цьк(?:ий|а)|ск(?:ий|ая)|[оеєё]в|[оеє]ва"
+                         r"|швілі|швили|дзе)$")
+FIRST_NAMES_LIKE_IT = {"люб", "liub", "lyub", "ljub", "ge" "ne", "m" "ae"}     # without "-ов", "-ov", "-va": see KIT_WORDS
+PATRONYMIC = re.compile(r"(?:[оеє]вич|ьич|[іїо]вна|евна|ична|[eoy]vych|[eo]vich|[io]vna|evna)$")
+SIGNS = rf"\s+[{DASH}]+\s*|[{DASH}]+\s+|[\u2013\u2014\u2015]+|:(?!//)\s*|[\u2022\u00b7|]|\s[@>\u2192]\s"
+UNIT_SIGN = re.compile(SIGNS)                     # "Acme - Bergen office", "Acme: design team"
+NOTE_SIGN = re.compile(r"\s*[-=]+>\s*|\s=\s|#+(?!\d)|(?<!:)//+|\s/\s*|/\s"
+                       r"|\s(?:and|or|und|oder|et|y|и|й|і|та|або|или|&|\+)\s|" + SIGNS, re.I)
 TERMS_HEADING = re.compile(r"^#{2,3}\s*(export[- ]check terms|private terms)\b.*$", re.I | re.M)
 DEFAULT_ROOT_FILES = {"README.md": "career-kit-share/assets/README.md"}
 GITIGNORE = """# Personal data - never commit or share
@@ -144,6 +170,59 @@ def collapse(text):
     return re.sub(r"\s+", " ", fold(text))
 
 
+# Words that say what a name is, or how someone worked, and name nobody: "Freelance - ...", "Client: ...".
+GENERAL = {token for word in """
+    a an and any as at by client clients code codename company confidential consultant consulting contract contractor
+    current customer department do don e email employed employer ex for former freelance freelancer freelancing full
+    handle hybrid i in independent intern internship is it job label last login mail maiden me mention my name named
+    names nda never nickname not note of old on online onsite only or other our part people person phone previous
+    private project real remote role school secret self site spelling surname t team temporary term the time to
+    username various volunteer website work cyrillic latin
+    клієнт клієнти замовник проєкт проект ім'я прізвище псевдонім нік фриланс клиент клиенты заказчик имя фамилия
+    псевдоним ник никнейм
+    """.split() for token in re.findall(ALNUM + "+", fold(word))}
+
+
+# Names, places and words of a headline that stand in the kit's own text. As a part beside the surname ("(Alex)",
+# "(Open To Work)") they would stop every export, so the report names them instead. Add no word that the kit does not
+# hold elsewhere: it would stop the people whose surname it is. So examples use invented names, never a real surname,
+# and a short word of this file that is a surname too (a particle, a pronoun) is written in two pieces.
+# The 0 between them: "Eve" beside "Grant" would be the whole name of a person who has it.
+KIT_NAMES = {fold(word) for word in """
+    ada 0 al 0 alex 0 ann 0 april 0 aria 0 art 0 austin 0 chip 0 claude 0 dale 0 del 0 don 0 ed 0 eve 0 grant 0 jan
+    0 jane 0 john 0 jun 0 june 0 kit 0 len 0 mac 0 major 0 mark 0 mar 0 max 0 may 0 michael 0 min 0 neil 0 norm 0
+    omar 0 otto 0 page 0 pat 0 ravi 0 rich 0 robert 0 sal 0 sam 0 tom 0 trey 0 val 0 vera 0 will 0 win 0 zoe 0 green
+    0 white
+    """.split() if word != "0"}
+KIT_WORDS = KIT_NAMES | {fold(word) for word in """
+    amsterdam asia australia austria barcelona berlin bulgaria canada china croatia czechia denmark dublin estonia
+    europe france germany greece ireland italy japan latvia lisbon lithuania london madrid malta munich
+    netherlands norway paris poland portugal romania singapore slovakia spain sweden switzerland tokyo toronto
+    ukraine vienna
+    architect author available designer developer engineer founder head hiring junior lead looking manager mentor
+    official open owner partner planner product recruiter relocation remote senior speaker verified
+    """.split()}
+TO_LATIN = str.maketrans({cyrillic: latin for cyrillic, latin in zip(
+    "абвгґдеєёжзиіїйклмнопрстуўфхцчшщъыьэюя",
+    "a b v h g d e ye e zh z y i i i k l m n o p r s t u u f kh ts ch sh shch _ y _ e yu ya".split())})
+
+
+def is_general(text):
+    """True when the text holds nothing but such words, or no word at all."""
+    return all(token in GENERAL for token in re.findall(ALNUM + "+", fold(text)))
+
+
+def split_signs(pattern, text):
+    """The text split at the signs of pattern, but never inside a number ("17 - 19", "24:7")."""
+    parts, start = [], 0
+    for sign in pattern.finditer(text):
+        if text[:sign.start()].rstrip()[-1:].isdigit() and text[sign.end():].lstrip()[:1].isdigit():
+            continue
+        parts.append(text[start:sign.start()])
+        start = sign.end()
+    return [*parts, text[start:]]
+
+
 def is_junk(rel):
     return any(part in JUNK_NAMES or part.endswith(SKIP_DIR_SUFFIX) or part.startswith(("~$", "._"))
                or part.endswith("~") for part in rel.parts) or rel.suffix.lower() in JUNK_SUFFIXES
@@ -151,24 +230,144 @@ def is_junk(rel):
 
 # ---------------------------------------------------------------- private terms
 
-def name_terms(name):
-    """A person's name as written and without a suffix ("Jane Doe, PhD", "Jane Doe (she/her)"),
-    plus the surname and longer middle parts. A first name alone is too common to check."""
-    name = str(name or "").strip()
-    parts = re.split(r"\s*[,(|/]", name)[0].split()
-    while len(parts) > 1 and CREDENTIALS.fullmatch(parts[-1]):
-        parts.pop()
-    terms = {name, " ".join(parts)}
-    if len(parts) > 1:
-        terms.add(parts[-1])
-        terms.update(p for p in parts[1:-1] if len(p) >= 4)
+def looks_like_name(words):
+    """One to four capitalised words without a digit, such as "Alex" or "Jane de la Quxa" - not "she",
+    "PhD" or "open to work"."""
+    return 0 < len(words) <= 4 and all(
+        word[0].isalpha() and not re.search(r"[\d@+=]", word) and not CREDENTIALS.fullmatch(word)
+        and not PRONOUN.fullmatch(word) and (not word[0].islower() or (at and word.lower() in PARTICLES))
+        for at, word in enumerate(words))
+
+
+def surname_first(words):
+    """True when the spelling itself shows that the surname stands first: "QVORENKO Jane", a
+    patronymic at the end, an ending that only surnames have, a script that writes it first."""
+    if len(words) < 2:
+        return False
+    first, last = (unicodedata.normalize("NFC", w).strip(".") for w in (words[0], words[-1]))
+    end = [len(w) >= 5 and bool(SURNAME_END.search(w.lower())) and w.lower()[:-2] not in FIRST_NAMES_LIKE_IT
+           for w in (first, last)]
+    return ((len(first) >= 3 and first.isupper() and not "".join(words[1:]).isupper())
+            or (len(words) == 3 and bool(PATRONYMIC.search(last.lower())))
+            or (end[0] and not end[1]) or first[:1] >= "\u2e80")
+
+
+def surname_terms(surname, short):
+    """A surname and the parts of a hyphenated one. A part of two letters, a particle ("Al-") and a part
+    of three letters in a short name ("Min-Jun") would hit ordinary words; it goes into short instead."""
+    terms, parts = {surname}, re.split(rf"[{DASH}]", surname.strip(QUOTES + "."))
+    for part in parts if len(parts) > 1 else []:
+        if len(part) >= 4 or (len(part) == 3 and len(surname) >= 8 and part.lower() not in PARTICLES):
+            terms.add(part)
+        elif len(part) > 1 and part.lower() not in PARTICLES:
+            short.add(part)
     return terms
 
 
+def full_name_terms(words, short):
+    """One full name as a list of words: the whole, the surname, the longer middle parts."""
+    terms = {" ".join(words)}
+    if len(words) > 1:
+        terms |= surname_terms(words[-1], short)
+        for part in (part.strip(QUOTES) for part in words[1:-1]):
+            if len(part) >= 4:
+                terms |= {t for t in surname_terms(part, short) if len(t) >= 4}
+            elif len(part.strip(".")) > 1 and part.lower() not in PARTICLES:
+                short.add(part)                   # "Li" of "Qvilla Li Zqvar"
+        if surname_first(words):
+            terms |= surname_terms(words[0], short)
+    return terms
+
+
+def scripts_of(words):
+    """The alphabets of these words: {"LATIN"}, {"CYRILLIC"}."""
+    return {unicodedata.name(c, "").split(" ")[0] for c in "".join(words) if c.isalpha()}
+
+
+def same_person(words, head):
+    """True when these words can be the name in head again: they share a word with it, or one sounds like a
+    word of it, also in Cyrillic ("Zhqanna" and "Жканна"); a headline does not. Of another alphabet the script
+    cannot tell, so that is taken for the name."""
+    ours, theirs = ({fold(w.casefold().translate(TO_LATIN).replace("_", "")) for w in some} for some in (words, head))
+    if not head or ours & theirs:
+        return True
+    if not scripts_of(words) & scripts_of(head) and scripts_of(words + head) - {"LATIN", "CYRILLIC"}:
+        return True
+    return any(difflib.SequenceMatcher(None, a, b).ratio() >= 0.75
+               for a in ours for b in theirs if min(len(a), len(b)) > 2)
+
+
+def name_terms(name, short=None):
+    """A person's name as written and without a suffix ("Jane Doe, PhD", "Jane Doe (she/her)"),
+    plus the surname and longer middle parts. A first name alone is too common to check. A name in
+    brackets ("Jane (Qvetrenko) Doe": a former surname or another first name) counts as a middle part or,
+    when it is this person's full name, as a name of its own; "Doe, Jane" is read as "Jane Doe". A part that
+    is a word of the kit's own text (KIT_WORDS) or may be a headline goes into short, to be named as not checked -
+    but never a word of the plain name after the first one: "Green" of "Qvilla Green Zqvar" or of "QVILLA Green" may be
+    the surname, and so may "Alex" of "Qvorenko Alex" for all that a spelling can say. Only the user can tell (--allow)."""
+    short = set() if short is None else short
+    name = str(name or "").strip()
+    parts = re.split(r"\s*[,(\[{|/]", name)[0].split()
+    while len(parts) > 1 and CREDENTIALS.fullmatch(parts[-1]):
+        parts.pop()
+    terms = {name, " ".join(parts)}               # "Jane (Alex) Doe": also "Jane", which may be a surname that stands first
+    if len(parts) > 1:
+        terms.add(parts[-1])
+        terms.update(p for p in parts[1:-1] if len(p.strip(QUOTES)) >= 4)
+
+    plain = unicodedata.normalize("NFKC", name)
+    pieces = []
+    whole = re.sub(r"[()\[\]{}]", " ", BRACKETED.sub(" ", plain))
+    for piece in NAME_BREAK.split(whole):
+        words = piece.split()
+        while len(words) > 1 and CREDENTIALS.fullmatch(words[-1]):
+            words.pop()
+        while len(words) > 1 and NAME_TITLE.fullmatch(words[0]):
+            words.pop(0)
+        if words:
+            pieces.append(words)
+    head = pieces.pop(0) if pieces else []
+    if len(head) == 1 and pieces and looks_like_name(pieces[0]):
+        if not re.match(r"[^,|/]*/", whole):                                  # "Doe, Jane"
+            head = pieces.pop(0) + head
+        elif len(pieces[0]) > 1:                                              # "Jane/Alex Doe"
+            head = pieces.pop(0)
+    terms |= full_name_terms(head, short)
+    for words in pieces:                          # "Jane Roe / Жанна Роу", "Jane Roe / Jane Doe": the name again
+        if len(words) > 1 and looks_like_name(words):
+            if same_person(words, head):
+                terms |= full_name_terms(words, short)
+            elif not scripts_of(words) & scripts_of(head):
+                short.add(" ".join(words))
+    for inner in BRACKETED.findall(plain):
+        for piece in re.split(r"[,;:/|]", inner):                             # "legal name: Jane Quincy Doe"
+            bare = NAME_LEAD.sub("", piece.strip(), count=1)
+            words = [w for w in (w.strip(QUOTES) for w in bare.split()) if w]
+            if not looks_like_name(words):
+                continue
+            if len(words) > 1:
+                if bare != piece.strip() or ":" in inner or same_person(words, head):
+                    terms |= full_name_terms(words, short)
+                else:
+                    short.add(" ".join(words))
+            elif len(words[0]) >= 4:
+                terms |= surname_terms(words[0], short)
+            else:
+                short.add(words[0])
+    while len(parts) > 1 and NAME_TITLE.fullmatch(parts[0]):
+        parts.pop(0)
+    kept = {fold(w.strip(QUOTES)) for w in (head[1:] or head) + (head[:1] if surname_first(head) else [])}  # head: "Dr. Zqvar"
+    kept |= {fold(w.strip(QUOTES)) for w in parts[1:]} & KIT_NAMES            # "Qvilla Zqvar - Green"
+    common = {t for t in terms if fold(t.strip(QUOTES)) in KIT_WORDS - kept and t != name}
+    short |= {t.strip(QUOTES) for t in common}
+    return {t if t == name else t.strip(QUOTES) for t in terms - common}           # --allow names the bare word
+
+
 def mail_terms(text):
-    """E-mail addresses in a text, and what stands before the "@" when it is long enough to check."""
-    terms = set()
-    for mail in EMAIL.findall(text):
+    """E-mail addresses in a text, and what stands before the "@" when it is long enough to check. What follows an address without a
+    space is another one."""
+    terms, text = set(), text.translate(str.maketrans("‘’ʼ‐‑", "\'\'\'--"))
+    for mail in EMAIL.findall(re.sub(r"(@[\w-]+(?:\.[\w-]+)+)", r"\1 ", text)):
         terms.add(mail)
         if len(mail.split("@")[0]) >= 4:          # "me@..." alone would hit every text
             terms.add(mail.split("@")[0])
@@ -206,6 +405,9 @@ def url_terms(url):
     return terms
 
 
+DIALS = {"tel", "sms", "smsto", "mms", "mmsto", "callto", "facetime", "facetime-audio", "imessage", "skype", "whatsapp", "viber", "signal", "tg"}           # links that open a call or a chat
+
+
 def phone_forms(run, phones, tails):
     """One phone number as digits: the whole number, its last nine digits ("+44 20…" is
     "020…" at home), and into tails what is left when a country code of one to three digits is
@@ -225,26 +427,55 @@ def contact_terms(text, link, phones, tails):
     both = f"{text} {link}"
     terms = mail_terms(both)
     terms.update("@" + h.rstrip(".") for h in HANDLE.findall(both))
-    dial = link[4:] if link.startswith("tel:") else ""
+    terms.update(form + name for name in re.findall(r"(?i)^tg://resolve\?domain=(\w{3,})", link) for form in ("@", "t.me/"))
+    whole = unquote(link.strip())
+    kind, _, target = whole.partition(":")
+    if kind.lower() not in DIALS and not re.match(r"[A-Za-z][A-Za-z0-9+.-]*:(?!\d)", whole):          # "wa.me/1?text=Hi: there", "tel:050..."
+        kind, target = "", whole
+    calls = kind.lower() in DIALS or re.match(r"(?i)(?:https?:)?(?://)?(?:www\.)?(?:(?:wa\.me|(?:(?:api|web)\.)?whatsapp\.com|signal\.me|viber\.click)(?=[/?#:]|$)"
+                                              r"|(?:t|telegram)\.me/\+?\d)", whole)
+    dial = target if kind.lower() == "tel" else " ".join(                     # a date or a number in another link is none
+        "+" + number for number in re.findall(r"\d{7,}", re.sub(r"[\s().-]", "", target))) if calls else ""
     plain = "" if URLISH.fullmatch(text.strip()) else re.sub(r"@[\w.]+", " ", EMAIL.sub(" ", text))
-    for run in PHONE.findall(f"{plain} {dial}"):  # "+1 415 555 0142 (Telegram @name)", "Phone: ..."
+    for run in PHONE.findall(f"{plain} | {dial}"):         # "+1 415 555 0142 (Telegram @name)", "Phone: ...", "https://wa.me/14155550142"
         phone_forms(run, phones, tails)
-    for url in (text.strip(), link.strip()):
-        if url.startswith(("mailto:", "tel:")) or EMAIL.fullmatch(url) or not URLISH.fullmatch(url):
+    behind_a_label = [url for url in URL_IN_TEXT.findall(plain) if "/" in url or re.search(rf":\s*{re.escape(url)}\s*$", plain)]
+    for url in (text.strip(), link.strip(), *behind_a_label):
+        if kind.lower() in ("mailto", "tel") and url == link.strip() or EMAIL.fullmatch(url) or not URLISH.fullmatch(url):
             continue
         terms |= url_terms(url)
     return terms
 
 
-def company_terms(name, unchecked=None):
+def company_terms(name, unchecked=None, after=None):
     """"Acme Ltd", "Acme, Inc." and "Acme (via Globex)" are also checked as "Acme" and "Globex". A name
     that ends in a number keeps it ("Web 2.0 Ltd" is "Web 2.0", never "Web"); the name before the
     number is a term too when it has two or more words ("Contoso Bank 24"), and one word goes into
-    `unchecked` instead ("Proseware 365"), to be named as not checked."""
+    `unchecked` instead ("Proseware 365"), to be named as not checked. What stands before a dash or a
+    colon ("Acme - Bergen office") is a name of its own, and so are two or more words after it; one word
+    there goes into `after`, to be named too. After "Freelance - " the name is what follows."""
     terms = {name.strip()}
     for inner in re.findall(r"\(\s*(?:via|through|for|formerly|ex)[\s:-]+([^()]+)\)", name, re.I):
         terms.add(inner)
-    for part in re.split(r"[|;]|,(?!\d)|(?<!\d),|(?<!\d)/|/(?!\d)", re.sub(r"\([^)]*\)", " ", name)):  # "24/7", "1,5"
+    parts = re.split(r"[|;]|,(?!\d)|(?<!\d),|(?<!\d)/|/(?!\d)", re.sub(r"\([^)]*\)", " ", name))     # "24/7", "1,5"
+    parts += [re.sub(r"\[[^\]]*\]", " ", part) for part in parts if "[" in part]                  # "Acme [Bergen]"
+    for part in list(parts):
+        head, *tails = split_signs(UNIT_SIGN, part)
+        if not tails:
+            continue
+        if not is_general(head):
+            parts.append(head)
+        for tail in tails:
+            agency = re.search(r"\b(?:via|through|formerly|ex)\s+(\S.*)", tail, re.I)
+            if agency:
+                parts.append(agency.group(1))
+            if is_general(tail) or LEGAL.fullmatch(tail.strip()):
+                continue
+            if is_general(head) or len(tail.split()) > 1:
+                parts.append(tail)
+            elif after is not None:
+                after.add(tail.strip(QUOTES))
+    for part in parts:
         words = LEGAL_WORDS.sub(" ", part).split()
         while words and (LEGAL.fullmatch(words[-1]) or not re.search(r"[^\W_]", words[-1])):
             words.pop()                                    # "Fabrikam GmbH & Co. KG"; "Web 2.0 Ltd" keeps its "2.0"
@@ -275,6 +506,30 @@ def entry_terms(entry):
                             if not LEGAL.fullmatch(p.strip()))}
 
 
+def entry_parts(entry):
+    """The likely terms of an "Export check terms" line whose note does not stand after " # ", or that
+    holds more than one term: "Acme - NDA client", "Client: Acme", "[x] Acme", "Acme and Globex". Empty
+    for a line in the right form. General words ("NDA client") are no part."""
+    text = re.sub(r"^\[[^\[\]]?\]\s+", "", entry.split(" # ")[0].strip().strip("`").strip())
+    text = re.sub(r"\t|\s{2,}", " | ", text)
+    text = re.sub(r"\([^()]*\)", " ", text)
+    text = re.sub(r"[()\[\]{}\"“”„«»`]|\*\*|(?<!\w)'|'(?!\w)", " | ", text)    # other brackets, quotes
+    parts = set()
+    for part in split_signs(NOTE_SIGN, text):
+        inside = [part] if re.search(r"\w\.\w|@", part) else split_signs(re.compile("/"), part)     # not in a link
+        for piece in inside:
+            parts |= {piece, *re.split(r";|,(?!\d)|(?<!\d),", piece)}
+    whole = {tuple(re.findall(ALNUM + "+", fold(t))) for t in entry_terms(entry)}
+    found = set()
+    for part in parts:
+        tokens = tuple(re.findall(ALNUM + "+", fold(part)))
+        size = sum(len(t) for t in tokens)
+        if (tokens not in whole and (size > 1 or part.strip() >= "\u2e80") and not is_general(part)
+                and not LEGAL.fullmatch(part.strip()) and not LEGAL_FIRST.fullmatch(part.strip())):
+            found.add(" ".join(part.split()).strip(QUOTES))
+    return found
+
+
 def section(text, title):
     """The body of the "## <title>" section of candidate.md, or "" when there is none."""
     found = re.search(rf"^## {title}\b(.*?)(?=^## |\Z)", text, re.S | re.M | re.I)
@@ -282,10 +537,12 @@ def section(text, title):
 
 
 def collect_terms(project, extra):
-    """Return (terms, phones, tails, problems, skipped, unchecked). Terms are matched as text, phones
+    """Return (terms, phones, tails, problems, skipped, unchecked, notes). Terms are matched as text, phones
     by their digits anywhere, tails (short national forms) as one phone-like run of digits; skipped
-    are terms too short to check; unchecked are employers' names before a number, not checked alone."""
+    are terms too short to check; unchecked are employers' names before a number, not checked alone;
+    notes are lines for the report: what else is not checked alone, and terms written in another form."""
     terms, phones, tails, problems, unchecked = set(extra), set(), set(), [], set()
+    short, after, odd = set(), set(), []
     career = project / "career"
     master, cand = career / "master-resume.json", career / "candidate.md"
     if master.exists() != cand.exists():
@@ -300,16 +557,18 @@ def collect_terms(project, extra):
             problems.append(f"career/master-resume.json cannot be read ({exc}) - fix it and rerun")
             data = {}
         data = data if isinstance(data, dict) else {}
-        terms |= name_terms(data.get("name"))
+        terms |= name_terms(data.get("name"), short)
         for c in data.get("contact") or []:
             if isinstance(c, dict):
                 terms |= contact_terms(str(c.get("text") or ""), str(c.get("link") or ""), phones, tails)
         for job in data.get("experience") or []:
             if isinstance(job, dict):
-                terms |= company_terms(str(job.get("company") or ""), unchecked)
+                terms |= company_terms(str(job.get("company") or ""), unchecked, after)
         for ed in data.get("education") or []:
             if isinstance(ed, dict):
-                terms.add(str(ed.get("school") or "").split(",")[0])
+                school = str(ed.get("school") or "").split(",")[0]
+                head = split_signs(UNIT_SIGN, re.sub(r"\([^)]*\)", " ", school))[0]
+                terms |= {school, head if not is_general(head) else ""}
 
     if cand.exists():
         try:
@@ -319,7 +578,7 @@ def collect_terms(project, extra):
             text = ""
         name = re.search(r"^\s*[-*]\s*Name:[ \t]*(\S.*)$", text, re.M)
         if name:
-            terms |= name_terms(name.group(1))
+            terms |= name_terms(name.group(1), short)
         heading = TERMS_HEADING.search(text)
         if not heading:
             problems.append('career/candidate.md has no "## Export check terms" section - '
@@ -328,14 +587,25 @@ def collect_terms(project, extra):
             level = len(heading.group(0)) - len(heading.group(0).lstrip("#"))
             body = text[heading.end():]
             nxt = re.search(rf"^#{{1,{level}}}\s", body, re.M)       # a deeper heading stays inside the section
-            body = re.sub(r"<!--.*?-->", "", body[:nxt.start()] if nxt else body, flags=re.S)
-            for line in body.splitlines():
+            if nxt and TERMS_HEADING.search(body, nxt.start()):
+                problems.append('career/candidate.md has more than one section "Export check terms" (or "Private '
+                                'terms") - only the first is read: put every term under one heading')
+            body = re.sub(r"<!--.*?-->", lambda c: "\0" * c.group(0).count("\n"),     # keeps the count of the lines
+                          body[:nxt.start()] if nxt else body, flags=re.S)
+            number = text[:heading.end()].count("\n")
+            for raw in body.splitlines():
+                number, line, more = number + 1, raw.replace("\0", ""), raw.count("\0")
                 m = re.match(r"\s*(?:[-*+]|\d+[.)])\s+(.*)", line)
                 if m:
                     terms |= entry_terms(m.group(1))
+                    parts = entry_parts(m.group(1))
+                    if parts:
+                        terms |= parts
+                        odd.append(number)
                 elif line.strip() and not re.match(r"\s*(?:#{1,6}\s|[-*+]\s*$)", line):
                     problems.append('career/candidate.md, "Export check terms": this line is not a list item, so '
                                     f'it is not checked - write it as "- term": {line.strip()[:60]!r}')
+                number += more
         profiles = section(text, "Profiles")
         terms |= mail_terms(profiles)
         terms.update("@" + h.rstrip(".") for h in HANDLE.findall(profiles))
@@ -357,8 +627,22 @@ def collect_terms(project, extra):
     terms = {t.strip().strip("`\"'").strip() for t in terms}
     skipped = sorted(t for t in terms if len(t) == 1 and t.isascii())
     terms = sorted(t for t in terms if len(t) >= 2 or (t and not t.isascii()))   # one CJK character is a name
-    unchecked = sorted(u for u in unchecked if u and u.casefold() not in {t.casefold() for t in terms})
-    return terms, sorted(phones), sorted(tails), problems, skipped, unchecked
+    known = {t.casefold() for t in terms}
+    unchecked, short, after = (sorted(u for u in some if u and u.casefold() not in known)
+                               for some in (unchecked, short, after))
+    notes = []
+    if short:
+        notes.append('not checked on its own, a short part of a name or a word beside it (add it under "Export check '
+                     'terms" if it is a surname): ' + ", ".join(short))
+    if after:
+        notes.append("not checked on its own, one word after a dash or a colon in an employer's name (add it under "
+                     '"Export check terms" if it names a company): ' + ", ".join(after))
+    if odd:
+        notes.append(f'career/candidate.md, "Export check terms", line {", ".join(map(str, odd))}: more than one '
+                     'bare term, or a note that does not stand after " # " - the likely parts are checked too; write '
+                     'it as "- term  # note", one term per line (a line that is one whole name can stay; when a part '
+                     "of it is an ordinary word and stops the export, use --allow for that part)")
+    return terms, sorted(phones), sorted(tails), problems, skipped, unchecked, notes
 
 
 def term_regex(term):
@@ -379,6 +663,22 @@ def term_regex(term):
 
 # ---------------------------------------------------------------- files
 
+def is_hidden(rel):
+    """A file or a folder on its way that starts with a dot: a tool's settings, cache or history
+    (.vscode, .git, .pytest_cache, ".#notes.md"). No file of a skill has such a name."""
+    return any(part.startswith(".") for part in rel.parts)
+
+
+def copied(rel):
+    """The path up to the first name that a program gives a copy ("notes 2.md", "notes copy.md",
+    "references (1)"), or None."""
+    for depth, part in enumerate(rel.parts, 1):
+        part = unicodedata.normalize("NFC", part)
+        if COPY_NAME.search(part) or COPY_NAME.search(Path(part).stem):
+            return Path(*rel.parts[:depth]).as_posix()
+    return None
+
+
 def kit_files(skills_dir, kit):
     """Return (files to ship, junk not shipped, blocking problems)."""
     binary = {Path(p).as_posix() for p in kit.get("binary_files", [])}
@@ -393,12 +693,18 @@ def kit_files(skills_dir, kit):
             continue
         for path in sorted(root.rglob("*")):
             rel = path.relative_to(skills_dir)
-            if is_junk(rel):
-                if path.is_file():
+            if is_junk(rel) or is_hidden(rel):
+                if path.is_file() or path.is_symlink():
                     junk.append(rel.as_posix())
                 continue
             if path.is_symlink():
                 problems.append(f"symlink (not allowed): {rel.as_posix()}")
+            elif path.is_file() and copied(rel):
+                problem = (f"named like a copy that a program made: {copied(rel)} - an old copy may hold what the "
+                           "file no longer does: compare it with the original, then remove it, or rename it if it "
+                           "belongs to the kit")
+                if problem not in problems:
+                    problems.append(problem)
             elif path.is_file():
                 kind = ("text" if path.suffix.lower() in TEXT_SUFFIXES else
                         "binary" if rel.as_posix() in binary else None)
@@ -697,12 +1003,26 @@ def scan(files, terms, phones, allow, tails=()):
             problems.append(f"not a text file in UTF-8 (it holds NUL bytes - saved as UTF-16?): {rel.as_posix()}")
             continue
         check(rel.as_posix(), text)
+        if src.suffix.lower() != ".json" and "\\" in text:         # a name in \uXXXX escapes is a name all the same
+            check(rel.as_posix(), "\n".join(plain for line in text.splitlines() if (plain := unescaped(line)) != line))
         if src.suffix.lower() == ".json":         # "\u0041cme" and "A\ncme Ltd" are plain text once loaded
             try:
                 check(rel.as_posix(), "\n".join(json_strings(json.loads(text))))
             except ValueError:
                 problems.append(f"not valid JSON (escaped text cannot be scanned): {rel.as_posix()}")
     return hits, problems
+
+
+def unescaped(line):
+    """The line with its \\uXXXX, \\u{XXXX}, \\UXXXXXXXX and \\xXX escapes as the characters they stand for, and a space for
+    a line break or a tab: "a\\nZorvin" is no word "nZorvin"."""
+    def char(found):
+        code = next(filter(None, found.groups()), None)
+        if code is None:
+            return " "
+        code = int(code, 16)
+        return found.group(0) if code > 0x10FFFF or 0xD800 <= code < 0xE000 else chr(code)
+    return re.sub(r"\\u([0-9a-fA-F]{4})|\\u\{([0-9a-fA-F]{1,6})\}|\\U([0-9a-fA-F]{8})|\\x([0-9a-fA-F]{2})|\\[nrt]", char, line)
 
 
 def sha256(path):
@@ -985,7 +1305,7 @@ def main():
                 problems += entry_point_problems(target, kit, files)
             problems += instruction_problems(target, files, kit)
 
-    terms, phones, tails, term_problems, skipped, unchecked = collect_terms(project, args.extra_term)
+    terms, phones, tails, term_problems, skipped, unchecked, notes = collect_terms(project, args.extra_term)
     problems += term_problems
     if not terms and not args.allow_empty_terms:
         problems.append("no private terms found (is career/ set up?) - the check would compare "
@@ -1001,6 +1321,8 @@ def main():
     if unchecked:
         print("not checked on its own, the employer's name goes on with a number (add it under "
               '"Export check terms" if it is used alone): ' + ", ".join(unchecked))
+    for note in notes:
+        print(note)
     if args.allow:
         print("excluded from the check by --allow: " + "; ".join(args.allow))
         allowed = {fold(a) for a in args.allow}

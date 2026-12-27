@@ -21,6 +21,7 @@ match prints "ACTION | key | what is known". ACTION is one of:
     new       nothing about this job
 A line may end with "company: ..." - other dealings with the same company, for the report.
 "company unknown, the same title: ..." - match again when the posting shows the company.
+"similar name, the same title: ..." - look whether it is the same job ("Zorq", "ZorqTech").
 A job is the same by its board ID or link, or by equal title and alike company ("same title").
 Exit code 0 = fine, 1 = something could not be read ("attention:" lines), so the answer is incomplete.
 """
@@ -32,9 +33,9 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True                    # no __pycache__ inside the skill folders
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from outbox import (ANONYMOUS, Broken, alike, app_folders, company_key, job_ids, plain, read_app,  # noqa: E402
-                    read_log, same_job, same_name, title_key)
-from tracker import PROGRESS, VACANCY, Tracker, collect, flat, read_text, same_id  # noqa: E402
+from outbox import (ANONYMOUS, Broken, alike, app_folders, company_key, job_ids, looks_like, name_words, plain,  # noqa: E402
+                    read_app, read_log, remembered, same_job, same_name, title_key)
+from tracker import PROGRESS, VACANCY, Tracker, collect, day_of, flat, read_text, same_id  # noqa: E402
 
 GROUP_OF = {                                      # status in the tracker or the send log -> group
     "sent": "applied", "sending": "applied", "unconfirmed": "applied", "handed-off": "applied",
@@ -59,8 +60,9 @@ def short(text, limit=220):
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 
+@remembered
 def words(name):
-    return {w for w in re.sub(r"[\W_]+", " ", plain(name)).split() if len(w) > 2 and w not in GENERIC}
+    return {w for w in name_words(plain(name)) if len(w) > 2 and w not in GENERIC}
 
 
 def same_company(a, b):
@@ -99,7 +101,7 @@ def where_of(root, names):
         done = [h for h in log["history"] if h.get("status") == log["status"]]
         to = app.get("recipient") or {}
         address = next((a for a in (flat(to.get("address")), flat(to.get("name"))) if a and "://" not in a), "")
-        out[same_id(folder.name)] = (flat((done or [{}])[-1].get("at"))[:10], flat(app.get("channel")), address,
+        out[same_id(folder.name)] = (day_of((done or [{}])[-1]), flat(app.get("channel")), address,
                                      log["status"])
     return out
 
@@ -170,24 +172,48 @@ def describe(job, role=True, company=True):
             + (f": {job['why']}" if job["why"] else ""))
 
 
-def match(card, jobs, entries):
-    """(action, text) for one card."""
+class Seen:
+    """The entries of seen.json by their IDs and by their title: a card is compared with the few that can be the same
+    job (same_job() asks for a shared ID or an equal title), not with the thousands that a long search leaves."""
+    def __init__(self, entries):
+        self.by_id, self.by_title = {}, {}
+        for number, (key, entry) in enumerate(entries.values()):
+            for job in job_ids({"key": key, "url": entry.get("url")}):
+                self.by_id.setdefault(job, []).append((number, key, entry))
+            title = title_key(entry.get("title"))
+            if title:
+                self.by_title.setdefault(title, []).append((number, key, entry))
+
+    def with_ids(self, ids):
+        """[(key, entry)] that share an ID, in the order of the file."""
+        return [(k, e) for _, k, e in sorted((x for job in ids for x in self.by_id.get(job, ())), key=lambda x: x[0])]
+
+    def alike(self, vacancy):
+        """[(key, entry)] that share an ID or the title, in the order of the file."""
+        found = {x[0]: x for job in job_ids(vacancy) for x in self.by_id.get(job, ())}
+        found.update((x[0], x) for x in self.by_title.get(title_key(vacancy["title"]), ()))
+        return [(k, e) for _, k, e in (found[n] for n in sorted(found))]
+
+
+def match(card, jobs, entries, index=None):
+    """(action, text) for one card; `index` is Seen(entries), made once for a file of cards."""
+    index = index or Seen(entries)
     vacancy = {k: str(card.get(k) or "") for k in ("key", "title", "company", "url")}
     ids, name = job_ids(vacancy), same_id(vacancy["key"]) if vacancy["key"] else ""
     exact = [j for j in jobs if (name and j["name"] == name) or ids & job_ids(j["vacancy"])]
     alike_jobs = [j for j in jobs if j not in exact and same_job(vacancy, j["vacancy"])]
     others = [j for j in jobs if j not in exact and j not in alike_jobs
               and same_company(vacancy["company"], j["vacancy"].get("company"))]
-    company = ""
-    if others:
-        others.sort(key=lambda j: ORDER.index(j["group"]))
-        more = f" (+{len(others) - 4} more)" if len(others) > 4 else ""
-        company = " | company: " + " ; ".join(describe(j) for j in others[:4]) + more
+    others.sort(key=lambda j: ORDER.index(j["group"]))
+
+    def dealings(jobs):
+        more = f" (+{len(jobs) - 4} more)" if len(jobs) > 4 else ""
+        return " | company: " + " ; ".join(describe(j) for j in jobs[:4]) + more if jobs else ""
+    company = dealings(others)
 
     seen = entries.get(name)
     if not seen:
-        seen = next(((k, e) for k, e in entries.values()
-                     if ids & job_ids({"key": k, "url": e.get("url")})), None)
+        seen = next(iter(index.with_ids(ids)), None)
     if exact:
         exact.sort(key=lambda j: ORDER.index(j["group"]))
         stronger = sorted((j for j in alike_jobs if j["group"] != "gone"), key=lambda j: ORDER.index(j["group"]))
@@ -202,7 +228,7 @@ def match(card, jobs, entries):
         alike_jobs.sort(key=lambda j: ORDER.index(j["group"]))
         job = alike_jobs[0]
         return ACTION.get(job["group"], job["group"]), "same title: " + describe(job) + company
-    twin = None if seen else next(((k, e) for k, e in entries.values() if not flat(e.get("verdict")).startswith("unread")
+    twin = None if seen else next(((k, e) for k, e in index.alike(vacancy) if not flat(e.get("verdict")).startswith("unread")
                                    and same_job(vacancy, {"key": k, **{f: e.get(f) for f in ("title", "company", "url")}})), None)
     if twin:
         return "seen", f"same title: {twin[0]} {short(twin[1].get('verdict'), 160)}" + company
@@ -214,6 +240,15 @@ def match(card, jobs, entries):
         if maybe:
             maybe.sort(key=lambda j: ORDER.index(j["group"]))
             return "new", "company unknown, the same title: " + describe(maybe[0])
+    like = next(((k, e) for k, e in index.alike(vacancy) if not flat(e.get("verdict")).startswith("unread")
+                 and looks_like(vacancy["company"], str(e.get("company") or ""))), None)
+    near = [j for j in jobs if title_key(vacancy["title"]) and title_key(j["vacancy"].get("title")) == title_key(vacancy["title"])
+            and looks_like(vacancy["company"], str(j["vacancy"].get("company") or ""))]
+    if near:                                      # an application says more than an entry of the search
+        first = min(near, key=lambda j: ORDER.index(j["group"]))
+        company = " | similar name, the same title: " + describe(first) + dealings([j for j in others if j is not first])
+    elif like:
+        company = f" | similar name, the same title: {like[0]} {short(like[1].get('company'), 60)}, {short(like[1].get('verdict'), 100)}" + company
     return "new", company.removeprefix(" | ")
 
 
@@ -254,10 +289,11 @@ def main():
     except (Broken, OSError, ValueError, RecursionError) as exc:
         sys.exit(f"error: {flat(exc)}")
     if args.command == "match":
+        index = Seen(entries)
         for card in read_cards(args):
-            action, text = match(card, jobs, entries)
+            action, text = match(card, jobs, entries, index)
             label = flat(card.get("key")) or f"{flat(card.get('title'))} · {flat(card.get('company'))}"
-            print(f"{action} | {label}" + (f" | {text}" if text else ""))
+            print(f"{action} | {label}" + (f" | {flat(text)}" if text else ""))     # a title starts no line
     else:
         for group, title in TITLES:
             mine = sorted((j for j in jobs if j["group"] == group),
@@ -265,7 +301,7 @@ def main():
             if mine:
                 print(f"\n## {title} ({len(mine)})")
                 for job in mine:
-                    print(f"- {job['vacancy'].get('company') or '?'} · {describe(job, company=False)}")
+                    print(flat(f"- {job['vacancy'].get('company') or '?'} · {describe(job, company=False)}"))
     for problem in problems:
         print("attention: " + flat(problem))
     sys.exit(1 if problems else 0)

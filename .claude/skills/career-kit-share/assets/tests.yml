@@ -26,6 +26,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python: ["3.10", "3.13"]
+        include:
+          - os: ubuntu-latest      # the newest Python, on the system with the quickest runners
+            python: "3.14"
     steps:
       - name: Keep LF line ends on Windows (the layout test refuses CRLF)
         run: git config --global core.autocrlf false

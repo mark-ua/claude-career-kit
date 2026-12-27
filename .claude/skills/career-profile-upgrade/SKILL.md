@@ -154,7 +154,10 @@ none of them:
   steps). For LinkedIn write the line that the resume rules read
   (`.claude/skills/career-resume-tailor/references/resume-rules.md`), one line that each
   run replaces: "yes" when the profile is complete and its titles, employers and dates
-  equal `master-resume.json`, otherwise "no" with what differs - and today's date.
+  equal `master-resume.json`, otherwise "no" with what differs - and today's date. When they
+  differ only in a point that the user wants to leave so (ask once; an item they did not pick
+  is no such wish), the line is "yes, with a known difference: <what>, decided <date>", and
+  later runs neither propose that point again nor turn the line into "no" for it.
 
 ## Mode B - add or change a fact
 

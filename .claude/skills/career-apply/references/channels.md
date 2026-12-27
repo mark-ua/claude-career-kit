@@ -244,5 +244,6 @@ the user to sign in, or hand off.
 
 Prepare everything the same way, show the package and its code, ask whether to hand it
 over, then hand off:
-`outbox.py handoff <folder> --code <code shown> --evidence "<why>"` (career-apply, stage 5).
-When the user reports that they sent it, run `finish --status sent --evidence "user reported"`.
+`outbox.py handoff <folder> --code <code shown> --evidence '<why>'` (career-apply, stage 5).
+When the user reports that they sent it, run `finish --status sent --evidence "user reported"`,
+with `--sent-on <YYYY-MM-DD>` when that was another day.

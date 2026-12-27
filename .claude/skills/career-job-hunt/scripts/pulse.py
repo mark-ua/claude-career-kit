@@ -19,8 +19,11 @@ Output: a summary line, then one line per card
 or the line "NOTHING NEW". TAG is NEW, RETRY (unread so far), REOPENED (closed before the
 user applied, open again) or UNCHECKED (history.py gave no answer). When a card is
 UNCHECKED the line "HISTORY FAILED" follows the summary: nothing may be scored or notified
-from such a run. "attention:" lines name a feed or board that failed or a part of
-candidate.md that could not be read; "note:" lines name boards left to the full runs.
+from such a run. "attention:" lines name a feed or board that failed, how many of its rows could
+not be read, or a part of candidate.md that could not be read; "note:" lines name boards left to
+the full runs and say how many cards of a source with more than CARDS_SHOWN were left for the next
+run. What strangers wrote is printed as cells of one line, without line breaks, control or
+invisible characters.
 --cards FILE writes the cards as JSON with the posting text when the source gives it
 (RSS and Himalayas descriptions; Ashby, Lever, Greenhouse, Recruitee, Personio, HiBob,
 Teamtailor, Comeet, Pinpoint, Workable, Screenloop and SmartRecruiters details; Breezy,
@@ -73,7 +76,12 @@ sys.dont_write_bytecode = True
 AGENT = "Mozilla/5.0 (compatible; career-kit-pulse/1.0)"
 TIMEOUT = 15           # seconds for each network read
 DEADLINE = 30          # seconds for one whole request, so a slow host cannot hold the pulse
+BODY_LIMIT = 40_000_000  # bytes of one answer: a real board list is under 10 MB
 TEXT_LIMIT = 15000
+MARKUP_LIMIT = 2_000_000  # characters of one description that are looked at
+CELL_LIMIT = 1000      # characters of a title, company or place in the cards file
+KEY_LIMIT = 4000       # characters of a key or link
+CARDS_SHOWN = 300      # cards of one source in one run; the others wait for the next one
 REPEAT_HOURS = 24      # a RETRY / REOPENED card shown once is quiet for this long
 KEEP_DAYS = 7          # state entries older than this are dropped
 SHOW = ("new", "retry", "reopened", "unchecked")
@@ -123,13 +131,17 @@ def fetch(url, headers=None):
 
 def download(url, headers=None):
     req = urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "*/*", **(headers or {})})
-    start, chunks = time.monotonic(), []
+    start, chunks, size = time.monotonic(), [], 0
     with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
         while True:
             chunk = resp.read1(65536)                     # what has come: a host that drips its answer meets DEADLINE
             if not chunk:
                 break
             chunks.append(chunk)
+            size += len(chunk)
+            if size > BODY_LIMIT:
+                raise ValueError(f"the answer is larger than {BODY_LIMIT // 1_000_000} MB and was not read - "
+                                 "check the address")
             if time.monotonic() - start > DEADLINE:
                 raise TimeoutError(f"slower than {DEADLINE} s")
         charset = resp.headers.get_content_charset()
@@ -137,15 +149,34 @@ def download(url, headers=None):
 
 
 def plain(markup, limit=TEXT_LIMIT):
-    text = re.sub(r"<br\s*/?>|</p>|</li>|</h\d>|</div>", "\n", html.unescape(markup or ""), flags=re.I)
-    text = html.unescape(re.sub(r"<!--.*?-->|<[!?][^<>]*>|</?[A-Za-z][^<>]*>", " ", text, flags=re.S))   # a lone '<' is text
+    markup = markup or ""
+    whole = len(markup) <= MARKUP_LIMIT
+    text = re.sub(r"<br\s*/?>|</p>|</li>|</h\d>|</div>", "\n", html.unescape(markup[:MARKUP_LIMIT]), flags=re.I)
+    tags, end = r"<[!?][^<>]*>|</?[A-Za-z][^<>]*>", text.rfind("-->") + 3        # a lone '<' is text
+    end = end if end > 2 else 0                           # after the last '-->' no comment is looked for: linear time
+    text = html.unescape(re.sub(r"<!--.*?-->|" + tags, " ", text[:end], flags=re.S) + re.sub(tags, " ", text[end:]))
     text = re.sub(r"[ \t ]+", " ", text)
-    text = re.sub(r"\s*\n\s*", "\n", text).strip()
-    return text if len(text) <= limit else text[:limit] + "\n[TEXT CUT]"
+    text = re.sub(r"\s+", lambda run: "\n" if "\n" in run.group(0) else run.group(0), text).strip()
+    return text if whole and len(text) <= limit else text[:limit] + "\n[TEXT CUT]"
+
+
+def cell(text):
+    """Text from anywhere as a part of one printed line: line breaks and other white space are single spaces,
+    control and format characters (escape, bidirectional marks, zero-width signs) are dropped."""
+    text = str(text)
+    if not text.isprintable():
+        text = "".join(" " if c.isspace() else c for c in text
+                       if c.isspace() or unicodedata.category(c) not in ("Cc", "Cf"))
+    return " ".join(text.split())
+
+
+def say(line):
+    """Print one line - the only way anything reaches the output."""
+    print(cell(line))
 
 
 def flat(text, limit=160):
-    text = re.sub(r"\s+", " ", str(text or "")).strip()
+    text = cell(str(text or "")[:100_000])
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
@@ -163,18 +194,81 @@ def same_key(key):
     return " ".join("".join(c for c in str(key or "") if c.isspace() or unicodedata.category(c)[0] != "C").split())
 
 
+def as_text(value):
+    """The text of one field: a string or a number. A list, an object and true/false are no text ("")."""
+    return str(value) if isinstance(value, (str, int, float)) and not isinstance(value, bool) else ""
+
+
+def must(value, limit=KEY_LIMIT):
+    """An ID or a title as one clean line; without it the row cannot be read (ValueError)."""
+    text = cell(as_text(value))
+    if not text or len(text) > limit:
+        raise ValueError("no ID or title")
+    return text
+
+
+def apart(title):
+    """A title with a space for the zero-width signs that stand between two words ("Senior<U+200B>Chef"); cell()
+    drops them, and "SeniorChef" holds no title word."""
+    return as_text(title).replace("\u200b", " ").replace("\ufeff", " ")
+
+
+def web_link(value):
+    """The value when it is an http(s) address, otherwise ""."""
+    text = cell(as_text(value)[:KEY_LIMIT + 1])
+    return text if len(text) <= KEY_LIMIT and re.match(r"https?://[^\s/]", text, re.I) else ""
+
+
+def one_cell(key):
+    """The key or link without a bar that stands alone: " | " would cut history.py's answer and the printed line in
+    two. Any other bar stays, as in the keys that are recorded already."""
+    return re.sub(r"(?<!\S)\|(?!\S)", "/", key)
+
+
+def tidy(card):
+    """The card with every cell but the posting text as one clean line of bounded length. The key is the one that
+    history.py answers with, that is printed and that goes into the cards file and the state."""
+    key = one_cell(same_key(card["key"]))
+    if len(key) > KEY_LIMIT:
+        raise ValueError("the key is too long")
+    return {**card, "key": key, "title": flat(as_text(card["title"]), CELL_LIMIT),
+            "company": flat(as_text(card["company"]), CELL_LIMIT), "url": web_link(card["url"]),
+            "published": flat(card["published"], 40), "where": place(card["where"], CELL_LIMIT),
+            "source": cell(card["source"])}
+
+
+def read_rows(rows, read, notes):
+    """[read(row), ...] without the Nones. A row that cannot be read is skipped and counted in one note:
+    one odd row never costs the whole source."""
+    out, broken = [], 0
+    for row in rows:
+        try:
+            found = read(row)
+        except Exception:
+            broken += 1
+            continue
+        if found is not None:
+            out.append(found)
+    if broken:
+        notes.append(f"{broken} row(s) could not be read and were skipped (no ID, title or link, or an odd value) - "
+                     "open the source by hand, its format may have changed")
+    return out
+
+
 def aware(stamp):
     return stamp.replace(tzinfo=dt.timezone.utc) if stamp.tzinfo is None else stamp
 
 
 def parse_time(value):
-    """An aware datetime from an RSS date, an ISO string or epoch milliseconds; None if unknown."""
-    if value in (None, ""):
+    """An aware datetime from an RSS date, an ISO string or epoch seconds or milliseconds; None if unknown."""
+    if value in (None, "") or isinstance(value, bool):
         return None
     try:
-        if isinstance(value, (int, float)):
-            return dt.datetime.fromtimestamp(value / 1000, dt.timezone.utc)
         text = str(value).strip()
+        if isinstance(value, (int, float)) or re.fullmatch(r"[0-9]{10}|[0-9]{13}", text):
+            number = float(value)
+            number = number / 1000 if number > 1e11 else number               # 1e11: the year 5138 or, in ms, 1973
+            return dt.datetime.fromtimestamp(number, dt.timezone.utc) if number > 1e8 else None   # 0 or 2026 is no date
         if re.match(r"\d{4}-\d{2}-\d{2}", text):
             text = text.replace("Z", "+00:00")
             text = re.sub(r"(\.\d{1,6})\d*", lambda m: m.group(1).ljust(7, "0"), text)   # 3.10 wants 3 or 6
@@ -190,7 +284,7 @@ def when(value):
         return value.strip()                              # a date without a time keeps its day in every time zone
     stamp = parse_time(value)
     if not stamp:
-        return "" if value in (None, "") else str(value)[:25]
+        return as_text(value)[:25]
     try:
         return stamp.astimezone().isoformat(timespec="minutes")
     except (OverflowError, OSError, ValueError):            # Windows: dates before 1970
@@ -240,24 +334,91 @@ def bullet(lines, head):
     return None, []
 
 
+# Short forms written with a dot that does not end a sentence ("Sr. Accountant"), English and a few others.
+SHORT = (r"\b(?:sr|snr|jr|jnr|dr|st|prof|mgr|mngr|asst|assoc|eng|engr|dept|dir|exec|acct|coord|supv|dipl|ing|stv|"
+         r"ст|мол|гол|зав|зам|пом|інж|инж|нач)")
+
+
+SMALL_WORDS = {"of", "and", "or", "for", "in", "to", "the", "at", "with", "de", "der", "und", "et",
+               "і", "й", "та", "и", "з", "із", "по"}       # written small inside a title: "Sr. Head of Design"
+# Words that no title holds, so what follows a short form is a sentence: a small one inside it, or its first word. Only
+# sure ones: a title taken for a sentence leaves "Sr", which hides every such job. So no "it" ("head of it"), no "do" and
+# "we" (Portuguese and Polish titles), no "a", "my" or "not" ("not for profit manager").
+PROSE = {"jobs", "roles", "vacancies", "is", "are", "was", "were", "been", "has", "have", "does", "did", "must",
+         "should", "never", "every", "each", "this", "these", "those", "that", "they", "them", "you", "if", "when",
+         "є", "не", "це", "ці", "всі", "усі", "теж", "також", "лише", "якщо", "коли", "щоб", "треба", "вони", "їх",
+         "их", "это", "все", "тоже", "они", "если", "когда", "чтобы", "нужно", "надо"}
+PROSE_FIRST = {"the", "we", "prefer", "notify", "usually", "everything", "nothing", "please", "решта", "інші",
+               "вакансії", "остальное", "остальные", "вакансии", "перевіряй", "проверяй", "показуй", "показывай",
+               "дивись", "смотри", "шукай", "ищи"} | PROSE
+# These begin a title too: "Jobs Coordinator" - but "Jobs older than ten days ..." and "Jobs in Europe come first".
+NAMES_A_JOB = {"jobs", "roles", "vacancies", "вакансії", "вакансии"}
+SAID_OF_JOBS = {"come", "comes", "go", "goes", "stay", "stays", "first", "last", "than", "only", "out", "older", "newer",
+                "above", "below", "under", "over", "without", "outside", "where", "which", "before", "after", "need", "needs",
+                "can", "count", "posted", "always", "not", "старші", "старше", "старые", "тільки", "только",
+                "без"} | PROSE                    # in small letters: "Jobs First Program Manager"
+RIGHT_BEHIND = {"with", "from", "on", "за", "від", "от"}     # "Jobs from Contoso", but "Jobs Coordinator from home"
+ORDERS = {"read", "show", "skip", "check", "ask", "see", "use", "keep", "leave", "look"}     # but "Use Case Manager"
+OBJECTS = {"the", "a", "an", "all", "any", "it", "my", "your"}                               # "Read the feeds hourly"
+VERB_END = ("ться", "тся", "ить", "ять", "ють", "уть", "ує", "ює", "ает", "яет", "ует", "ают", "яют", "уют")
+
+
+def goes_on(before, after):
+    """True when the dot between the two texts belongs to a short form and the word list goes on behind it. It ends
+    there after all when nothing, another field ("Notify from score 80", "Key `web:...`") or a sentence follows: one
+    with a word that no title holds ("Feeds are read hourly"), or more than eight words that are not written like a
+    title. "Fashion designer in residence" is a title: taken for a sentence it would leave "Sr", which hides every such
+    job."""
+    after = after.strip()
+    words = re.split(r"[,/.]", after)[0].split()
+    small = [w for w in words[1:] if w.islower() and w not in SMALL_WORDS]
+    first = words[0].lower() if len(words) > 1 else ""
+    short = len(words) <= 4 or all(w[:1].isupper() for w in words if w not in SMALL_WORDS and w != "&")
+    said = SAID_OF_JOBS & set(words[1:]) or RIGHT_BEHIND & set(words[1:2])
+    if words and (words[0] == "IS" or first in NAMES_A_JOB and short and not said):
+        first = ""                                # "Sr. IS Manager", "Sr. Jobs Coordinator", "sr. jobs coordinator"
+    sentence = (first in PROSE_FIRST or first in ORDERS and bool(OBJECTS & set(words[1:]))
+                or any(w in PROSE or w.endswith(VERB_END) for w in small) or len(words) > 8 and len(small) > 2)
+    return bool(re.search(SHORT + "$", before, re.I) and after and not FIELD.match(after)
+                and not re.match(r"Key\s+[`*]|[-–—(]", after) and not sentence)
+
+
 def word_list(text, label):
-    """The words after '<label>:' (also '**<label>**:') up to a full stop that ends a sentence (not the one in Vue.js)
-    or the line's end. The label may wrap onto the next line ("Skip titles\n  with:")."""
+    """The words after '<label>:' (also '**<label>**:') up to a full stop that ends a sentence (not the one in Vue.js
+    or in "Sr. Accountant") or the line's end. The label may wrap onto the next line ("Skip titles\n  with:")."""
     label = r"\s+".join(map(re.escape, label.split()))
-    found = re.search(rf"{label}\**\s*:\s*(.*?)(?:\.(?=\s|$)|$)", text or "", re.I | re.M)
+    found = re.search(rf"{label}\**\s*:\s*(.*)$", text or "", re.I | re.M)
     if not found:
         return []
-    return [w.strip(" *`") for w in re.split(r"[,/]", found.group(1)) if w.strip(" *`")]
+    line = found.group(1)
+    end = next((dot.start() for dot in re.finditer(r"\.(?=\s|$)", line)
+                if not goes_on(line[max(0, dot.start() - 20):dot.start()], line[dot.end():dot.end() + 300])), len(line))
+    return [w.strip(" *`") for w in re.split(r"[,/]", line[:end]) if w.strip(" *`")]
+
+
+def fold(text):
+    """Text to compare titles and the user's words in: NFKC (full-width and decomposed letters, no-break and thin
+    spaces, the no-break hyphen), one clean line."""
+    return cell(unicodedata.normalize("NFKC", cell(text))).replace("\u2010", "-")
 
 
 def pattern(words):
     """Any of the words, each a whole word; empty words are left out. A word that starts or ends with a sign needs
-    no word boundary on that side, so '.NET' also finds 'ASP.NET'."""
-    words = [w.strip() for w in words if w.strip()]
+    no word boundary on that side, so '.NET' also finds 'ASP.NET'. The dot of a short form may be missing in the
+    title: 'Sr. Accountant' also finds 'Sr Accountant'."""
+    words = [re.sub(rf"({SHORT})\.$", r"\1", fold(w), flags=re.I) for w in words]
+    words = [w for w in words if w]
     if not words:
         return None
-    return re.compile("|".join(("(?<!\\w)" if re.match(r"\w", w) else "") + re.escape(w)
+    return re.compile("|".join(("(?<!\\w)" if re.match(r"\w", w) else "")
+                               + re.sub(rf"({SHORT})\\\.(?=\\ )", r"\1\\.?", re.escape(w), flags=re.I)
                                + ("(?!\\w)" if re.search(r"\w$", w) else "") for w in words), re.I)
+
+
+def fits(words, title):
+    """True when one of the words is in the title - as it is written or after fold(), which would glue a sign such as
+    the one in 'Figma™' to its word."""
+    return any(words.search(form) for form in (cell(title), fold(title)))
 
 
 def read_config(candidate):
@@ -289,7 +450,8 @@ def read_config(candidate):
     elif not titles:
         problems.append("candidate.md: the Watch list gives no 'Title words: ...' - its boards are not read")
     elif not boards:
-        problems.append("candidate.md: no board could be read from the Watch list (expected '  - name | System `slug` | note')")
+        problems.append("candidate.md: no board could be read from the Watch list (expected an indented "
+                        "'- name | System `slug` | note')")
     return feeds, pattern(skip), pattern(titles), boards, problems, notes
 
 
@@ -308,7 +470,7 @@ def alike(a, b):
 def dou_title(title, slug):
     """DOU feed titles read '<title> в <company>[, <salary>][, <cities>]'. The title itself may
     contain ' в ', so the split whose company matches the link's company slug wins, else the last."""
-    parts = title.split(" в ")
+    parts = title.split(" в ", 50)                        # a real title has two or three: keeps the loop short
     best = (title, slug, "")
     for i in range(1, len(parts)):
         head, rest = " в ".join(parts[:i]), " в ".join(parts[i:])
@@ -348,15 +510,15 @@ def freehire_card(j, limit, url):
     stamp = parse_time(j.get("posted_at") or j.get("created_at"))
     if stamp and stamp < limit:
         return None
-    source = str(j.get("source") or "").lower()
-    ext = str(j.get("external_id") or "")
+    source = as_text(j.get("source")).lower()
+    ext = as_text(j.get("external_id"))
     found_url = re.search(r"https?://\S+", ext)
     if found_url:                                         # '<board>:<URL>' or a bare URL
         board, job_id = ext[:found_url.start()].rstrip(":"), found_url.group(0)
     else:
         board, _, job_id = ext.rpartition(":")
-    slug = str(j.get("public_slug") or "")
-    key, link = (f"freehire:{slug}" if slug else f"freehire:{source}:{ext}"), str(j.get("url") or "").strip()
+    slug = as_text(j.get("public_slug"))
+    key, link = (f"freehire:{slug}" if slug else f"freehire:{source}:{ext}"), web_link(j.get("url"))
     found = re.search(r"himalayas\.app/companies/([^/?#]+)/jobs/([^/?#]+)", job_id)
     if found:
         key, link = f"himalayas:{found.group(1)}/{found.group(2)}", link or job_id
@@ -373,10 +535,10 @@ def freehire_card(j, limit, url):
         link = FREEHIRE_ATS[source].format(host, job_id)
     if not link and slug:
         link = f"https://freehire.me/jobs/{slug}"
-    if key in ("freehire:", "freehire::") or not link:
+    if not (slug or ext) or not link:
         raise ValueError("no job ID and no link")
     company = j.get("company")
-    company = str(company.get("name") or "") if isinstance(company, dict) else str(company or "")
+    company = company.get("name") if isinstance(company, dict) else company
     countries = [c for c in j.get("countries") or [] if isinstance(c, str)] if isinstance(j.get("countries"), list) else []
     mine = [c for c in countries if c.casefold() in asked(url, "countries")]       # the country the search asks for
     where = (", ".join(countries) if len(countries) <= 6     # long lists are freehire's guess, not the posting's
@@ -390,9 +552,9 @@ def freehire_card(j, limit, url):
     flags = [str(reality.get("class") or "")] + (["fake freshness"] if reality.get("fake_freshness") is True else []) \
         + ([f"reposted {reposts}x"] if reposts > 1 else [])
     where = "; ".join(part for part in (where.strip(), ", ".join(f for f in flags if f)) if part)
-    return {"key": key, "title": html.unescape(str(j.get("title") or "")).strip(), "company": company,
-            "url": link, "published": when(stamp.isoformat()) if stamp else "", "where": where,
-            "text": plain(str(j.get("description") or "")), "source": url}
+    return tidy({"key": key, "title": must(apart(html.unescape(as_text(j.get("title"))))), "company": company,
+                 "url": link, "published": when(stamp.isoformat()) if stamp else "", "where": where,
+                 "text": plain(as_text(j.get("description"))), "source": url})
 
 
 def read_freehire(url, hours):
@@ -404,21 +566,10 @@ def read_freehire(url, hours):
     rows = need(data, "data")
     meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
     limit = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
-    cards, broken = [], 0
-    for j in rows:
-        try:
-            card = freehire_card(j, limit, url) if isinstance(j, dict) else None
-            if not isinstance(j, dict):
-                broken += 1
-        except Exception:                                 # one odd row never costs the whole feed
-            broken += 1
-            continue
-        if card:
-            cards.append(card)
+    unread = []
+    cards = read_rows(rows, lambda j: freehire_card(j, limit, url), unread)
     notes = [f"freehire dropped part of the query ({name}: {flat(json.dumps(meta[name]), 120)})"
-             for name in ("ignored_params", "ignored_values") if meta.get(name)]
-    if broken:
-        notes.append(f"{broken} row(s) could not be read and were skipped - the API format may have changed")
+             for name in ("ignored_params", "ignored_values") if meta.get(name)] + unread
     if not rows:
         notes.append("the search returned no jobs - normal for a narrow query, check the address if it repeats")
     return cards, len(rows), notes
@@ -449,28 +600,34 @@ def read_telegram(url, hours):
     page = fetch(url)
     blocks = re.split(r'(?=<div class="tgme_widget_message_wrap)', page)
     limit = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
-    cards, total = [], 0
-    for block in blocks:
+    notes, total = [], 0
+
+    def read(block):
+        nonlocal total
         post = re.search(r'data-post="([^"/]+)/(\d+)"', block)
-        body = re.search(r'<div class="tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>', block, re.S)
-        if not post or not body or "service_message" in block:   # photos only, pins and other service posts
-            continue
+        start = re.search(r'<div class="tgme_widget_message_text[^"]*"[^>]*>', block)
+        body, closed, _ = block[start.end():].partition("</div>") if start else ("", "", "")
+        if not post or not closed or "service_message" in block:   # photos only, pins and other service posts
+            return None
         total += 1
         stamp = parse_time((re.search(r'<time datetime="([^"]+)"', block) or [None, None])[1])
         if stamp and stamp < limit:
-            continue
-        text = plain(body.group(1))
+            return None
+        text = plain(body)
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
         title = tg_field(lines, TG_TITLE) or (re.sub(r"^[\W_]+", "", lines[0]) if lines else "")
         company = tg_field(lines, TG_COMPANY)
-        links = [html.unescape(h) for h in re.findall(r'href="(https?://[^"]+)"', body.group(1))
+        links = [web_link(html.unescape(h)) for h in re.findall(r'href="(https?://[^"]+)"', body)
                  if not re.match(r"https?://(t\.me|telegram\.(me|org))/", h)]
         post_link = f"https://t.me/{post.group(1)}/{post.group(2)}"
-        cards.append({"key": f"tg:{post.group(1).lower()}/{post.group(2)}", "title": flat(title, 160),
-                      "company": flat(company, 80), "url": links[0] if links else post_link,
-                      "published": when(stamp.isoformat()) if stamp else "", "where": f"via {post_link}",
-                      "text": text, "source": url})
-    notes = [] if total else ["no posts found - the channel is private, empty or the page format changed"]
+        return tidy({"key": f"tg:{post.group(1).lower()}/{post.group(2)}", "title": flat(apart(title), 160),
+                     "company": flat(company, 80), "url": next(filter(None, links), post_link),
+                     "published": when(stamp.isoformat()) if stamp else "", "where": f"via {post_link}",
+                     "text": text, "source": url})
+
+    cards = read_rows(blocks, read, notes)
+    if not total:
+        notes.append("no posts found - the channel is private, empty or the page format changed")
     return cards, total, notes
 
 
@@ -479,17 +636,16 @@ def read_himalayas(url, hours):
     data = json.loads(fetch(url))
     rows = need(data, "jobs")
     limit = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
-    cards, searched = [], asked(url, "country")
-    for j in rows:
-        stamp = j.get("pubDate")
-        if isinstance(stamp, (int, float)):               # epoch seconds today; milliseconds would be > 1e11
-            stamp = dt.datetime.fromtimestamp(stamp / 1000 if stamp > 1e11 else stamp, dt.timezone.utc)
-        else:
-            stamp = parse_time(stamp)
+    notes, searched = [], asked(url, "country")
+
+    def read(j):
+        stamp = parse_time(j.get("pubDate"))              # epoch seconds today
         if stamp and stamp < limit:
-            continue
-        link = (j.get("guid") or j.get("applicationLink") or "").strip()
-        found = re.search(r"himalayas\.app/companies/([^/?#]+)/jobs/([^/?#]+)", link)
+            return None
+        link = web_link(j.get("guid")) or web_link(j.get("applicationLink"))
+        found = re.search(r"himalayas\.app/companies/([^/?#]+)/jobs/([^/?#]+)", as_text(j.get("guid")) or link)
+        if not (found or link):
+            raise ValueError("no job ID and no link")
         countries = [c for c in j.get("locationRestrictions") or [] if isinstance(c, str) and c]
         mine = [c for c in countries if c.casefold() in searched]                   # the country the search asks for
         where = "worldwide" if not countries else (
@@ -498,11 +654,14 @@ def read_himalayas(url, hours):
         if j.get("minSalary") or j.get("maxSalary"):
             where += f"; {j.get('minSalary') or '?'}-{j.get('maxSalary') or '?'} {j.get('currency') or ''}"
             where += f" ({j['salaryPeriod']})" if j.get("salaryPeriod") else ""
-        cards.append({"key": f"himalayas:{found.group(1)}/{found.group(2)}" if found else f"feed:{link}",
-                      "title": html.unescape(j.get("title") or "").strip(), "company": j.get("companyName") or "",
-                      "url": link, "published": when(stamp.isoformat()) if stamp else "", "where": where,
-                      "text": plain(j.get("description") or j.get("excerpt") or ""), "source": url})
-    notes = [] if rows else ["the search returned no jobs - check the address"]
+        return tidy({"key": f"himalayas:{found.group(1)}/{found.group(2)}" if found else f"feed:{link}",
+                     "title": must(apart(html.unescape(as_text(j.get("title"))))), "company": j.get("companyName"),
+                     "url": link, "published": when(stamp.isoformat()) if stamp else "", "where": where,
+                     "text": plain(as_text(j.get("description")) or as_text(j.get("excerpt"))), "source": url})
+
+    cards = read_rows(rows, read, notes)
+    if not rows:
+        notes.append("the search returned no jobs - check the address")
     return cards, len(rows), notes
 
 
@@ -518,28 +677,33 @@ def read_feed(url, hours):
         raise ValueError(f"not an RSS feed (root element <{root.tag}>)")
     keyword = re.search(r"[?&]primary_keyword=([^&]+)", url)
     wanted = urllib.parse.unquote_plus(keyword.group(1)) if keyword else ""
-    cards, categories, total, unlinked = [], set(), 0, 0
+    categories, unread, total, unlinked = set(), [], 0, 0
     limit = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
-    for item in root.iter("item"):
+
+    def read(item):
+        nonlocal total, unlinked
         total += 1
-        title = html.unescape(item.findtext("title") or "").strip()
-        link = (item.findtext("link") or "").strip() or (item.findtext("guid") or "").strip()   # RSS 2.0: may be in guid only
+        title = flat(apart(html.unescape(item.findtext("title") or "")), CELL_LIMIT)
+        written = [(item.findtext(name) or "").strip() for name in ("link", "guid")]   # RSS 2.0: may be in guid only
+        link = next(filter(None, map(web_link, written)), "")
         link = link.split("?")[0] if "jobs.dou.ua" in link else link
         published = item.findtext("pubDate") or ""
         for cat in item.findall("category"):
             categories.add((cat.text or "").strip())
         stamp = parse_time(published)
         if stamp and stamp < limit:
-            continue
-        if not link:                                      # no address to read it at or to key it by
+            return None
+        if not any(written):                              # no address to read it at or to key it by
             unlinked += 1
-            continue
+            return None
+        if not link:
+            raise ValueError("the link is no http(s) address")
         key, slug = feed_key(link)
         company, extra = slug, ""
         if key.startswith("dou:"):
             title, company, extra = dou_title(title, slug)
         elif key.startswith("startupjobs:"):              # '<role> at <company>'; the text ends with the place
-            parts = title.split(" at ")                   # pick the split whose company matches the link's slug
+            parts = title.split(" at ", 50)               # pick the split whose company matches the link's slug
             if len(parts) > 1:
                 tail = re.sub(r"-\d+$", "", urllib.parse.urlsplit(link).path.strip("/"))
                 cut = next((i for i in range(1, len(parts)) if squash(tail).endswith(squash(" at ".join(parts[i:])))),
@@ -548,14 +712,16 @@ def read_feed(url, hours):
             link = link.split("?")[0]
             summary = plain(item.findtext("description") or "").splitlines()
             extra = summary[-1] if len(summary) > 1 and len(summary[-1]) < 120 else ""
-        cards.append({"key": key or f"feed:{link}", "title": title, "company": company, "url": link,
-                      "published": when(published), "where": extra,
-                      "text": plain(item.findtext("description") or ""), "source": url})
-    notes = [f"{unlinked} item(s) without <link> or <guid> were left out"] if unlinked else []
+        return tidy({"key": key or f"feed:{link}", "title": title, "company": company, "url": link,
+                     "published": when(published), "where": extra,
+                     "text": plain(item.findtext("description") or ""), "source": url})
+
+    cards = read_rows(root.iter("item"), read, unread)
+    notes = ([f"{unlinked} item(s) without <link> or <guid> were left out"] if unlinked else []) + unread
     if total == 0:
         notes.append("the feed has no items - check the address")
     if wanted and categories and wanted not in categories:
-        notes.append(f"the feed ignored primary_keyword={wanted} (items are in {sorted(categories)[:3]})"
+        notes.append(f"the feed ignored primary_keyword={wanted} (items are in {flat(sorted(categories)[:3])})"
                      " - the key is unknown to the site, its cards are not that category")
     return cards, total, notes
 
@@ -577,17 +743,21 @@ def need(data, key):
 
 
 def job(job_id, title, url, where="", published=None, text=""):
-    return {"id": job_id, "title": title, "url": url, "where": where, "published": published, "text": text}
+    """One open job; without an ID or a title it cannot be read: "None" would be one ID for all of them."""
+    return {"id": must(job_id, 500), "title": must(apart(title)), "url": url, "where": where, "published": published,
+            "text": text}
 
 
 def board_jobs(system, slug, notes=None):
     """The board's open jobs: [{id, title, url, where, published, text}]; what the caller should know goes to notes."""
+    notes = [] if notes is None else notes
     if system == "ashby":
         data = json.loads(fetch(f"https://api.ashbyhq.com/posting-api/job-board/{slug}"))
-        return [job(j.get("id"), j.get("title"), j.get("jobUrl"),
-                    "; ".join([j.get("location") or ""] + [s.get("location", "") for s in j.get("secondaryLocations") or []])
-                    + (" (remote)" if j.get("isRemote") else ""), j.get("publishedAt"), plain(j.get("descriptionPlain")))
-                for j in need(data, "jobs")]
+        return read_rows(need(data, "jobs"), lambda j: job(
+            j.get("id"), j.get("title"), j.get("jobUrl"),
+            "; ".join([j.get("location") or ""] + [s.get("location", "") for s in j.get("secondaryLocations") or []])
+            + (" (remote)" if j.get("isRemote") else ""), j.get("publishedAt"),
+            plain(j.get("descriptionPlain"))), notes)
     if system == "lever":
         try:
             data = json.loads(fetch(f"https://api.lever.co/v0/postings/{slug}?mode=json"))
@@ -597,131 +767,139 @@ def board_jobs(system, slug, notes=None):
             data = json.loads(fetch(f"https://api.eu.lever.co/v0/postings/{slug}?mode=json"))
         if not isinstance(data, list):
             raise ValueError("the answer is not a list - the API format changed")
-        jobs = []
-        for j in data:
+
+        def posting(j):
             cat = j.get("categories") or {}
             lists = "\n".join(f"{x.get('text', '')}\n{plain(x.get('content', ''))}" for x in j.get("lists") or [])
-            jobs.append(job(j.get("id"), j.get("text"), j.get("hostedUrl"),
-                            "; ".join(cat.get("allLocations") or [cat.get("location") or ""])
-                            + (f" ({j.get('workplaceType')})" if j.get("workplaceType") else ""), j.get("createdAt"),
-                            plain("\n".join([j.get("descriptionPlain") or "", lists, j.get("additionalPlain") or ""]))))
-        return jobs
+            return job(j.get("id"), j.get("text"), j.get("hostedUrl"),
+                       "; ".join(cat.get("allLocations") or [cat.get("location") or ""])
+                       + (f" ({j.get('workplaceType')})" if j.get("workplaceType") else ""), j.get("createdAt"),
+                       plain("\n".join([j.get("descriptionPlain") or "", lists, j.get("additionalPlain") or ""])))
+        return read_rows(data, posting, notes)
     if system == "greenhouse":                            # no content=true: big boards are megabytes; text in details()
         data = json.loads(fetch(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs"))
-        return [job(j.get("id"), j.get("title"), j.get("absolute_url"), (j.get("location") or {}).get("name", ""),
-                    j.get("first_published") or j.get("updated_at"))
-                for j in need(data, "jobs")]
+        return read_rows(need(data, "jobs"), lambda j: job(
+            j.get("id"), j.get("title"), j.get("absolute_url"), (j.get("location") or {}).get("name", ""),
+            j.get("first_published") or j.get("updated_at")), notes)
     if system == "workable":
         data = json.loads(fetch(f"https://apply.workable.com/api/v1/widget/accounts/{slug}"))
         merged = {}
-        for j in need(data, "jobs"):
-            row = merged.setdefault(j.get("shortcode"), {"title": j.get("title"), "where": set(),
-                                                          "published": j.get("published_on"), "remote": j.get("telecommuting")})
-            for loc in j.get("locations") or [{"country": j.get("country"), "city": j.get("city")}]:
-                row["where"].add(", ".join(x for x in (loc.get("city"), loc.get("country")) if x))
+
+        def merge(j):
+            code, title = must(j.get("shortcode"), 500), must(apart(j.get("title")))
+            places = [", ".join(x for x in (loc.get("city"), loc.get("country")) if x)
+                      for loc in j.get("locations") or [{"country": j.get("country"), "city": j.get("city")}]]
+            merged.setdefault(code, {"title": title, "where": set(), "published": j.get("published_on"),
+                                     "remote": j.get("telecommuting")})["where"].update(places)
+        read_rows(need(data, "jobs"), merge, notes)
         return [job(code, r["title"], f"https://apply.workable.com/j/{code}",
                     "; ".join(sorted(w for w in r["where"] if w)) + (" (remote)" if r["remote"] else ""), r["published"])
                 for code, r in merged.items()]
     if system == "recruitee":
         data = json.loads(fetch(f"https://{slug}.recruitee.com/api/offers/"))
-        return [job(j.get("id"), j.get("title"), j.get("careers_url"),
-                    (j.get("location") or "") + (" (remote)" if j.get("remote") else ""), j.get("published_at"),
-                    plain((j.get("description") or "") + "\n" + (j.get("requirements") or "")))
-                for j in need(data, "offers")]
+        return read_rows(need(data, "offers"), lambda j: job(
+            j.get("id"), j.get("title"), j.get("careers_url"),
+            (j.get("location") or "") + (" (remote)" if j.get("remote") else ""), j.get("published_at"),
+            plain((j.get("description") or "") + "\n" + (j.get("requirements") or ""))), notes)
     if system == "personio":
         root = ET.fromstring(fetch(f"https://{slug}.jobs.personio.de/xml"))
         if root.find(".//position") is None and "job" not in root.tag.lower():
             raise ValueError(f"not a Personio job feed (root element <{root.tag}>)")
-        jobs = []
-        for pos in root.iter("position"):
+
+        def position(pos):
             text = "\n".join(f"{(d.findtext('name') or '').strip()}\n{plain(d.findtext('value') or '')}"
                              for d in pos.iter("jobDescription"))
             offices = [pos.findtext("office") or ""] + [o.text or "" for o in pos.findall("./additionalOffices/office")]
-            jobs.append(job(pos.findtext("id"), pos.findtext("name"), f"https://{slug}.jobs.personio.de/job/{pos.findtext('id')}",
-                            "; ".join(o for o in offices if o), pos.findtext("createdAt"), plain(text)))
-        return jobs
+            return job(pos.findtext("id"), pos.findtext("name"),
+                       f"https://{slug}.jobs.personio.de/job/{pos.findtext('id')}",
+                       "; ".join(o for o in offices if o), pos.findtext("createdAt"), plain(text))
+        return read_rows(root.iter("position"), position, notes)
     if system == "hibob":
         data = json.loads(fetch(f"https://{slug}.careers.hibob.com/api/job-ad", {"companyidentifier": slug}))
-        return [job(j.get("id"), j.get("title"), f"https://{slug}.careers.hibob.com/jobs/{j.get('id')}",
-                    ", ".join(x for x in (j.get("site"), j.get("country")) if x), j.get("publishedAt"),
-                    plain("\n".join(j.get(k) or "" for k in ("description", "responsibilities", "requirements"))))
-                for j in need(data, "jobAdDetails")]
+        return read_rows(need(data, "jobAdDetails"), lambda j: job(
+            j.get("id"), j.get("title"), f"https://{slug}.careers.hibob.com/jobs/{j.get('id')}",
+            ", ".join(x for x in (j.get("site"), j.get("country")) if x), j.get("publishedAt"),
+            plain("\n".join(j.get(k) or "" for k in ("description", "responsibilities", "requirements")))), notes)
     if system == "screenloop":
         posts = json_after(html.unescape(fetch(f"https://app.screenloop.com/careers/{slug}")), '"jobPosts":')
-        return [job(p.get("id"), p.get("name"), f"https://app.screenloop.com/careers/{slug}/job_posts/{p.get('id')}",
-                    (p.get("location") or {}).get("name", "")) for p in posts if isinstance(p, dict)]
+        return read_rows(posts, lambda p: job(
+            p.get("id"), p.get("name"), f"https://app.screenloop.com/careers/{slug}/job_posts/{p.get('id')}",
+            (p.get("location") or {}).get("name", "")), notes)
     if system == "smartrecruiters":
         # slug "<company>" or "<company>/<country code>": the code keeps one country's jobs of a big board
         company, _, country = slug.partition("/")
         only = f"&country={urllib.parse.quote(country.lower())}" if country else ""
         jobs = []
+
+        def posting(j):
+            loc = j.get("location") or {}
+            where = loc.get("fullLocation") or ", ".join(x for x in (loc.get("city"), loc.get("country")) if x)
+            where += " (remote)" if loc.get("remote") else " (hybrid)" if loc.get("hybrid") else ""
+            return job(j.get("id"), j.get("name"), f"https://jobs.smartrecruiters.com/{company}/{j.get('id')}",
+                       where, j.get("releasedDate"))
         for page in range(SR_PAGES):
             data = json.loads(fetch(f"https://api.smartrecruiters.com/v1/companies/{company}/postings"
                                     f"?limit=100&offset={page * 100}{only}"))
             rows = need(data, "content")
-            for j in rows:
-                loc = j.get("location") or {}
-                where = loc.get("fullLocation") or ", ".join(x for x in (loc.get("city"), loc.get("country")) if x)
-                where += " (remote)" if loc.get("remote") else " (hybrid)" if loc.get("hybrid") else ""
-                jobs.append(job(j.get("id"), j.get("name"), f"https://jobs.smartrecruiters.com/{company}/{j.get('id')}",
-                                where, j.get("releasedDate")))
+            jobs += rows
             if not rows or len(jobs) >= (data.get("totalFound") or 0):
                 break
-        return jobs
+        if len(jobs) >= SR_PAGES * 100:
+            notes.append(f"only the first {SR_PAGES * 100} jobs were read")
+        return read_rows(jobs, posting, notes)
     if system == "teamtailor":
         host = slug if "." in slug else f"{slug}.teamtailor.com"
         root = ET.fromstring(fetch(f"https://{host}/jobs.rss"))
         if root.find("channel") is None:
             raise ValueError(f"not a Teamtailor job feed (root element <{root.tag}>)")
         ns = {"tt": "https://teamtailor.com/locations"}
-        jobs = []
-        for item in root.iter("item"):
+
+        def posting(item):
             link = item.findtext("link") or ""
             found = re.search(r"/jobs/(\d+)", link)
             places = [loc.findtext("tt:name", "", ns) for loc in item.findall("tt:locations/tt:location", ns)]
             remote = (item.findtext("remoteStatus") or "").strip()
-            jobs.append(job(found.group(1) if found else item.findtext("guid"), item.findtext("title"), link,
-                            "; ".join(p for p in places if p) + (f" (remote: {remote})" if remote and remote != "none" else ""),
-                            item.findtext("pubDate"), plain(item.findtext("description"))))
-        return jobs
+            return job(found.group(1) if found else item.findtext("guid"), item.findtext("title"), link,
+                       "; ".join(p for p in places if p)
+                       + (f" (remote: {remote})" if remote and remote != "none" else ""),
+                       item.findtext("pubDate"), plain(item.findtext("description")))
+        return read_rows(root.iter("item"), posting, notes)
     if system == "breezy":                                # the list has no text; the run reads the page
         data = json.loads(fetch(f"https://{slug}.breezy.hr/json"))
         if not isinstance(data, list):
             raise ValueError("the answer is not a list - the API format changed")
-        jobs = []
-        for j in data:
+
+        def posting(j):
             places = j.get("locations") or [j.get("location") or {}]
             where = "; ".join(", ".join(x for x in (p.get("city"), (p.get("country") or {}).get("name")) if x)
                               + (" (remote)" if p.get("is_remote") else "") for p in places if isinstance(p, dict))
-            jobs.append(job(j.get("id"), j.get("name"), j.get("url"), where, j.get("published_date")))
-        return jobs
+            return job(j.get("id"), j.get("name"), j.get("url"), where, j.get("published_date"))
+        return read_rows(data, posting, notes)
     if system == "comeet":                                # slug "<company>/<company uid>" as in comeet.com/jobs/...
         page = fetch(f"https://www.comeet.com/jobs/{slug}")
         found = re.search(r"COMPANY_POSITIONS_DATA\s*=\s*\[", page)
         if not found:
             raise ValueError("COMPANY_POSITIONS_DATA = [...] not found - the page format changed")
         posts, _ = json.JSONDecoder().raw_decode(page, found.end() - 1)
-        jobs = []
-        for p in posts if isinstance(posts, list) else []:
-            if not isinstance(p, dict):
-                continue
+
+        def posting(p):
             loc = p.get("location") or {}
             where = ", ".join(x for x in (loc.get("city"), loc.get("name")) if x)
             where += f" ({p.get('workplace_type')})" if p.get("workplace_type") else ""
             text = "\n".join(f"{d.get('name') or ''}\n{plain(d.get('value') or '')}"
                              for d in (p.get("custom_fields") or {}).get("details") or [] if isinstance(d, dict))
-            jobs.append(job(p.get("uid"), p.get("name"), p.get("url_active_page") or p.get("url_comeet_hosted_page"),
-                            where, p.get("time_updated"), plain(text)))
-        return jobs
+            return job(p.get("uid"), p.get("name"), p.get("url_active_page") or p.get("url_comeet_hosted_page"),
+                       where, p.get("time_updated"), plain(text))
+        return read_rows(posts, posting, notes)
     if system == "bamboohr":                              # the list has no text; the run reads the page
         data = json.loads(fetch(f"https://{slug}.bamboohr.com/careers/list", {"Accept": "application/json"}))
-        jobs = []
-        for j in need(data, "result"):
+
+        def posting(j):
             loc, country = j.get("location") or {}, (j.get("atsLocation") or {}).get("country")
             where = ", ".join(x for x in (loc.get("city"), loc.get("state"), country) if x)
-            jobs.append(job(j.get("id"), j.get("jobOpeningName"), f"https://{slug}.bamboohr.com/careers/{j.get('id')}",
-                            where + (" (remote)" if j.get("isRemote") else "")))
-        return jobs
+            return job(j.get("id"), j.get("jobOpeningName"), f"https://{slug}.bamboohr.com/careers/{j.get('id')}",
+                       where + (" (remote)" if j.get("isRemote") else ""))
+        return read_rows(need(data, "result"), posting, notes)
     if system == "rippling":                              # the list has no text; the run reads the page
         base = f"https://ats.rippling.com/api/v2/board/{slug}/jobs"
         data = json.loads(fetch(base))
@@ -732,30 +910,34 @@ def board_jobs(system, slug, notes=None):
             if not more:
                 break
             rows += more
-        merged = {}
-        for j in rows:
-            merged.setdefault(j.get("id"), j)
-        if pages > RP_PAGES and notes is not None:
-            notes.append(f"only the first {len(merged)} jobs were read ({pages} pages)")
-        jobs = []
-        for j in merged.values():                         # a place is a name, or a record with a name or its parts
-            places = [str(p if isinstance(p, str) else p.get("name") or ", ".join(
+        seen = set()
+
+        def item(j):
+            job_id = must(j.get("id"), 500)
+            if job_id in seen:
+                return None
+            places = [str(p if isinstance(p, str) else p.get("name") or ", ".join(    # a name, or a record of its parts
                           str(x) for x in (p.get("city"), p.get("state"), p.get("country")) if x))
                       for p in j.get("locations") or [] if isinstance(p, (str, dict))]
-            jobs.append(job(j.get("id"), j.get("name"), j.get("url"), "; ".join(p for p in places if p)))
+            row = job(job_id, j.get("name"), j.get("url"), "; ".join(p for p in places if p))
+            seen.add(job_id)
+            return row
+        jobs = read_rows(rows, item, notes)
+        if pages > RP_PAGES:
+            notes.append(f"only the first {len(jobs)} jobs were read ({pages} pages)")
         return jobs
     if system == "pinpoint":                              # the text is in the list
         data = json.loads(fetch(f"https://{slug}.pinpointhq.com/postings.json"))
-        jobs = []
-        for j in need(data, "data"):
+
+        def posting(j):
             loc = j.get("location") or {}
             name, city = str(loc.get("name") or ""), str(loc.get("city") or "")
             where = name if city.lower() in name.lower() else ", ".join(x for x in (city, name) if x)
             where += f" ({j.get('workplace_type')})" if j.get("workplace_type") else ""
             text = "\n".join(j.get(k) or "" for k in ("description", "key_responsibilities", "skills_knowledge_expertise",
                                                      "benefits"))
-            jobs.append(job(j.get("id"), j.get("title"), j.get("url"), where, None, plain(text)))
-        return jobs
+            return job(j.get("id"), j.get("title"), j.get("url"), where, None, plain(text))
+        return read_rows(need(data, "data"), posting, notes)
     raise LookupError(f"system '{system}' is not read by the pulse")
 
 
@@ -785,16 +967,14 @@ def read_board(board, titles, skip):
     cards = []
     for item in jobs:
         title = flat(item["title"], 200)
-        if not titles.search(title) or (skip and skip.search(title)):
+        if not fits(titles, title) or (skip and fits(skip, title)):
             continue
-        cards.append({"key": f"web:{board['name']}/{item['id']}", "title": title,
-                      "company": board.get("company") or board["name"],
-                      "url": item["url"] or "", "published": when(item["published"]), "where": place(item["where"], 120),
-                      "text": item["text"] or "", "source": f"{board['name']} ({board['system']})",
-                      "fetch": [board["system"], board["slug"], item["id"]] if not item["text"] else None})
-    notes = [f"board {board['name']} (smartrecruiters {board['slug']}): only the first {SR_PAGES * 100} jobs were read"] \
-        if board["system"] == "smartrecruiters" and len(jobs) >= SR_PAGES * 100 else []
-    notes += [f"board {board['name']} ({board['system']} {board['slug']}): {note}" for note in said]
+        cards.append(tidy({"key": f"web:{board['name']}/{item['id']}", "title": title,
+                           "company": board.get("company") or board["name"],
+                           "url": item["url"], "published": when(item["published"]), "where": place(item["where"], 120),
+                           "text": item["text"] or "", "source": f"{board['name']} ({board['system']})",
+                           "fetch": [board["system"], board["slug"], item["id"]] if not item["text"] else None}))
+    notes = [f"board {board['name']} ({board['system']} {board['slug']}): {note}" for note in said]
     return cards, len(jobs), notes
 
 
@@ -813,14 +993,14 @@ def known(project, cards):
     except (OSError, subprocess.SubprocessError) as exc:
         return {}, [f"history.py could not run: {flat(exc, 200)}"]
     found, problems = {}, []
-    for line in run.stdout.splitlines():
+    for line in run.stdout.split("\n"):                   # splitlines() would also cut at U+2028 and the like
         if line.startswith("attention:"):
             problems.append("history.py: " + line.removeprefix("attention:").strip())
             continue
         parts = line.split(" | ", 2)
         if len(parts) >= 2 and parts[0] in ("skip", "retry", "applied", "rejected", "declined", "tracked", "seen",
                                             "reopened", "new"):
-            found[same_key(parts[1])] = (parts[0], parts[2] if len(parts) > 2 else "")
+            found[same_key(parts[1])] = (parts[0], cell(parts[2]) if len(parts) > 2 else "")
     answers = {c["key"]: found[same_key(c["key"])] for c in cards if same_key(c["key"]) in found}   # printed flat
     if run.returncode not in (0, 1):
         answers = {}
@@ -934,13 +1114,14 @@ def main():
             problems.append(f"feed {url}: {flat(exc, 160)}")
             continue
         problems += [f"feed {url}: {n}" for n in feed_notes]
-        fresh = [c for c in found if not (skip and skip.search(c["title"]))]
+        fresh = [c for c in found if not (skip and fits(skip, c["title"]))]
         if re.search(r"himalayas\.app/|freehire\.me/|t\.me/s/", url):   # mixed fields: keep fitting titles only
             if not titles:
                 problems.append(f"feed {url}: no title words (Watch list 'Title words: ...') - its jobs are not kept")
-            fresh = [c for c in fresh if titles and titles.search(c["title"])]
+            fresh = [c for c in fresh if titles and fits(titles, c["title"])]
         counts.append(f"{urllib.parse.urlsplit(url).netloc} {len(fresh)}/{total}")
         cards += fresh
+    named_alike = {}                                      # {name: the boards of that name that were read}
     for future, b in board_futures.items():
         try:
             found, total, board_problems = future.result()
@@ -950,7 +1131,14 @@ def main():
         jobs_total += total
         problems += board_problems
         cards += found
+        alike_boards = named_alike.setdefault(one_cell(same_key(b["name"])).casefold(), {})
+        slug = b["slug"].partition("/")[0] if b["system"] == "smartrecruiters" else b["slug"]   # IDs of a company
+        alike_boards.setdefault((b["system"], slug.casefold()), f"{b['name']} ({b['system']} {b['slug']})")
     pool.shutdown(wait=False)
+    twins = ["; ".join(found.values()) for found in named_alike.values() if len(found) > 1]
+    if twins:                                             # both keys are web:<name>/<job ID>
+        problems.append(f"{label}: these boards share a name, so openings with the same ID count as one and the second "
+                        f"is lost: {' | '.join(twins)}. Ask the user to rename all but one of them.")
 
     unique = {}
     for c in cards:                                       # the same key from two feeds: keep one
@@ -963,8 +1151,8 @@ def main():
     use_state = not args.no_state and state_path.parent.is_dir()
     shown = load_state(state_path) if use_state else {}
     now = dt.datetime.now(dt.timezone.utc)
-    show, quiet = [], 0
-    for c in cards:
+    show, quiet, waiting, taken = [], 0, {}, {}
+    for c in sorted(cards, key=lambda c: c["published"] or "~"):   # oldest first: the next to leave the feeds' window
         action, text = answers.get(c["key"], ("unchecked", ""))
         if action not in SHOW:
             continue
@@ -973,9 +1161,17 @@ def main():
         if action in QUIET and last and now - last < dt.timedelta(hours=REPEAT_HOURS):
             quiet += 1
             continue
+        taken[c["source"]] = taken.get(c["source"], 0) + 1
+        if taken[c["source"]] > CARDS_SHOWN:              # not marked as shown: it comes back
+            waiting[c["source"]] = taken[c["source"]] - CARDS_SHOWN
+            continue
         if action in QUIET:
             shown[mark] = now.isoformat(timespec="seconds")
         show.append({**c, "history": action, "history_note": text})
+    place_of = {c["key"]: n for n, c in enumerate(cards)}
+    show.sort(key=lambda c: place_of[c["key"]])           # the cards file keeps the order of the sources
+    notes += [f"{source}: {count} more card(s) than the {CARDS_SHOWN} printed are left for the next run; they come "
+              "once the printed ones are recorded in seen.json" for source, count in waiting.items()]
     failed = any(c["history"] == "unchecked" for c in show)
     wanted = [c for c in show if c.get("fetch") and not failed]
     if wanted:                                            # text for shown jobs only: known ones cost nothing
@@ -992,38 +1188,41 @@ def main():
         c.pop("fetch", None)
 
     stamp = dt.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
-    print(f"pulse {stamp} | feeds: {', '.join(counts) or 'none'} | {label}: {len(readable)} boards, "
-          f"{jobs_total} open jobs | cards {len(cards)} | to look at {len(show)}"
-          + (f" | quiet repeats {quiet}" if quiet else ""))
+    say(f"pulse {stamp} | feeds: {', '.join(counts) or 'none'} | {label}: {len(readable)} boards, "
+        f"{jobs_total} open jobs | cards {len(cards)} | to look at {len(show)}"
+        + (f" | quiet repeats {quiet}" if quiet else ""))
     if failed:
-        print("HISTORY FAILED: some cards could not be checked against the history - do not score or notify from this run")
+        say("HISTORY FAILED: some cards could not be checked against the history - "
+            "do not score or notify from this run")
     for c in sorted(show, key=lambda c: c["published"] or "", reverse=True):
         cells = [c["history"].upper(), c["key"], flat(c["title"], 120), flat(c["company"], 60) or "?",
-                 c["published"] or "-", c["url"], place(c["where"], 100) or "-"]
+                 c["published"] or "-", c["url"] or "-", place(c["where"], 100) or "-"]
         cells += [flat(c["history_note"], 160)] if c["history_note"] else []
-        print(" | ".join(cell.replace("|", "/") for cell in cells))
+        say(" | ".join(one_cell(text) if text in (c["key"], c["url"]) else cell(text).replace("|", "/")
+                       for text in cells))
     if not show:
-        print("NOTHING NEW")
+        say("NOTHING NEW")
     if args.all:
         for c in cards:
             action, text = answers.get(c["key"], ("unchecked", ""))
             if action not in SHOW:
-                print(f"known: {action} | {c['key']} | {flat(c['title'], 80)} | {flat(text, 100)}")
+                say(" | ".join((f"known: {action}", c["key"], *(flat(part, limit).replace("|", "/")
+                                                                for part, limit in ((c["title"], 80), (text, 100))))))
     for note in notes:
-        print("note: " + note)
+        say("note: " + note)
     for problem in problems:
-        print("attention: " + problem)
+        say("attention: " + problem)
     if args.cards:                                        # half an emoji from a source becomes '?', not a traceback
         try:
             Path(args.cards).parent.mkdir(parents=True, exist_ok=True)
             Path(args.cards).write_text(json.dumps(show, ensure_ascii=False, indent=1), encoding="utf-8", errors="replace")
         except OSError as exc:
-            print(f"attention: {args.cards} could not be written: {flat(exc, 120)}")
+            say(f"attention: {args.cards} could not be written: {flat(exc, 120)}")
     if use_state and not failed:
         try:
             save_state(state_path, shown)
         except OSError as exc:
-            print(f"attention: {state_path} could not be written: {flat(exc, 120)}")
+            say(f"attention: {state_path} could not be written: {flat(exc, 120)}")
     sys.stdout.flush()
     os._exit(0)                                           # do not wait for a source still dripping data
 

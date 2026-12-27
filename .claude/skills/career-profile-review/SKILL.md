@@ -215,6 +215,9 @@ Windows); if the venv does not exist yet, set it up as described in
 ```
 
 `build_plan.py` prints every paste block with its character count and the list of
-placeholders left in the texts - read that list before handing the plan over.
+placeholders left in the texts - read that list before handing the plan over. It stops when
+somebody has changed the old DOCX: bring `plan.json` in line with that file, then build only
+the PDF. Any other old file that is not as the kit wrote it gets a name of its own, which the
+script prints (`..._old.docx`): show it to the user, it may hold their corrections.
 
 End of career-profile-review.

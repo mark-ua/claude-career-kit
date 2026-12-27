@@ -51,7 +51,7 @@ class Truth(Project):
         self.assertTrue(self.report(pdf, *self.full())["ok"])
         without_resume = self.report(pdf)
         self.assertIn("pdfplumber: missing section headings ['Skills', 'Professional Experience']", without_resume["problems"])
-        data["meta"]["original_name"] = "Jane Roe-Smith"
+        data["meta"]["original_name"] = "Jane Roe-Smqth"
         self.write("resume.json", data)
         self.assertIn("name differs from the master resume", self.report(pdf, *self.full())["problems"])
 

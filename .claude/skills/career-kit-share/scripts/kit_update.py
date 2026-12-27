@@ -53,6 +53,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 import uuid
@@ -682,9 +683,17 @@ def unforeseen(exc):
         else f" The error was a {type(exc).__name__}."
 
 
+# What draws nothing although Unicode does not call it a control or format character: line separators, fillers, the
+# braille blank, variation selectors - but for the one that follows an emoji.
+UNSEEN = re.compile("[\u2028\u2029\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\uffa0\ufe00-\ufe0e"
+                    "\U000e0100-\U000e01ef]|\ufe0f{2}")
+
+
 def check_notes(notes):
     require(notes, "The release has no notes to show.")
     require(len(notes) <= NOTES_LIMIT, "The release notes are too long to show whole.")
+    unseen = any(c not in "\n\t" and unicodedata.category(c)[0] == "C" for c in notes) or UNSEEN.search(notes)
+    require(not unseen, "The release notes hold characters that cannot be seen, so the user cannot read all of them.")
 
 
 def base_of(root, head):

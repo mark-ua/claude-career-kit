@@ -20,7 +20,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from _kit import SKILLS
+from _kit import SKILLS, load
 
 SCRIPT = SKILLS / "career-kit-share" / "scripts" / "export_kit.py"
 
@@ -356,7 +356,7 @@ class Blocked(KitCase):
         """.md .txt .json .py .yaml .yml .swift are scanned - also in sub-folders and with upper-case extensions."""
         files = {"a.md": "Jane Roe", "b.txt": "Jane Roe", "c.json": '{"a": "Jane Roe"}', "d.py": "# Jane Roe\n",
                  "e.yaml": "a: Jane Roe", "f.yml": "a: Jane Roe", "g.swift": "// Jane Roe", "H.MD": "Jane Roe",
-                 ("references", "deep", "i.md"): "Jane Roe", ".hidden.md": "Jane Roe"}
+                 ("references", "deep", "i.md"): "Jane Roe"}
         for name, text in files.items():
             self.put(name, text)
         result = self.export()
@@ -390,7 +390,7 @@ class Blocked(KitCase):
 
     def test_unknown_file_types_block(self):
         """A file that is not a known text type and not in binary_files blocks the export."""
-        for name in ["photo.png", "page.html", "data.csv", "Makefile", ".env", "notes.docx"]:
+        for name in ["photo.png", "page.html", "data.csv", "Makefile", "notes.docx"]:
             with self.subTest(file=name):
                 path = self.put(name, "x")
                 result = self.export()
@@ -1093,6 +1093,31 @@ class Regressions(KitCase):
         result = self.export()
         self.assertEqual(result.returncode, 1, "exported with the send-from address in a file")
 
+    def test_an_address_with_an_ampersand_or_in_quotes_is_a_whole_term(self):
+        """The end of it alone is nobody's address, and a quote in front of it would let the address itself pass."""
+        module = load(SCRIPT, "kit_export_addresses")
+        self.assertEqual(module.mail_terms("'jane&bloomwright@example.org'"), {"jane&bloomwright@example.org", "jane&bloomwright"})
+        self.assertEqual(module.mail_terms("Mail: bloom.jobs@example.org,"), {"bloom.jobs@example.org", "bloom.jobs"})
+
+    def test_a_contact_that_is_written_in_another_way_is_a_term_too(self):
+        """The dash of a word processor in the telephone number, a messenger's link, a profile behind a label, a second address: such a kit
+        could be exported, and the report said nothing."""
+        for contact, line in (({"text": "+47 555\u201301\u2013234"}, "Call +47 555 01 234."), ({"text": "+47 555 01 234"}, "Call 555\u201301\u2013234 at home."),
+                              ({"text": "+47\u2011555\u201101\u2011234"}, "Call 0047-555-01-234."), ({"text": "WhatsApp", "link": "https://wa.me/4755501234"}, "Call +47 555 01 234."),
+                              ({"text": "Phone", "link": "TEL:+4755501234"}, "Call 555 01 234."), ({"text": "SMS", "link": "sms:+47 555 01 234"}, "Call +47 555 01 234."),
+                              ({"text": "LinkedIn: linkedin.com/in/jane-bloomwright"}, "See linkedin.com/in/jane-bloomwright"),
+                              ({"text": "Site: bloomwright.example"}, "See www.bloomwright.example"),
+                              ({"text": "Telegram", "link": "tg://resolve?domain=jane_bloomwright"}, "Write to @jane_bloomwright"),
+                              ({"text": "jane.bloomwright@example.org&bloom.jobs@example.org"}, "Write to bloom.jobs@example.org"),
+                              ({"text": "jane.o\u2019bloom@example.org"}, "Write to jane.o'bloom@example.org")):
+            with self.subTest(contact=contact, line=line):
+                self.write_career(master=dict(MASTER, contact=[contact]))
+                self.put("notes.md", line + "\n")
+                self.assertEqual(self.export().returncode, 1)
+        self.write_career(master=dict(MASTER, contact=[{"text": "Vue.js, Node.js"}]))         # no address
+        self.put("notes.md", "Node.js and 4755501 lines\n")
+        self.assertExported(self.export())
+
     # Until 2.11.0: contact_terms() drops the whole contact line from the phone search when it holds
     # an "@" (plain = "" if "@" in text), so "+1 555 0100 (Telegram @handle)" gives no phone.
     def test_phone_on_a_line_with_a_handle_is_collected(self):
@@ -1277,6 +1302,20 @@ class MoreIdentifiers(KitCase):
         result = self.export()
         self.assertBlocked(result)
         self.assertIn((Z_DEMO + "notes.md", "phone number"), self.leaks(result))
+
+    def test_a_number_is_read_only_from_a_link_that_calls(self):
+        """A date in the address of a talk or the ID of a profile stopped the export as a "phone number", and "tel:+47%20555..." was not read."""
+        for link, line, found in (("tel:%2B47%20555%2001%20234", "Call +47 555 01 234.", True), ("https://wa.me/4755501234", "Call +47 555 01 234.", True),
+                                  ("tel:4755501234", "Call +47 555 01 234.", True), ("sms:4755501234", "Call +47 555 01 234.", True), ("wa.me/4755501234?text=Hi: there", "Call +47 555 01 234.", True),
+                                  ("https://viber.clicks.example/4755501234", "Call +47 555 01 234.", False),
+                                  ("wa.me/4755501234", "Call +47 555 01 234.", True), ("https://janebloomq.example/talks/2026-12-25-keynote", "Released 2026-12-25.", False),
+                                  ("https://www.linkedin.com/in/jane-bloomqwright-12345678", "A sample number: 1234567890", False)):
+            with self.subTest(link=link):
+                self.setUp()
+                self.write_career(contact=[{"text": "Springfield (UTC+0)"}, {"text": "Link", "link": link}])
+                self.put("notes.md", line + "\n")
+                result = self.export()
+                self.assertEqual((Z_DEMO + "notes.md", "phone number") in self.leaks(result) if result.returncode else False, found)
 
     def test_digits_that_only_add_up_to_a_short_number_are_not_a_hit(self):
         """A short national form is matched as one run, not across separate numbers in a file."""

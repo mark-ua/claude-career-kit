@@ -287,6 +287,48 @@ class Contracts(unittest.TestCase):
         for status in self.tracker.REACHED:
             self.assertIn(status, self.tracker.ANSWERED)
 
+    def test_a_stage_nobody_recorded_is_asked_about_with_the_words_the_script_reads(self):
+        """`"reached": "sent"` settles the note of `tracker.py stats`; no document may name another word for it."""
+        self.assertEqual(self.tracker.NO_FURTHER, "sent")
+        self.assertNotIn(self.tracker.NO_FURTHER, self.tracker.REACHED)
+        keep = self.outcomes[self.outcomes.index("**Keep the stage.**"):self.outcomes.index("## Questions before a call")]
+        for text in (f'gets `"reached": "{self.tracker.NO_FURTHER}"`', "Never write it on an open row",
+                     "Only after the application ends", "save the highest known stage first",
+                     "On reopening, remove only this marker", "later human reply even if the row stays closed",
+                     "also a first one with the recruiter, is `interview`",
+                     "a `closed` row gets `replied`"):
+            self.assertIn(text, keep)
+        funnel = self.outcomes[self.outcomes.index("## Reading the funnel"):]
+        for text in ("**A `note:` comes before the numbers.**", "counted rows with an ID",
+                     "rejection already counts as an answer", "closed rows with an `outcome`",
+                     "Never guess a stage", "do not ask about it again", "affected counts as lower bounds",
+                     "Do not create a second key or edit an ambiguous match",
+                     "**No `note:` does not mean complete.**", "confirmed inbound conversation"):
+            self.assertIn(text, funnel)
+        self.assertIn('Keep the highest stage first. Set `rejected`, then apply "No further stage"', self.outcomes)
+        self.assertIn("For missing stages, even without a `note:`", self.apply)
+        self.assertIn("Keep the highest stage before a row becomes", self.apply)
+        self.assertIn('On reopening clear only `"reached": "sent"`; a late answer replaces it', self.apply)
+
+    def test_a_search_stalls_only_when_no_run_found_anything(self):
+        """A full run leaves out what the pulse found first, so its own reports alone prove no stall. The other
+        reports are read, not seen.json: the user's own applications are `recommended` there too, and `first_seen`
+        is the day of the first card, not of the recommendation."""
+        rule = self.hunt[self.hunt.index("- when the search stalls:"):self.hunt.index("- the last message is short")]
+        for text in ("three scheduled runs in a row without a recommended vacancy",
+                     "each further miss", "including this run (fixed or rotating, by date then numeric suffix)",
+                     "A scheduled recommendation resets the streak",
+                     "the other reports from the start of the oldest of those days through now",
+                     "the pulse, the board lists, runs the user asked for", "Count each recommended job once",
+                     'Exclude "Needs checking"', "last such run note in this streak as written", "between none and some",
+                     "the user decides", "no offer to widen the search", "all sources of these runs were blocked",
+                     "such a note is left out of the comparison"):
+            self.assertIn(text, rule)
+        self.assertNotIn("seen.json", rule)
+        self.assertIn('Mark each uncertain row "Needs checking"', self.hunt)
+        self.assertIn('do not count toward "how many scheduled runs a day" or a streak', self.hunt)   # board lists say "Scheduled run" too
+        self.assertEqual(self.hunt.count("three scheduled runs in a row"), 1)
+
     def test_the_rules_that_two_files_share_say_the_same(self):
         """Places where a review found two texts, or a text and the script, apart. Each line here is one of
         those: change both sides together."""
@@ -356,7 +398,7 @@ class Contracts(unittest.TestCase):
         for path in (SKILLS / "career-apply" / "references" / "follow-ups.md", SKILLS / "career-profile-upgrade" / "SKILL.md"):
             self.assertIn("`.claude/skills/career-resume-tailor/references/resume-rules.md`", flat(path.read_text(encoding="utf-8")))
         self.assertIn("before a row becomes `rejected` or `closed`", self.apply)
-        self.assertIn("Before a row becomes `rejected` or `closed`, write the stage it stands at first", self.outcomes)
+        self.assertIn("Before a row becomes `rejected` or `closed`, save the highest known stage first", self.outcomes)
         self.assertIn("once the user says that the application went through the person", warm)
         self.assertEqual(len(re.findall(r"(?m)^- \*\*[^*]+\*\*.* → ", (SKILLS / "career-resume-tailor" / "SKILL.md")
                                         .read_text(encoding="utf-8").split("Entry points:")[1].split("\n\n")[1])), 5)

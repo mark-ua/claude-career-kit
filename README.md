@@ -70,7 +70,8 @@ flowchart LR
    yourself. After 10 days without an answer the agent offers a short follow-up where there is a
    thread to write in - e-mail, a LinkedIn conversation, a Djinni chat (at most two per
    application, each with your yes); after 45 days it offers to close the row, and after
-   an interview it offers a thank-you note. When an answer sets a date for a call or an
+   an interview it offers a thank-you note. It asks about an application that it handed to you
+   when you never said whether you sent it. When an answer sets a date for a call or an
    interview, the agent offers to put it in your calendar with a reminder that morning - the
    employer's own invitation first, otherwise a standard `.ics` file that Calendar, Outlook
    or Google Calendar imports after your yes. When an answer asks about pay, sets a test
@@ -165,6 +166,16 @@ With Codex (preview):
 
 ## Updating
 
+### From 2.18 to 2.19
+
+In a clone there is nothing to move; with a ZIP you move your `career/` ("By hand or from a ZIP"
+below). Nothing in `career/` changes. A package you approved before the update is shown again and
+needs a new yes, as after every update. The resume checker compares more than before: it stops a
+resume whose education or certificates your master resume does not hold, and one that prints a fact
+marked "(unconfirmed)" there. The first `tracker.py sync` may ask about applications that you were
+handed long ago and never reported. A transcript that an earlier version wrote stays as it is, since
+nobody can tell whether you corrected it: to transcribe that recording again, name a new folder.
+
 ### From 2.16 or 2.17 to 2.18
 
 In a clone there is nothing to move; with a ZIP you move your `career/` ("By hand or from a ZIP"
@@ -229,16 +240,16 @@ go on in an open Claude Code session anyway, a small hook that ships with the ki
 (`.claude/settings.json`) tells Claude which skills changed since it loaded them, and
 Claude re-reads them before it goes on. The hook adds nothing otherwise; on Windows it
 needs Git Bash, which comes with Git for Windows. If the kit folder already holds a
-`.claude/settings.json` of your own, keep a copy: `git pull` refuses to overwrite it, and
-an unzip replaces it. Move it aside, update, and put your entries into
-`.claude/settings.local.json`, which the kit never touches.
+`.claude/settings.json` of your own, `git pull` refuses to overwrite it, and with a ZIP it stays
+behind in the old folder: put your entries into `.claude/settings.local.json`, which the kit
+never touches, and move that file aside before you pull.
 
 ### From version 1.x
 
-In version 2 four skills got the `career-` prefix. If you
-unzip over an old copy, delete the folders `profile-upgrade`, `resume-tailor`,
-`job-hunt` and `profile-review` from `.claude/skills/` so that you do not have each
-skill twice. `git pull` removes the old files for you.
+In version 2 four skills got the `career-` prefix. `git pull` removes the old files for you.
+With a ZIP move only your `career/` into the new folder, as above: the old folders
+`profile-upgrade`, `resume-tailor`, `job-hunt` and `profile-review` stay behind, so that you do
+not have each skill twice.
 
 ## Requirements
 

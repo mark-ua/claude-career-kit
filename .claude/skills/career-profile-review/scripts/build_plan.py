@@ -40,6 +40,7 @@ JSON schema (../assets/plan.example.json is a complete example):
 "now" and "paste" texts are printed verbatim (no **bold**), line breaks kept.
 """
 import argparse
+import io
 import json
 import re
 import sys
@@ -56,10 +57,10 @@ for _stream in (sys.stdout, sys.stderr):          # Windows consoles are often c
 RESUME_SCRIPTS = Path(__file__).resolve().parents[2] / "career-resume-tailor" / "scripts"
 sys.path.insert(0, str(RESUME_SCRIPTS))
 try:                                              # same embedded fonts and text cleanup as the resume
-    from build_resume import clean, find_fonts, missing_glyphs
+    from build_resume import MARK, NO_CODE, check_places, clean, find_fonts, missing_glyphs, put_both, write_docx, write_pdf
 except ImportError:
-    sys.exit(f"error: {RESUME_SCRIPTS / 'build_resume.py'} not found - career-profile-review needs the "
-             "career-resume-tailor skill next to it")
+    sys.exit(f"error: {RESUME_SCRIPTS / 'build_resume.py'} not found, or older than this script - career-profile-review "
+             "needs the career-resume-tailor skill next to it, from the same version of the kit")
 
 LABELS = {"where": "Where", "now": "Now", "chars": "characters", "page": "Page"}
 FIELDS = {"text": "text", "subheading": "text", "where": "text", "now": "text", "paste": "text",
@@ -215,6 +216,7 @@ def build_pdf(data, out_path, page_size, fonts):
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import inch
     from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.pdfdoc import PDFInfo
     from reportlab.pdfbase.ttfonts import TTFError, TTFont
     from reportlab.platypus import (HRFlowable, KeepTogether, ListFlowable, ListItem, Paragraph,
                                     SimpleDocTemplate, Table, TableStyle)
@@ -348,11 +350,13 @@ def build_pdf(data, out_path, page_size, fonts):
         canvas.drawRightString(page[0] - margin, 0.45 * inch, f"{labels['page']} {doc.page}")
         canvas.restoreState()
 
-    doc = SimpleDocTemplate(str(out_path), pagesize=page, leftMargin=margin, rightMargin=margin,
+    draft = io.BytesIO()
+    doc = SimpleDocTemplate(draft, pagesize=page, leftMargin=margin, rightMargin=margin,
                             topMargin=0.6 * inch, bottomMargin=0.75 * inch,
                             title=f'{data["title"]} - {data["person"]}', subject=data["title"],
-                            author="", creator="Career Kit")
+                            author="", creator="Career Kit", producer=f"{PDFInfo.producer} {MARK} {NO_CODE}")
     doc.build(story, onFirstPage=on_page, onLaterPages=on_page)
+    write_pdf(draft.getvalue(), out_path)
 
 
 # ---------------------------------------------------------------- DOCX
@@ -459,7 +463,7 @@ def build_docx(data, out_path, page_size):
     add_runs(footer, data["footer"] or f'{data["title"]} · {data["person"]}', size=8, color=MUTED, plain=True)
     props = doc.core_properties
     props.title, props.author, props.comments = f'{data["title"]} - {data["person"]}', "", ""
-    doc.save(str(out_path))
+    write_docx(doc, out_path)
 
 
 # ---------------------------------------------------------------- main
@@ -494,22 +498,17 @@ def main():
     if size not in ("a4", "letter"):
         fail(f'page size must be "a4" or "letter", got "{size}"')
     fonts = find_fonts(args.font)
-    for path in (args.out_pdf, args.docx):        # before either file changes, so that the two still match
-        if path and Path(path).is_file():
-            try:
-                with open(path, "ab"):            # Word and PDF readers lock the files they show (Windows)
-                    pass
-            except OSError as exc:
-                fail(f"cannot write {path} ({exc.strerror}) - if it is open in Word or a PDF reader, close it "
-                     "and run again")
-
+    check_places(args.out_pdf, args.docx, "the plan JSON")
     from reportlab.platypus.doctemplate import LayoutError
-    Path(args.out_pdf).resolve().parent.mkdir(parents=True, exist_ok=True)
+    pdf, docx = io.BytesIO(), io.BytesIO()        # both are ready before the first one takes its place
     try:
-        build_pdf(data, args.out_pdf, size, fonts)
+        build_pdf(data, pdf, size, fonts)
     except LayoutError as exc:
         fail(f"a block does not fit on one page ({str(exc)[:120]}…) - split a very long table cell "
              "or text into several")
+    if args.docx:
+        build_docx(data, docx, size)
+    put_both(args.out_pdf, pdf, args.docx, docx)
     print(f"pdf: {args.out_pdf} (font: {fonts[0]}, page: {size})")
     missing = missing_glyphs(printed_texts(data), fonts[1])
     if missing:
@@ -520,8 +519,6 @@ def main():
               "reversed (the DOCX is fine) - send the DOCX to read, or write the plan in a left-to-right "
               "language")
     if args.docx:
-        Path(args.docx).resolve().parent.mkdir(parents=True, exist_ok=True)
-        build_docx(data, args.docx, size)
         print(f"docx: {args.docx}")
     if args.preview:
         import pypdfium2 as pdfium

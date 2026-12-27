@@ -169,12 +169,16 @@ In short:
 
 Write `forbid.json` in the application folder: every term from "Do not claim" and from
 "Disclosure rules → must not be named" in `candidate.md` - bare terms, one name or tool
-per entry, without notes (`{"claim": ["Kubernetes"], "disclosure": ["Acme Bank"]}`).
+per entry, without notes (`{"claim": ["Kubernetes"], "disclosure": ["Acme Bank"]}`). The
+checker finds a Cyrillic name in most of its cases when it is one word of five letters or
+more, or several with seven. List each case yourself for a shorter one ("Адат", "Адату",
+"Адатом") and for one that changes in a rarer way ("Вудколір", "Вудкольору").
 
 Build and check (see "Scripts"). Iterate until the checker reports no problems and
 the PDF preview looks clean. Then do a **truth pass**: reread every line of the final
 resume against the master file and `candidate.md`. Anything not traceable to them is
-removed or confirmed with the user.
+removed or confirmed with the user. The checker compares jobs, education, certificates,
+numbers, skills and "(unconfirmed)" facts; a claim in other words only this reading finds.
 
 Report keyword coverage as it is, with the missing terms listed. Missing must-haves
 are information for the user and material for the study list - do not add wording to
@@ -203,10 +207,12 @@ its prep file.
 
 Finally record the pack in `career/job-search/seen.json`: add `"pack": "<folder
 name>"` to this vacancy's entry so job searches do not present it as new. If the
-entry is missing or its verdict is `unread: …`, set the verdict to `recommended` and
-`score` to the match score. Key a new entry `<board>:<job id>`; for a posting from
+entry is missing or its verdict is `unread: …` or `excluded: …` (the user wants it all the
+same), set the verdict to `recommended` and `score` to the match score. Key a new entry
+`<board>:<job id>`; for a posting from
 anywhere else (a company site, pasted text) use `other:<company>-<role>` (lowercase,
-hyphens). Then run `tracker.py sync` (`career-apply`, "Scripts"); a row it adds as
+hyphens). It also gets `title`, `company`, `first_seen` (today) and `url` when there is a
+link: by them a search knows the same job again on another board. Then run `tracker.py sync` (`career-apply`, "Scripts"); a row it adds as
 `unknown` for the pack you have just built becomes `prepared`.
 
 ### 7. Mock interview - only when asked
@@ -264,12 +270,17 @@ language, write the content in that language and set the headings in
 `education`, `certifications`, `languages`). Pass `--resume resume.json` to the
 checker so it looks for the same headings. Dates follow that language's usual form.
 Right-to-left scripts (Hebrew, Arabic) come out reversed in the PDF, and the builder
-warns: ask the user whether to write the resume in another language or to send the
-DOCX (`--docx`), read before sending.
+warns; Hindi, Tamil and scripts like them come out with vowels in the wrong place. Ask the
+user whether to write the resume in another language or to send the DOCX (`--docx`), read
+before sending: `outbox.py` refuses the PDF of such a resume.
 
 A translated job keeps the master's version for the `--master` comparison: add
 `"original": {"title": ..., "company": ..., "dates": ...}` copied unchanged from
-`master-resume.json`, and `meta.original_name` if the name is written differently.
+`master-resume.json`, and `meta.original_name` if the name is written differently. A
+translated education entry or certificate gets an `original` in the same way (`degree`,
+`school`, `dates`; `name`, `issuer`, `issued`). In a resume in the master's own language
+`original` has no place: it would print another title than the one held. English headings of
+your own ("Work Experience") make no translation of it.
 The checker refuses a translated job that prints other years than its "original" (or
 "present" for a job that ended), or whose master version is still marked
 "(unconfirmed)". The truth pass then checks that each translation says the same thing.
@@ -333,7 +344,9 @@ Check:
 ```
 
 - `warning:` lines do not fail the check, but each one is dealt with before the pack is
-  shown. An `echo` (5+ words shared with the posting) is rewritten in the candidate's own
+  shown. Numbers or skills "that the master resume does not hold": find the source, or take
+  them out; what the user confirms goes into the master file first. An expired certificate:
+  ask, or leave it out. An `echo` (5+ words shared with the posting) is rewritten in the candidate's own
   words, keeping the hard keywords - or kept when it is a title, a list of their products
   or markets, or a short quotation, and then named in the final summary. A date with a long
   dash means the PDF came from an older builder: build it again - but not for a pack the
@@ -352,12 +365,25 @@ Check:
   `--font REGULAR.ttf BOLD.ttf`.
 - Add `--max-pages 1` to the check when the resume must fit one page (up to ~7
   years of experience, or when the user asked); the default allows two.
+- "The PDF does not show what the resume JSON says", or shows what it does not say: the JSON
+  was changed after the build. Build again; never edit the PDF: one of version 2.19 or later that
+  was changed after the build is refused, or compared as another program's when that one has put
+  its name into it. A PDF that another program made is changed there, or its JSON is corrected
+  to say the same (titles, employers and dates stay as in the master resume). The check quotes the
+  numbers and links in which the two differ and the first twelve lines: compare each one with the
+  page, and read the file whole - which bullet stands under which job only a person sees.
 - Look at the PNG previews after every build - the checker cannot see an ugly page
-  break or a last page with three lines on it. No tool here checks spelling: read the
+  break. No tool here checks spelling: read the
   final text once only for spelling and grammar.
 - Add `--docx <same name>.docx` to the build only when the application form asks for
-  Word, or the user wants it. The DOCX is a plain copy (links are not clickable) and
-  is not covered by the checker - open it and read it before sending.
+  Word, or the user wants it. The DOCX is a plain copy (links are not clickable). Only
+  `outbox.py check` reads it - its words, which must be those of the JSON, and its properties,
+  not its layout: open it and read it before sending.
+- The builder writes over an old file only when every byte of it is as the kit wrote it. A DOCX
+  that somebody changed stops it: bring the JSON in line with that file, then build only the PDF.
+  Any other old file (of a version before 2.19, from another program, with comments) gets a name
+  of its own, which the builder prints (`..._old.pdf`, `..._with_notes.pdf`): read it, show it to
+  the user, and never delete it without their word - it may hold their corrections.
 - The JSON schema is documented at the top of `build_resume.py`.
 
 ## References

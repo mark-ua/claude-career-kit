@@ -528,7 +528,7 @@ class Properties(ExtraCase):
         simple one, or a code split over runs) is a link the reader sees."""
         fields = ('<w:p><w:fldSimple w:instr=" HYPERLINK &quot;mailto:jane.roe@fabrikam.example&quot; "><w:r><w:t>Email '
                   'me</w:t></w:r></w:fldSimple></w:p><w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText '
-                  'xml:space="preserve"> HYPERLINK "mailto:pat.lee@</w:instrText></w:r><w:r><w:instrText>northwind.example" '
+                  'xml:space="preserve"> HYPERLINK "mailto:pat.lqe@</w:instrText></w:r><w:r><w:instrText>northwind.example" '
                   '</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>Pat</w:t></w:r><w:r>'
                   '<w:fldChar w:fldCharType="end"/></w:r></w:p>')
         folder = self.followup([f"{SAMPLE}.docx"], make=lambda path: make_docx(
@@ -660,6 +660,20 @@ class Pdf(ExtraCase):
         self.assertIn(f"{SAMPLE}.pdf has comments in it - they go along with the file; delete the ones not meant for "
                       "the employer", self.notes(result))
 
+    def test_a_form_that_is_filled_in(self):
+        """What stands in a field is on the page, as an address typed there; a field that nobody sees hides it, as the name of a layer hides
+        a client's."""
+        field = "<< /Type /Annot /Subtype /Widget /FT /Tx /T (mail) /V (jane.roe@fabrikam.example) /Rect [{}] {}>>"
+        for number, (box, more, refused) in enumerate((("40 40 300 60", "", False), ("40 40 300 60", "/F 4 ", False), ("40 40 300 60", "/F 2 ", True), ("40 40 300 60", "/F 32 ", True),
+                                                       ("0 0 0 0", "", True), ("null", "", True)), 1):
+            with self.subTest(box=box, more=more):
+                folder = self.followup([f"{SAMPLE}.pdf"], name=f"2026-01-1{number}_northwind_x_followup", make=lambda path: make_pdf(path, annots=(field.format(box, more),)))
+                result = self.outbox("check", folder)
+                self.refused(result, "an e-mail address in its properties or comments ['jane.roe@fabrikam.example']") if refused else self.ok(result)
+        layer = "/OCProperties << /OCGs [<< /Type /OCG /Name (Woodgrove Bank) >>] /D << >> >>"
+        folder = self.followup([f"{SAMPLE}.pdf"], name="2026-01-20_northwind_x_followup", make=lambda path: make_pdf(path, catalog_extra=layer))
+        self.refused(self.outbox("check", folder), "(properties and links): forbidden terms present: ['Woodgrove Bank']")
+
     def test_a_file_attached_to_a_pdf_page_is_refused(self):
         """A file attached through a page annotation goes out with the PDF: refused like an embedded file."""
         def note(add, stream):
@@ -766,7 +780,7 @@ class Pdf(ExtraCase):
             path, catalog_extra="/Owner (jane.roe\\100fabrikam\\056example) /Client (Woodgrove Bank)"))
         self.refused(self.outbox("check", folder), "an e-mail address in its properties or comments "
                                                    "['jane.roe@fabrikam.example']",
-                     "(properties and links): forbidden terms present: ['Woodgrove Bank']")
+                     "(left in its bytes): forbidden terms present: ['Woodgrove Bank']")
 
     def test_a_null_note_and_a_mailto_note_are_fine(self):
         """A null entry among the page's notes is skipped, and a link whose text is its own mailto: address is fine."""

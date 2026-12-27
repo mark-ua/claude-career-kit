@@ -15,9 +15,10 @@ In the folder of such a message:
   (`.claude/skills/career-resume-tailor/references/resume-rules.md`): when the link may not
   stay, the copy of `resume.json` in this folder and the signature of the message go
   without it. The pack that is already out is not changed;
-- the resume PDF is built again with `build_resume.py`. If the checker says a job no longer
-  matches the master resume (the master changed since, for example a job that ended),
-  change only the title, employer or dates it names, copied from the master - nothing else
+- the resume PDF is built again with `build_resume.py`. If the checker says a job, an
+  education entry or a certificate does not match the master resume (the master changed
+  since, for example a job that ended, or the older pack was checked less strictly),
+  change only the fields it names, copied from the master - nothing else
   - and say in the package that the attached resume differs from the one sent in that point;
 - an e-mail carries the resume again; a LinkedIn message may go without it - a package with
   channel `linkedin-message` only. A package with channel `manual` always lists the resume,

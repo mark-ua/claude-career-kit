@@ -44,7 +44,17 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-CACHE = Path(os.environ.get("CAREER_KIT_CACHE", Path.home() / ".cache" / "career-kit"))
+
+def cache_folder():
+    """CAREER_KIT_CACHE as an absolute path, because the start line is run in another folder and quotes
+    a tilde (transcribe.py does the same); an empty value counts as not set."""
+    value = os.environ.get("CAREER_KIT_CACHE", "")
+    if value.strip():
+        return Path(os.path.abspath(os.path.expanduser(value)))
+    return Path.home() / ".cache" / "career-kit"
+
+
+CACHE = cache_folder()
 BIN = CACHE / "bin" / "interview-recorder"
 BUILT_FROM = CACHE / "bin" / "interview-recorder.source-sha256"    # the source the binary was built from
 SRC = Path(__file__).resolve().parent / "interview_recorder.swift"
@@ -214,14 +224,19 @@ def status_age(status):
 
 
 def track_warnings(meta):
-    """A track much shorter than the recording means that part of its audio did not arrive: it
+    """What a finished recording's meta.json says went wrong. An "error" is a file that could not be
+    written: the recorder stopped there. A track much shorter than the recording means that part of its audio did not arrive: it
     stopped (a sound device that changed), or the Mac slept - the recorder's clock stops during
     a sleep, so a sleep is not filled with silence and only shows as a shorter track."""
+    lines = []
+    if meta.get("error"):
+        lines.append(f"warning: the recorder stopped by itself, it could not write any further ({meta['error']}). What "
+                     f"was said before is in {AUDIO[0]} and {AUDIO[1]}, the rest of the call is missing - tell the user, "
+                     "and free space on the disk before recording again")
     try:
         total = float(meta.get("seconds") or 0)
     except (TypeError, ValueError):
-        return []
-    lines = []
+        return lines
     for key, label in (("mic", "microphone"), ("system", "system audio")):
         part = meta.get(key) if isinstance(meta.get(key), dict) else {}
         try:

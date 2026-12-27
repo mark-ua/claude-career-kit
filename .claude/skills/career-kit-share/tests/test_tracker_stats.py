@@ -20,9 +20,10 @@ def line(group, sent, answered, rate, interviews=0, offers=0, rejected=0):
 
 class StatsCase(base.TrackerCase):
     def stats(self, p, *args, fit=False):
-        """The stats lines of a run that must end with exit code 0. The lines per band of the Fit column are
-        left out unless `fit` is true: every made-up vacancy has the score 80, so they repeat the total."""
-        shown = self.ok(p.run("stats", *args)).stdout.splitlines()
+        """The counts of a run that must end with exit code 0, without its notes (see Unrecorded). The lines per
+        band of the Fit column are left out unless `fit` is true: every made-up vacancy has the score 80, so they
+        repeat the total."""
+        shown = [x for x in self.ok(p.run("stats", *args)).stdout.splitlines() if not x.startswith("note: ")]
         return shown if fit else [x for x in shown if not x.startswith("fit ")]
 
     def applied(self, p, key, ago, channel="gmail", title="Product Designer", company="Northwind", folder=None):
@@ -432,6 +433,148 @@ class Stages(StatsCase):
         self.ok(p.sync())
         p.set_cells(KEY, status="offer")
         self.assertEqual(self.stats(p)[-1], line("total", 1, 1, "100%", interviews=1, offers=1))
+
+
+class Unrecorded(StatsCase):
+    """Ended rows whose stage nobody recorded make the numbers too low: stats names them above the counts."""
+    HOW = 'but seen.json has no stage in "reached" (look it up or ask, never guess; "sent" only when '
+    REJECTED = "note: rejected, counted as no interview, " + HOW + "the no was the only answer): "
+    CLOSED = "note: closed with an outcome, counted as unanswered, " + HOW + "no person answered): "
+
+    def project(self, **statuses):
+        """One vacancy sent 40 days ago per status: djinni:<name>."""
+        p = base.Project(self)
+        for n, name in enumerate(statuses):
+            self.applied(p, f"djinni:{name}", 40, title=f"Designer {n}", company=f"Contoso {n}")
+        self.ok(p.sync())
+        for name, status in statuses.items():
+            p.set_cells(f"djinni:{name}", status=status)
+        return p
+
+    def notes(self, p):
+        return base.lines(self.ok(p.run("stats")), "note:")
+
+    def test_ended_rows_without_a_stage_are_named_above_the_counts(self):
+        """Every rejected row, and a closed one with an outcome; an open row and one closed in silence are not."""
+        p = self.project(a="rejected", b="rejected", c="closed", d="closed", e="replied", f="sent")
+        p.entries["djinni:c"]["outcome"] = f"{day(20)}: a call, then the role was frozen"
+        p.save_seen()
+        shown = self.ok(p.run("stats")).stdout.splitlines()
+        self.assertEqual(sorted(shown[0].removeprefix(self.REJECTED).split(", ")), ["djinni:a", "djinni:b"])
+        self.assertEqual(shown[1], self.CLOSED + "djinni:c")
+        self.assertEqual(len(self.notes(p)), 2)
+        self.assertEqual(shown[-1], line("total", 6, 3, "50%", rejected=2))
+
+    def test_a_recorded_stage_settles_the_note_and_changes_the_counts(self):
+        """The stage that the user remembers is written once: the row is counted by it and not named again."""
+        p = self.project(a="rejected", c="closed")
+        p.entries["djinni:a"]["reached"] = "interview"
+        p.entries["djinni:c"].update(outcome=f"{day(20)}: a call", reached="replied")
+        p.save_seen()
+        self.assertEqual(self.notes(p), [])
+        self.assertEqual(self.stats(p)[-1], line("total", 2, 2, "100%", interviews=1, rejected=1))
+
+    def test_sent_says_that_it_got_no_further(self):
+        """"reached": "sent" settles the note in any letter case, and changes no number."""
+        for value in ("sent", "Sent", " SENT "):
+            with self.subTest(value=value):
+                p = self.project(a="rejected", c="closed")
+                p.entries["djinni:c"]["outcome"] = f"{day(20)}: no answer, closed"
+                p.save_seen()
+                before = self.stats(p)
+                self.assertEqual(len(self.notes(p)), 2)
+                for name in "ac":
+                    p.entries[f"djinni:{name}"]["reached"] = value
+                p.save_seen()
+                self.assertEqual(self.notes(p), [])
+                self.assertEqual(self.stats(p), before)
+
+    def test_a_word_that_is_no_stage_does_not_settle_the_note(self):
+        """A typo or another type must not hide a row for good."""
+        for value in ("hired", "yes", "unknown", "none", "applied", "sent-test", "-", "", 5, None, ["interview"]):
+            with self.subTest(value=value):
+                p = self.project(a="rejected")
+                p.entries["djinni:a"]["reached"] = value
+                p.save_seen()
+                self.assertEqual(self.notes(p), [self.REJECTED + "djinni:a"])
+
+    def test_sent_is_no_stage_of_its_own(self):
+        """"sent" neither turns a row closed before applying into an application nor asks for another status."""
+        p = self.project(a="sent")
+        p.seen("dou:4", title="UX Designer", company="Fabrikam", first_seen=day(3), reached="sent")
+        self.ok(p.sync())
+        p.set_cells("dou:4", status="closed")
+        p.entries["djinni:a"]["reached"] = "sent"
+        p.save_seen()
+        self.assertEqual(self.stats(p)[-1], line("total", 1, 0, "0%"))
+        self.assertEqual(self.notes(p), [])
+        self.assertEqual(base.lines(p.check(), "attention:"), [])
+
+    def test_a_row_opened_again_must_not_keep_sent(self):
+        """Closed in silence with "sent", then the company came back: closed once more with that word, the interview
+        would be lost without a note. So sync and check ask for the stage while the row still shows it."""
+        p = self.project(a="closed")
+        p.entries["djinni:a"]["reached"] = "sent"
+        p.save_seen()
+        self.assertEqual(base.lines(p.sync(), "attention:"), [])
+        for status in ("replied", "interview", "test-task", "offer"):
+            with self.subTest(status=status):
+                p.set_cells("djinni:a", status=status)
+                for result in (p.check(), p.sync()):
+                    self.assertEqual(base.lines(result, "attention:"),
+                                     [f'attention: djinni:a: {status}, but seen.json still has "reached": "sent" - '
+                                      f"write {status} there"])
+        p.entries["djinni:a"]["reached"] = "offer"
+        p.save_seen()
+        self.assertEqual(base.lines(p.sync(), "attention:"), [])
+
+    def test_every_row_is_named_as_the_tracker_writes_it(self):
+        """However many there are, in their own letter case: the agent looks each one up by this ID."""
+        p = base.Project(self)
+        keys = [f"web:Contoso-{n}/Senior-Designer" for n in range(60)]
+        for n, key in enumerate(keys):
+            p.seen(key, title=f"Designer {n}", company=f"Contoso {n}", first_seen=day(31), applied=day(30))
+        p.write(table(closed="\n".join(row(key, status="rejected") for key in keys)))
+        self.ok(p.sync())
+        notes = self.notes(p)
+        self.assertEqual(len(notes), 1)
+        self.assertEqual(sorted(notes[0].removeprefix(self.REJECTED).split(", ")), sorted(keys))
+
+    def test_a_send_log_alone_is_enough(self):
+        """The send is known only from the application's folder: seen.json has no entry, or one without "applied"."""
+        p = base.Project(self)
+        for name, key, title in (("a", "djinni:a", "Designer"), ("c", "djinni:c", "Illustrator")):
+            p.folder(f"{day(40)}_{name}", key, status="sent", history=sent_history(40), title=title, company=f"Contoso {name}")
+        p.seen("djinni:c", title="Illustrator", company="Contoso c", first_seen=day(41), outcome=f"{day(20)}: a call")
+        self.ok(p.sync())
+        p.set_cells("djinni:a", status="rejected")
+        p.set_cells("djinni:c", status="closed")
+        self.assertEqual(self.notes(p), [self.REJECTED + "djinni:a", self.CLOSED + "djinni:c"])
+
+    def test_a_row_without_an_id_is_counted_and_not_named(self):
+        """There is no entry to write the stage to; sync asks for the ID."""
+        p = base.Project(self)
+        p.write(table(closed=row("", status="rejected")))
+        shown = self.ok(p.run("stats")).stdout.splitlines()
+        self.assertEqual(shown[-1], line("total", 1, 1, "100%", rejected=1))
+        self.assertEqual(self.notes(p), [])
+
+    def test_a_row_that_is_not_counted_is_not_named(self):
+        """Closed before applying: no application, so no number is too low because of it."""
+        p = base.Project(self)
+        p.seen("dou:4", title="UX Designer", company="Fabrikam", first_seen=day(3),
+               outcome=f"{day(2)}: closed before applying, the posting is gone")
+        self.ok(p.sync())
+        p.set_cells("dou:4", status="closed")
+        self.assertEqual(self.notes(p), [])
+
+    def test_sync_and_check_do_not_repeat_it(self):
+        """They run many times a day, also unattended: the note belongs to the numbers."""
+        p = self.project(a="rejected")
+        self.assertEqual(len(self.notes(p)), 1)
+        for result in (p.sync(), p.check()):
+            self.assertEqual(base.lines(result, "note:"), [])
+        self.assertEqual(p.check().returncode, 0)
 
 
 class Via(StatsCase):

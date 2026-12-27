@@ -217,7 +217,7 @@ class Check(OutboxCase):
                               recipient={"name": "", "address": "jobs@northwind.example, hr@northwind.example",
                                          "source": "the posting"})
         problems = self.problems(self.refused(self.outbox("check", folder)))
-        for problem in ("recipient.address must be exactly one plain e-mail address",
+        for problem in ('recipient.address must be exactly one plain e-mail address (one with other signs goes by the channel "manual")',
                         '"from" must be the Gmail address the message is sent from', "subject is empty",
                         "gmail needs message_file"):
             self.assertIn(problem, problems)

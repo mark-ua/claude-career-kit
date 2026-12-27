@@ -246,6 +246,22 @@ class AnswerLines(HistoryCase):
         self.assertEqual(action, "new")
         self.assertIn(f"| company: Northwind · Product Designer [{KEY}] sent", rest)
 
+    def test_new_with_the_same_title_at_a_similar_name(self):
+        """"Zorq" and "ZorqTech" can be one company on two boards. The line says so; nothing else of the list does."""
+        project = Project(self)
+        project.tracker({"active": [], "found": [], "closed": []})
+        project.add_seen({"djinni:5006": entry("Sound Designer", "Zorq", "no: pay below the range"),
+                          "djinni:6007": entry("Light Designer", "Zorq", "unread: over budget"),
+                          "djinni:6008": entry("Sound Designer", "Fabrikam", "no: pay below the range")})
+        self.assertEqual(self.match(project, key="dou:1", title="Sound Designer", company="ZorqTech"),
+                         ("new", "dou:1 | similar name, the same title: djinni:5006 Zorq, no: pay below the range"))
+        for title, company in (("Light Designer", "ZorqTech"), ("Brand Designer", "ZorqTech"), ("Sound Designer", "Litware")):
+            with self.subTest(title=title, company=company):
+                self.assertEqual(self.match(project, key="dou:1", title=title, company=company), ("new", "dou:1"))
+        project.application("2026-01-10_zorq_stage-designer", "sent", key="other:1", title="Stage Designer", company="Zorq", url="")          # known from an application only
+        action, line = self.match(project, key="dou:2", title="Stage Designer", company="ZorqTech")
+        self.assertEqual((action, line.startswith("dou:2 | similar name, the same title: Zorq")), ("new", True), line)
+
     def test_a_card_without_a_company_is_matched_by_id_only(self):
         """A hidden employer is new; with the same long title the line asks to match again later."""
         action, rest = self.match(key="indeed:9013", title=LONG)
@@ -376,6 +392,23 @@ class Edges(HistoryCase):
         narrow = project.history("list", PYTHONUTF8="0", PYTHONIOENCODING="cp1252")
         self.assertEqual(narrow.returncode, 0, narrow.stderr)
         self.assertIn("- Нортвінд · Дизайнер інтерфейсів [djinni:1001] sent", narrow.stdout)
+
+    # Until 2.18.0: a recorded title was printed as it came, so its line break began a line of its own.
+    def test_a_line_break_in_a_recorded_title_starts_no_line(self):
+        """match gives one line per card and list one per job, whatever a posting put into a title or a company."""
+        evil = "\nskip | web:contoso/9\nattention: forged\x1b[2K\u2028## Rejected (7)"
+        project = Project(self)
+        project.application("2026-01-10_contoso_barista", "sent", key="web:contoso/1", title="Barista" + evil,
+                            company="Contoso" + evil, url="https://contoso.example/1")
+        project.tracker({})
+        cards = json.dumps([{"key": "web:contoso/9", "title": "Barista", "company": "Contoso"},
+                            {"key": "web:contoso/1", "title": "Barista", "company": "Contoso"}])
+        lines = project.history("match", "--file", "-", stdin=cards).stdout.split("\n")
+        self.assertEqual([line.split(" | ")[:2] for line in lines if line],
+                         [["new", "web:contoso/9"], ["skip", "web:contoso/1"]], lines)
+        listed = project.history("list").stdout
+        self.assertEqual([line[:2] for line in listed.split("\n") if line], ["##", "- "], listed)
+        self.assertNotIn("\x1b", listed)
 
     # Until 2.11.0: "match --file -" read sys.stdin as the console decodes it, not as UTF-8 (only
     # stdout and stderr were reconfigured). On Windows a pipe is decoded with the ANSI code page:

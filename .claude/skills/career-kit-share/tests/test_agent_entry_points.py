@@ -158,7 +158,7 @@ class Behaviour(unittest.TestCase):
         channels = flat(SKILLS / "career-apply" / "references" / "channels.md")
         for text in (self.apply, channels):
             self.assertNotIn("finish --status handed-off", text)
-        self.assertIn("`outbox.py handoff <folder> --code <code shown> --evidence \"<why>\"`", channels)
+        self.assertIn("`outbox.py handoff <folder> --code <code shown> --evidence '<why>'`", channels)
         self.assertIn("`handoff` refuses a package that changed after it was shown", self.apply)
         self.assertIn("`outbox.py audit <folder> --code <the code the reviewer got> --verdict GO`", self.apply)
 

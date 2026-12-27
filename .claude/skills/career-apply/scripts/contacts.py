@@ -31,20 +31,29 @@ match prints, for each company asked for:
     contacts | <company asked> | <people under that name>[ | similar name: <people>]
     contact | <company asked> | <name> | <position> | <company as the file writes it> | connected <date> | <profile address>
     similar name | <company asked> | <company as the file writes it, or "-"> | people: <how many>
-The position is the cell of the column "Position" (also "Job Title" or "Role"), else of
-"Title"; the date, of "Connected On" or "Connected"; the address, of "URL", "Profile", "Profile
-URL" or "LinkedIn", only when the cell is a link (http:// or https:// and a host with a dot, or
-a host with a dot and a path: "linkedin.com/in/jane-roe"), else "-" - what else a list keeps
-there, a remark or a plain telephone number, is never printed. "Surname" and "Family Name" are "Last
-Name", "Given Name" is "First Name", "Full Name" is "Name" - each only when the file has no
-column of that name; a header with both "First Name" and "Name" and no "Last Name" is refused:
-whose name is which? So is one with a second column for the company beside "Company": which one
+The position is the cell of the column "Position", else of "Job Title", "Title" or "Role": the first
+of them, in this order, whose cell says something. The date is the cell of "Connected On" or
+"Connected", only when the whole cell is a date: a day, a month (by its English name, or as in
+2021-03-05 and 05.03.2021) and a year, a month and a year, or a year; an ISO date may have a time.
+Any other text there - a remark, a telephone number, 05/03/2021 (which part is the day?) - is
+never printed: "-", and a note says how many such cells there are. The address is the cell of
+"URL", "Profile", "Profile URL" or "LinkedIn", only when it is a link (http:// or https:// and a
+host with a dot, or a host with a dot and a path: "linkedin.com/in/jane-roe"), else "-" - what else
+a list keeps there, a remark or a telephone number, is never printed, nor is a link that is a
+telephone number ("https://wa.me/14255550100", any link of WhatsApp, Viber or Signal, "t.me/+" and
+digits; a number that has letters around it in the link is not recognised). "Surname" and "Family Name" are
+"Last Name", "Given Name" is "First Name", "Full Name" is "Name" - each only when the file has no
+column of that name; a person with no first and no last name is read by "Name", when it is filled.
+A header with both "First Name" and "Name" and no "Last Name" is refused: whose name is which? So
+is one with other columns for the company beside "Company", all named at once: which one
 is the employer of today? Such a column is called by a name for the company - company, employer
 or organisation, also with "name" - alone, with words in brackets or behind a small word, a dash
 or a colon ("Employer", "Company (LinkedIn)", "Company as of 2026"), or joined to another name
 ("Company & position"); or its label has one of these words and a word for today ("Current company -
 LinkedIn", "Last company (current)"). A column for a company of the past ("Former employer") or for
 a thing of a company or a job ("Company website", "Role at current company") is the user's own.
+A Cyrillic letter that looks like a Latin one is that letter in a label. When only such a letter makes a
+label "Company" or a name column, the file is refused, and the message names the label.
 "contact" is a person whose company has the name asked for (legal words such as Ltd or GmbH,
 "the", "and" between two words, ".com" after a name and accents do not count; "North Wind" is
 "Northwind", "Fabrikam and Tailspin" is "Fabrikam & Tailspin"; a mark that makes another letter, as in
@@ -55,8 +64,8 @@ whole - in the file and on a card of count: a company cell of more than 2,000 ch
 company of the file whose name starts with all the words of the name asked for, or the other
 way round ("Northwind" and "Northwind Europe Ltd" - also "Tail" and "Tail Design Studio"), or
 differs from it only by a legal form that can be a part of a name when it comes first
-("Litware" and "AG Litware"). It may be another employer, so nobody is printed for it: only
-the name as the file writes it and how many people stand under it - and only a plain name:
+("Litware" and "AG Litware", "Fabrikam" and "UAB Fabrikam"). It may be another employer, so nobody is
+printed for it: only the name as the file writes it and how many people stand under it - and only a plain name:
 letters, digits, spaces, dashes, quotation marks and & . , ' ( ) ! +, no "www.", no comma with
 no space after it, fewer than seven digits (of any script), at most 120 characters. Any
 other name - a web link, a telephone number, the mask of an address, a semicolon or a tab that
@@ -113,7 +122,7 @@ A record is read only when its cells stand where the header says, and a file has
   "[Company] (current)", "(x) «Company»", "Company (the employer on the day the list was
   made)"), nor the sign of a trade mark ("Company™", "Name℠"); an apostrophe (’) is none - nor
   quotation marks around the whole row. Names of columns joined by / & + , "and" or "or" are a
-  label too ("Name/Surname", "Company or employer"), when every part is one.
+  label too ("Name/Surname", "Company or employer", "Name/E-mail"), when every part is one.
   One row is a person whatever its cells say: a row of one line, of the table's width, with
   its straight quotation marks in their places, whose profile column holds the address of a
   LinkedIn profile and nothing else, in its usual form
@@ -126,9 +135,9 @@ A record is read only when its cells stand where the header says, and a file has
   odd number of quotation marks, nor one with a cell outside quotation marks that holds a
   straight one, or an odd number of those of type (“ ” „ « » ‹ › 「 」 『 』 〝 〞 〟 ｢ ｣ ﹁ ﹂
   ﹃ ﹄ ‚ ＂ - the full-width ＂ is no mark for csv either), in any row:
-  'Pat Hill, "Lead, Design", Tailspin', 'Jo "JJ" Lee', 'Pat Hill, “Lead, Design”, Tailspin' -
+  'Pat Zorvin, "Lead, Design", Tailspin', 'Jo "JJ" Zorvin', 'Pat Zorvin, “Lead, Design”, Tailspin' -
   a mark without its pair, or one that its writer meant to open a cell, so its cells may be
-  cut wrongly (a writer of csv puts such a cell in quotation marks: '"Jo ""JJ"" Lee"'). The
+  cut wrongly (a writer of csv puts such a cell in quotation marks: '"Jo ""JJ"" Zorvin"'). The
   address of a LinkedIn profile in the row does not change that: it says nothing of who wrote
   the row. A lone mark in a title ("Engineer » Platform") reads the same way: in quotation
   marks ('"Engineer » Platform"') the cell is read. Such a row of a LinkedIn profile is not
@@ -144,8 +153,10 @@ A record is read only when its cells stand where the header says, and a file has
 - a person whose company cell is empty - a merged cell of a spreadsheet keeps its text in the
   first row only - stands under no company.
 Every command ends with a "note:" line for each of these that happened - how many records were
-left out and on which line the first one starts - and with one when the file is more than 180
-days old. What the script cannot see: cells that changed places in a record of the right
+left out and on which line the first one starts - with one when the file is more than 180
+days old, one for the cells that should be a date and are none, and one for the columns that it does not
+read and that may hold the employer of today.
+What the script cannot see: cells that changed places in a record of the right
 length, also when a cell in apostrophes or in single marks of type (‘ ’ ＇: they stand for
 apostrophes too), or in marks of type with an even number of them in each of its parts, was cut
 at its sign; and a second list as wide as the table that has no
@@ -156,8 +167,9 @@ quotation marks, between the "Notes:"
 paragraph of a second copy and its header, when its width is not the table's: it is passed
 over with the paragraph; and a header that holds the address of a LinkedIn profile in its
 profile column, which is taken for a person; and a second column for the company whose label does not
-say so in the words above ("LinkedIn company", "New job", "Works now at", another language) or starts with a
-thing of a job ("Current position - company"): the people are read by "Company". Keep one table in the
+say so in the words above: the people are read by "Company". When its label has a word for a company, for work or
+for today ("LinkedIn company", "New job", "Works now at", "Current position - company"), a note names it; in other
+words or in another language it is passed over. Keep one table in the
 file, with the employer of today under "Company". A similar name is the
 contact's own text: when it holds a person's name, that is printed.
 Exit code 0 = the file was read (also when nobody matched); 1 = no file, or it cannot be read
@@ -198,7 +210,7 @@ LIMIT = 10
 DELIMITERS = (",", ";", "\t")                     # LinkedIn writes commas; a spreadsheet may save the list otherwise
 HIRING = re.compile(r"recruit|рекрут|talent|\bsourc(?:er|ing)\b|\bhr\b|human resources"
                     r"|people (?:partner|operations|ops|team|lead)|hiring|staffing", re.I)
-EMAIL = re.compile(r"(?<![\w.+'-])[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")   # one start per run of letters: no slow path
+EMAIL = re.compile(r"(?<![\w.+'‘’ʼ‐‑&!#$%*/=?^`{}~-])[\w.+'‘’ʼ‐‑&!#$%*/=?^`{}~-]+@[\w-]+(?:\.[\w-]+)+")   # one start per run: no slow path
 QUOTED = re.compile(r'"[^"]{0,70}"(?=@)')         # a first part in quotation marks: "jane roe"@example.com
 MASK = "[e-mail]"
 AROUND = re.compile("@*" + re.escape(MASK) + "@*")   # a sign left at the mask: "@jane.roe@example.com@"
@@ -210,10 +222,19 @@ MARKS = re.compile("([\0-\u06ff])[\u0300-\u036f\u0483-\u0487\u0591-\u05c7\u0610-
 CELL = 2000                                       # characters of a cell that are looked at; a longer company is no name
 ADDRESS = 300                                     # a profile address is printed whole up to here, else not at all
 LINK = re.compile(r"https?://[^\s/?#@]+\.[^\s/?#@]+(?:[/?#]\S*)?|[^\s/?#@:]+\.[^\W\d_]{2,}(?::\d+)?[/?#]\S*", re.I)
-DATE_FORMS = ("%d %b %Y", "%Y-%m-%d", "%d %B %Y", "%d.%m.%Y")      # not 05/03/2021: which of the two is the day?
+# The forms of a date, by how much of YYYY-MM-DD each one says. Not 05/03/2021: which of the two is the day?
+DATE_FORMS = {10: ("%d %b %Y", "%Y-%m-%d", "%d %B %Y", "%d.%m.%Y", "%d-%b-%Y", "%d-%B-%Y", "%d-%b-%y", "%b %d %Y",
+                   "%B %d %Y", "%Y %b %d", "%Y %B %d"),
+              7: ("%b %Y", "%B %Y", "%b-%Y", "%Y %b", "%Y %B", "%Y-%m", "%m.%Y", "%m/%Y"), 4: ("%Y",)}
+CLOCK = re.compile(r"(\d{4}-\d\d-\d\d)[T ]\d\d?:\d\d(?::\d\d(?:[.,]\d+)?)?"    # an ISO date and a time
+                   r" ?(?:Z|UTC|GMT|[+-]\d\d:?\d\d)?", re.I)
+# What an English date has more: "5th", "Mar.", "Sept", a comma between its parts
+TRIM = ((re.compile(r"(?<=\d)(?:st|nd|rd|th)\b", re.I), ""), (re.compile(r"\bsept\b", re.I), "sep"),
+        (re.compile(r"(?<=[a-z])\.(?=[ ,]|$)", re.I), ""), (re.compile(r", ?"), " "))
 LINKS, DATES = ("url", "profile", "profile url", "linkedin"), ("connected on", "connected")
 ALIAS = {"surname": "last name", "family name": "last name", "given name": "first name", "full name": "name",
          "job title": "position", "role": "position"}                 # other words for a column of a list
+POSITIONS = ("position", "job title", "title", "role")   # which column says the position, when a file has several
 PERSON = ("first name", "name", "last name", "company", "position", "title")
 READ = PERSON + DATES + LINKS                     # the columns that are read; no other cell is looked at
 KNOWN = frozenset(READ) | {"e-mail", "email", "e-mail address", "email address", "phone", "notes", "note"}
@@ -223,6 +244,10 @@ SENTENCE = "when exporting your "                 # how the paragraph under "Not
 NO_NAME = re.compile(r"\bwww\.", re.I)            # a web address: its other forms hold a sign that no plain name has
 CUT = re.compile(r",(?=\S)")                      # a comma between two cells, as a line that was cut wrongly leaves it
 PLAIN = frozenset(" &.,'\"()!+‚„")                 # the signs of a plain name, with dashes and quotation marks
+# A link that is a telephone number: one of a messenger that knows people by it, or any link with a "+" before digits.
+CALL = re.compile(r"(?:https?://)?(?:[^/?#]*\.)?(?:wa\.(?:me|link)|(?:whatsapp|viber|signal)\.[a-z]+)(?::\d+)?"
+                  r"(?:[/?#]|$)"
+                  r"|.*\+\W*\d(?:\W*\d){6}", re.I | re.S)
 DIGITS = 7                                        # a name with so many digits holds a telephone number, not a year
 NAME = 120                                        # characters of a company cell that are printed
 
@@ -332,6 +357,25 @@ def not_a_name(written, cell):
             or sum(c.isnumeric() for c in written) >= DIGITS or "\t" in str(cell))
 
 
+def calls(link):
+    """True when a link is a telephone number: CALL, or a piece of it between its signs with DIGITS digits or more
+    and no letter ("t.me/14255550100", "?phone=1-425-555-0100") - but not 14 digits or more that no zero starts, as
+    the number of a profile has ("profile.php?id=61550000000001"). A name with a number is none
+    ("jane-roe-12345678")."""
+    link = urllib.parse.unquote(link)
+    for piece in re.split(r"[/?#&=:;,]", link):
+        digits = "".join(c for c in piece if c.isdecimal())
+        if len(digits) >= DIGITS and not any(c.isalpha() for c in piece) and (len(digits) < 14 or digits[0] == "0"):
+            return True
+    return bool(CALL.match(link))
+
+
+def closed(exc):
+    """What to do when a file may not be opened - on Windows, as a rule because a spreadsheet holds it - else ""."""
+    return (" - close the program that has it open (on Windows, often a spreadsheet), or allow this program to read "
+            "it, and run again" if isinstance(exc, PermissionError) else "")
+
+
 def find_file(root, given):
     """The contacts file: the one given, else career/network/Connections.csv in any letter case."""
     if given:
@@ -349,22 +393,40 @@ def header_of(row):
     "Company", or none is "First Name" or "Name". Else (columns, problem): the column map, and why
     the people under this header cannot be read - "" when they can. Other words for a column are
     read as that column (ALIAS) when the header has no column of that name; a header with both
-    "First Name" and "Name" and no "Last Name" cannot say whose name is which."""
-    names = labels(row)
-    for at, name in enumerate(names):            # "Role" beside "Position" stays a column of the user's own
-        if ALIAS.get(name) and ALIAS[name] not in names:
-            names[at] = ALIAS[name]
+    "First Name" and "Name" and no "Last Name" cannot say whose name is which. A Cyrillic letter that
+    looks like a Latin one counts as that letter (LOOKALIKE)."""
+    written = labels(row)
+    names = [name.translate(LOOKALIKE) for name in written]
+    for found in (names, written):
+        for at, name in enumerate(found):        # "Role" beside "Position" stays a column of the user's own
+            if ALIAS.get(name) and ALIAS[name] not in found:
+                found[at] = ALIAS[name]
     if "company" not in names or "first name" not in names and "name" not in names:
         return None
+
+    def own(name):
+        """The file's own label of the column that is read as name."""
+        return clean(row[names.index(name)]).strip('" ')
+
     twice = next((name for name in READ if names.count(name) > 1), "")
-    other = "" if twice else another_company(row, names.index("company"))
+    # a file that has its column only with a look-alike letter was never read: it is refused still, and says why
+    strange = "company" if "company" not in written else "" if "first name" in written or "name" in written else (
+        "first name" if "first name" in names else "name")
+    others = [] if twice else other_companies(row, names.index("company"))
+    more = f" and {len(others) - 20} more" if len(others) > 20 else ""
     return {name: index for index, name in enumerate(names)}, (
         f'names the column "{twice}" twice - keep one of them' if twice else
-        f'has two columns for the company, "{clean(row[names.index("company")]).strip(chr(34) + " ")}" and "{other}", '
+        f'has a letter of another alphabet in "{own(strange)}" that only looks like the right one - type that name '
+        "again in Latin letters" if strange else
+        f'has two columns for the company, "{own("company")}" and "{others[0]}", '
         'and only one can be the employer of today: name that one "Company", and the other by what it holds '
-        '("Former employer", "Company website"), or delete it' if other else
-        'has both "First Name" and "Name" and no "Last Name" - keep one of them' if {"first name", "name"} <= set(names)
-        and "last name" not in names else "")
+        '("Former employer", "Company website"), or delete it' if len(others) == 1 else
+        f'has {len(others) + 1} columns for the company, "{own("company")}", '
+        + ", ".join(f'"{other}"' for other in others[:20]) + f"{more}, "
+        'and only one can be the employer of today: name that one "Company", and each other one by what it holds '
+        '("Former employer", "Company website"), or delete it' if others else
+        f'has both "{own("first name")}" and "{own("name")}" and no "Last Name" - keep one of them'
+        if {"first name", "name"} <= set(names) and "last name" not in names else "")
 
 
 def letters(text):
@@ -378,6 +440,10 @@ def letters(text):
 # names of the other columns, which a cell of a list can be too ("LinkedIn" is an employer).
 COMPANY = frozenset(map(letters, ("company", "company name", "employer", "employer name", "organisation", "organisation name",
                                   "organization", "organization name")))
+# Cyrillic letters that look like Latin ones, folded only where labels are compared: "Current \u0441ompany" is one.
+LOOKALIKE = str.maketrans("\u0430\u0432\u0435\u043a\u043c\u043d\u043e\u0440\u0441\u0442\u0443\u0445\u0456\u0458\u0455"
+                          "\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420\u0421\u0422\u0423\u0425\u0406\u0408\u0405",
+                          "abekmhopctyxijsABEKMHOPCTYXIJS")
 MAIN = COMPANY | frozenset(map(letters, ("name", "first name", "last name", "full name", "given name", "family name",
                                          "surname", "position", "job title", "title", "role", "connected on")))
 MINOR = frozenset(map(letters, KNOWN | {"phone number", "linkedin url"})) - MAIN
@@ -385,7 +451,7 @@ MINOR = frozenset(map(letters, KNOWN | {"phone number", "linkedin url"})) - MAIN
 # The words of a label that names the company once more. NOW: the employer of today; THINGS: what a company or a job has,
 # as the last of the first words ("Current company website", "Years at current company"); NAMED: no more than a name for
 # the company ("Name of the company", "Company's name").
-EMPLOYER = frozenset("company companies employer employers organisation organisations organization organizations".split())
+EMPLOYER = COMPANY | frozenset("companies employers organisations organizations".split())   # "Current: CompanyName" too
 NOW = frozenset("actual current currently latest new newest now nowadays present presently recent today".split())
 THINGS = frozenset("""address city country date day department description domain email emails employees fax headcount
     headquarters hq id industry level link location logo mail mobile month months news note notes number office page
@@ -415,20 +481,68 @@ def says_employer(label):
     return re.findall(r"[^\W\d_]+", first)[-1] not in THINGS
 
 
-def another_company(row, at):
-    """The label of a column of row, other than the company column at `at`, that can hold the company too, else "":
+def other_companies(row, at):
+    """The labels of the columns of row, other than the company column at `at`, that can hold the company too:
     says_employer() of the whole label, of what stands outside its brackets - or in them, when nothing else does -
     and of each name that it joins ("Company (current)", "[Company] (LinkedIn)", "Position / current company"); and
     every label that would name the company in a second header (label_words: "[Company] name")."""
+    others = []
     for n, cell in enumerate(row):
         if n != at:
             whole = clean(unicodedata.normalize("NFKC", without_marks(cell)), None).replace("_", " ")
             outside = unbracketed(whole)
             names = bracketed(whole) if only_joins(outside) else [outside]
             names += [part for name in names for part in JOINED.split(name)]
-            if any(map(says_employer, [whole, *names])) or not COMPANY.isdisjoint(label_words(cell)):
-                return clean(cell).strip('" ')
-    return ""
+            names += [whole] + [name.translate(LOOKALIKE) for name in (whole, *names)]    # as written, and as it looks
+            if any(map(says_employer, names)) or not COMPANY.isdisjoint(label_words(cell)):
+                others.append(clean(cell).strip('" '))
+    return others
+
+
+# What may_hold_company() goes by. It only adds a note, so none of these words is in the lists above, which refuse.
+FIRM = re.compile(r"(?<!ac)compan(?:y|ies)|employer|organi[sz]ation(?!al)|workplace")   # glued to another word too
+WORK = frozenset("firm firms job jobs work working works".split())
+AT_WORK = WORK | {"for", "name", "place", "with"}   # how a label ends that says where somebody works: "Place of work"
+NOW_AT = re.compile(rf"\b(?:{'|'.join(sorted(NOW))})\s+(?:at|with)\b")
+GLUED = frozenset(a + b for a in NOW for b in (*WORK, "at"))      # "newjob"
+PAST = frozenset("former formerly previous previously prior past old earlier last first ex before".split())
+ASIDE = THINGS | frozenset("""anniversary box category code experience extension function hours label region street
+    symbol unit value yomi zip""".split())        # the last word of a label that is about something else: "Work street"
+POST = frozenset("position role title".split())   # and of one that may name both: "Current position (company)"
+# The words of an ordinary label. A label with any other word or with a figure can hold somebody's name or number.
+LABEL_WORDS = (NOW | WORK | AT_WORK | GLUED | PAST | ASIDE | POST | NAMED | EMPLOYER | frozenset("""at business full in
+    linkedin main month most my or own their this today week where workplace workplaces year""".split()))
+
+
+def may_hold_company(cell):
+    """True when a label that says_employer() lets pass has a word for a company or for work - or a word for today and
+    no more ("Now at") - so that its column may hold where a person works today: "New job", "LinkedIn company", "Full
+    company name". Not when the script knows the column, or when the label is about the past or ends its first words in
+    a thing ("Company website", "Work phone", "Role at current company"); "Current position (company)" names both."""
+    text = clean(unicodedata.normalize("NFKC", without_marks(cell)), None).replace("_", " ").translate(LOOKALIKE)
+    if text.strip('" ').casefold() in KNOWN | ALIAS.keys():
+        return False
+    text = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", text).replace("Linked In", "LinkedIn").casefold()     # "NewJob"
+    text = re.sub(r"\bthis (?:year|month|week)\b", "now", text)
+    text = re.sub(r"\b(?:to|for)(?: a)? (?:job|work)\b", " ", text)                                # "Open to work"
+    words = set(re.findall(r"[^\W\d_]+", text))
+    today = not NOW.isdisjoint(words)
+    if not today and (PAST & words or any(word.startswith(("former", "previous")) for word in words)):
+        return False
+    if GLUED & words:
+        return True
+    if not FIRM.search(text) and not WORK & words:
+        return bool(NOW_AT.search(text)) or bool(words) and words <= NOW | {"at", "with"}
+
+    def head(part):
+        """The last of the first words of a part of the label: what the column holds."""
+        return next((re.findall(r"[^\W\d_]+", piece)[-1] for piece in SMALL.split(part) if letters(piece)), "")
+
+    marked = "".join("\n" if role(c, [])[0] else c for c in text)
+    first, *rest = [part for part in re.split(r"[\n:;,\u2012-\u2015]|-\s|\s-", marked) if letters(part)]
+    if head(first) not in ASIDE:
+        return bool(today or FIRM.search(text) or head(first) in AT_WORK)
+    return head(first) in POST and any(FIRM.search(part) and head(part) not in ASIDE for part in rest)
 
 
 # Brackets that their category does not show everywhere: the four pairs of Unicode 14 are not known to an
@@ -520,7 +634,7 @@ def label_words(cell):
     ("Company™"), then the compatibility forms are folded: a full-width bracket is a bracket. A long cell
     of letters, digits, spaces and signs that open and close nothing has one reading: all its letters, or
     the names that it joins."""
-    cell = unicodedata.normalize("NFKC", without_marks(cell))
+    cell = unicodedata.normalize("NFKC", without_marks(cell)).translate(LOOKALIKE)
     if len(cell) > 60 and NO_MARK.fullmatch(cell):    # a long position of any script, quick
         return (letters(cell),) + joined(cell)
     paired = cell if cell.count('"') % 2 == 0 else cell.replace('"', "'")    # an apostrophe is no bracket
@@ -542,10 +656,10 @@ def only_joins(outside):
 
 
 def joined(text):
-    """The names of columns that one label joins ("Name/Surname", "Company or employer") when every part is
-    one, else (): a cell that only uses such a sign ("Lead / Design", "last company") is no label."""
+    """The names of columns that one label joins ("Name/Surname", "Company or employer", "Name/E-mail") when every
+    part is one, else (): a cell that only uses such a sign ("Lead / Design", "last company") is no label."""
     parts = [word for word in map(letters, JOINED.split(text)) if word]
-    return tuple(parts) if len(parts) > 1 and MAIN.issuperset(parts) else ()
+    return tuple(parts) if len(parts) > 1 and (MAIN | MINOR).issuperset(parts) else ()
 
 
 NO_MARK = re.compile(r"[\w\s,.\-/:;&+'!?#%*@\u2010-\u2015]*")   # letters, digits, spaces, signs that are no bracket
@@ -688,7 +802,7 @@ def cut_mark(text, sep):
     when a cell outside quotation marks holds a straight one, "type" when one holds an odd number
     of those of type (TYPOGRAPHIC) and none a straight one. A writer of csv puts every cell with a
     straight mark in quotation marks; a cell outside them that holds one was written by another
-    writer, who may have meant the mark to open a cell - after a space ('Pat Hill, "Lead,
+    writer, who may have meant the mark to open a cell - after a space ('Pat Zorvin, "Lead,
     Design", Tailspin'), in a formula ('=HYPERLINK("…", "Design")') - and csv, for which it
     opens nothing, cut that cell at the sign inside it: its parts stand in the places of other
     cells. A mark of type may stand in any cell (a writer of csv leaves it there), so only an
@@ -783,6 +897,13 @@ def name_words(name):
     return kept, (first if kept and first in NOT_A_NAME else "")
 
 
+def bare(words):
+    """The words of a name without a legal form in front that name_words() keeps, because as a rule it stands behind
+    a name: "UAB Fabrikam", "SIA Fabrikam". It can be a word of the name too ("UAB Healthq"), so this makes two names
+    similar and never the same."""
+    return words[1:] if len(words) > 1 and words[0] in AFTER_NAME else words
+
+
 def starts(words):
     """The letters of a name from its first word up to each next one: north, northwind, northwindeurope."""
     return list(itertools.accumulate(words))
@@ -792,14 +913,15 @@ def how_alike(x, y):
     """Two company names as name_words() gives them: "same" (the same letters, however they are
     cut into words), "similar" (one name is the first words of the other - or the same letters,
     when only one of the two starts with a legal form that can belong to a name: "Litware" and
-    "AG Litware") or "". Whole words only - two written names are compared here, not a job
-    board's glued slug."""
+    "AG Litware", "Fabrikam" and "UAB Fabrikam") or "". Whole words only - two written names are
+    compared here, not a job board's glued slug."""
     (a, lead_a), (b, lead_b) = x, y
     if not a or not b:
         return ""
     if "".join(a) == "".join(b):
         return "same" if lead_a == lead_b else "similar"
-    return "similar" if "".join(a) in starts(b)[:-1] or "".join(b) in starts(a)[:-1] else ""
+    return "similar" if any("".join(p) in starts(q) or "".join(q) in starts(p)
+                            for p, q in ((a, b), (bare(a), bare(b)))) else ""
 
 
 def read_people(path):
@@ -821,7 +943,7 @@ def read_people(path):
             raise UnicodeDecodeError("utf-8", data[:1], 0, 1, "a tenth or more of the bytes are NUL")
         text = data.decode("utf-8-sig").replace("\x00", "")   # a NUL is no text: every Python reads past it
     except OSError as exc:
-        raise Unreadable(f"{path} cannot be read: {exc.strerror or exc}") from exc
+        raise Unreadable(f"{path} cannot be read: {exc.strerror or exc}{closed(exc)}") from exc
     except UnicodeDecodeError as exc:
         raise Unreadable(f"{path} is not UTF-8 text - save the file again as UTF-8 (CSV)") from exc
     # The sign between the cells: the one with which a header stands highest in the file. A header stands
@@ -884,26 +1006,32 @@ def read_people(path):
         raise Unreadable(f"the header on line {rows[start][0]} {problem}, and run again")
     width, first = len(rows[start][1]), labels(rows[start][1])           # set before the notes are looked for
     strict = [n for name, n in columns.items() if name in STRICT]
-    read_at = sorted({n for name, n in columns.items() if name in READ})         # the cells of a record that are read
+    named = [name.translate(LOOKALIKE) for name in first]
+    posts = [named.index(name) for name in POSITIONS if name in named]   # an empty cell falls back to the next one
+    read_at = sorted({n for name, n in columns.items() if name in READ} | set(posts))   # the cells that are read
+
+    def said(cells):
+        """The first of these cells that holds a letter or a digit, else the first one, or ""."""
+        return next((text for text in cells if not blank(text)), cells[0] if cells else "")
 
     def raw(row, *names):
-        for name in names:
-            index = columns.get(name)
-            if index is not None and index < len(row):
-                return row[index]
-        return ""
+        return said([row[columns[name]] for name in names if name in columns])
 
     def cell(row, *names, limit=120):
         return shown(raw(row, *names), limit)
 
     def address(row, *names):
         text = cell(row, *names, limit=CELL)      # whole or not at all: a cut link leads nowhere, a masked one too
-        return text if len(text) <= ADDRESS and MASK not in text and LINK.fullmatch(text) else ""
+        return text if len(text) <= ADDRESS and MASK not in text and LINK.fullmatch(text) and not calls(text) else ""
 
     def read_person(row):
         # the two halves of a name are masked as the one text they are printed as
-        name = shown(" ".join(part[:CELL] for part in (raw(row, "first name", "name"), raw(row, "last name"))
-                              if part.strip()), 240)
+        whole, parts = raw(row, "name"), [raw(row, "first name"), raw(row, "last name")]
+        if "first name" not in columns:
+            parts[0] = whole
+        elif blank("".join(parts)) and not blank(whole):
+            parts = [whole]                       # only the whole name is written
+        name = shown(" ".join(part[:CELL] for part in parts if part.strip()), 240)
         if not name:
             return None
         company = raw(row, "company")             # compared whole or not at all: the start of a longer name is no name
@@ -912,9 +1040,11 @@ def read_people(path):
         written = shown(company, None)
         hidden = company_key(written) in ANONYMOUS
         words, lead = ([], "") if hidden else name_words(written.replace(MASK, " "))
-        return {"name": name, "company": clean(written, NAME), "position": cell(row, "position", "title"),
-                "connected": day(cell(row, *DATES)), "url": address(row, *LINKS), "words": words, "lead": lead,
-                "plain": not not_a_name(written, company), "has_company": not blank(written)}
+        when, position = cell(row, *DATES), said([row[n] for n in posts])
+        return {"name": name, "company": clean(written, NAME), "position": shown(position), "hires": bool(HIRING.search(position[:CELL])),
+                "connected": day(when), "undated": not blank(when) and not day(when),
+                "url": address(row, *LINKS), "words": words, "lead": lead, "plain": not not_a_name(written, company),
+                "has_company": not blank(written)}
 
     def header_line(line, end, row, odd):
         """The line on which a row that is not the header once more reads like the header of
@@ -957,7 +1087,11 @@ def read_people(path):
             elif at is None and letters(only) == "notes":
                 at = n
     people, known, reading = [], set(), True
-    left = {"joined": [], "uneven": [], "stopped": [], "below": 0, "twice": 0, "long": [], "nameless": [], "both": 0}
+    left = {"joined": [], "uneven": [], "stopped": [], "below": 0, "twice": 0, "long": [], "nameless": [], "both": 0,
+            "undated": 0,
+            "dates": [clean(label).strip('" ') for label, name in zip(rows[start][1], named) if name in DATES],
+            "unread": [column_name(label, n + 1) for n, label in enumerate(rows[start][1])
+                       if n != columns["company"] and may_hold_company(label)]}
     for n, ((line, row), end) in enumerate(zip(body, ends[1:])):
         if not sizes[n] or n in notes:
             continue                              # an empty line, or LinkedIn's notes
@@ -996,26 +1130,28 @@ def read_people(path):
             elif person:
                 known.add(cells)
                 people.append(person)
+                left["undated"] += person["undated"]
             else:                                 # no name: nobody to print, and somebody may be left out
                 left["nameless"].append(line)
     return people, left
 
 
 @functools.lru_cache(maxsize=1 << 12)             # and so do the dates
-def date_of(text):
-    """The date that a text of the file names, or None when its form is not known."""
-    for form in DATE_FORMS:
-        try:
-            return dt.datetime.strptime(text, form).date()
-        except ValueError:
-            pass
-    return None
-
-
 def day(text):
-    """A date of the file as YYYY-MM-DD when its form is known, otherwise as written."""
-    date = date_of(text)
-    return date.isoformat() if date else text
+    """A date of the file as YYYY-MM-DD - as YYYY-MM or YYYY when the cell says no more - or "" when the whole
+    cell is no date in a form that is known: it may be a remark or a telephone number, and is never printed."""
+    timed = CLOCK.fullmatch(text)
+    text = timed.group(1) if timed else text
+    for what, by in TRIM:
+        text = what.sub(by, text)
+    for said, form in ((said, form) for said, forms in DATE_FORMS.items() for form in forms):
+        try:
+            date = dt.datetime.strptime(text, form)
+        except ValueError:
+            continue
+        if 1900 <= date.year <= 2099:
+            return date.date().isoformat()[:said]
+    return ""
 
 
 class Index:
@@ -1026,11 +1162,11 @@ class Index:
     def __init__(self, people):
         self.whole, self.begins = {}, {}
         for number, person in enumerate(people):
-            keys = starts(person["words"])
-            for key in keys[:-1]:
-                self.begins.setdefault(key, []).append((number, person))
-            if keys:
-                self.whole.setdefault(keys[-1], []).append((number, person))
+            for keys in {tuple(starts(words)) for words in (person["words"], bare(person["words"]))}:
+                for key in keys[:-1]:
+                    self.begins.setdefault(key, []).append((number, person))
+                if keys:
+                    self.whole.setdefault(keys[-1], []).append((number, person))
 
     def at(self, company):
         """[(kind, person)] for one company: "same" before "similar"; within a kind, recruiting
@@ -1039,13 +1175,14 @@ class Index:
         words, lead = ([], "") if hidden else name_words(company)
         if not words:
             return []
-        keys = starts(words)
-        near = self.whole.get(keys[-1], []) + self.begins.get(keys[-1], [])   # this name, and names that go on after it
-        for key in keys[:-1]:
-            near = near + self.whole.get(key, [])                            # names that this one goes on after
+        near = []
+        for keys in {tuple(starts(words)), tuple(starts(bare(words)))}:      # and without "UAB" in front
+            near += self.whole.get(keys[-1], []) + self.begins.get(keys[-1], [])   # this name, and those that go on
+            for key in keys[:-1]:
+                near += self.whole.get(key, [])                          # names that this one goes on after
         found = [(how_alike((words, lead), (person["words"], person["lead"])), number, person)
                  for number, person in dict(near).items()]
-        found = sorted((kind != "same", not HIRING.search(person["position"]), number, kind, person)
+        found = sorted((kind != "same", not (person.get("hires") or HIRING.search(person["position"])), number, kind, person)
                        for kind, number, person in found if kind)
         return [(kind, person) for _, _, _, kind, person in found]
 
@@ -1083,7 +1220,7 @@ def companies_of(source):
         data = sys.stdin.buffer.read() if source == "-" else Path(source).read_bytes()
         cards = json.loads(data.decode("utf-8-sig"))     # bytes, not the console's code page
     except (OSError, ValueError) as exc:
-        raise Unreadable(f"the cards cannot be read as UTF-8 JSON: {exc}") from exc
+        raise Unreadable(f"the cards cannot be read as UTF-8 JSON: {exc}{closed(exc)}") from exc
     if not isinstance(cards, list):
         raise Unreadable("the cards must be a JSON list")
     # The key that Index.at() matches by: two spellings that find the same contacts are one company, in
@@ -1097,6 +1234,19 @@ def companies_of(source):
             if words:
                 names.setdefault(("".join(words), lead), {}).setdefault(tuple(words), name)
     return [list(spellings.values()) for spellings in names.values()]
+
+
+def column_name(label, number):
+    """The label of a column for a note, in quotation marks - or only its number, when the label is more than the usual
+    words: "New job (Pat, +1 202 555 0142)" names a person whom nobody asked for."""
+    text = clean(unicodedata.normalize("NFKC", without_marks(label)), None).translate(LOOKALIKE).casefold()
+    usual = LABEL_WORDS.issuperset(re.findall(r"[^\W_]+", text))
+    return quoted([clean(label).strip('" ')]) if usual else f"number {number}"
+
+
+def quoted(names):
+    """Names of columns for a note, masked like any text of the file."""
+    return no_addresses(" and ".join(f'"{name}"' for name in names))
 
 
 def run(args):
@@ -1135,8 +1285,8 @@ def run(args):
     note = (f"note: the file is more than {OLD_DAYS} days old - people change jobs, and a line says where a person "
             "worked when the file was saved: ask the user whether it still holds")
     if args.command == "check":
-        print(f"file: {clean(no_addresses(str(path)), 300)} ({len(people)} people, {named} with a company, saved "
-              f"{saved.isoformat()})")
+        print(f"file: {clean(no_addresses(str(path)), 300)} ({len(people)} "
+              f"{'people' if len(people) != 1 else 'person'}, {named} with a company, saved {saved.isoformat()})")
     elif args.command == "count":
         index, asked, with_contacts = Index(people), companies_of(args.cards), 0
         for spellings in asked:                   # each person once, whichever spellings find them
@@ -1179,7 +1329,7 @@ def run(args):
               f"{uneven[0]}): not "
               "read, because the cell in the company's place may be another one - a person of a company asked for "
               "may be among them. Repair those lines - a cell with a quotation mark (also « » “ ” „ ‚) or a separator "
-              "in it goes in straight quotation marks, its own straight ones doubled: \"Jo \"\"JJ\"\" Lee\" - or save "
+              "in it goes in straight quotation marks, its own straight ones doubled: \"Jo \"\"JJ\"\" Zorvin\" - or save "
               "the list again")
     if stopped:
         more, below = f" (and {len(stopped) - 1} more such)" if len(stopped) > 1 else "", left["below"]
@@ -1200,6 +1350,16 @@ def run(args):
     if left["twice"]:
         print(f"note: {left['twice']} {'records stand' if left['twice'] > 1 else 'record stands'} in the file more "
               "than once: counted once")
+    if left["unread"]:
+        many = len(left["unread"]) > 1
+        print(f"note: the script does not read the column{'s' if many else ''} {' and '.join(left['unread'])}: if "
+              f"{'one of them' if many else 'it'} holds where people work today, name it \"Company\" and the other one "
+              '"Former employer"')
+    if left["undated"]:
+        many = left["undated"] > 1
+        print(f"note: {left['undated']} {'cells' if many else 'cell'} of the column {quoted(left['dates'])} "
+              f"{'are' if many else 'is'} no date that the script reads: \"-\" stands for {'each' if many else 'it'}. "
+              "Write the date as 2021-03-05 (05/03/2021 does not say which part is the day)")
     return 0
 
 
@@ -1247,10 +1407,11 @@ def main():
             sys.stdout.flush()
         sys.exit(code)
     except Unreadable as exc:
-        say(f"attention: {clean(no_addresses(str(exc)), 420)}")   # a path can hold an address: GoogleDrive-<address>
+        # a path can hold an address: GoogleDrive-<address>; the limit leaves room for 20 names of columns
+        say(f"attention: {clean(no_addresses(str(exc)), 4000)}")
     except OSError as exc:                        # a file - or an output whose reader went away ("| head"): say() is quiet then
         say(f"attention: {clean(no_addresses(str(exc.filename or 'a file')), 300)} cannot be read: "
-            f"{clean(no_addresses(str(exc.strerror or exc)))}")
+            f"{clean(no_addresses(str(exc.strerror or exc)))}{closed(exc)}")
     except RecursionError:
         say("attention: the cards cannot be read: the JSON is nested too deep")
     sys.exit(1)

@@ -24,6 +24,7 @@ is missed: a change made in the very turn that invoked the skill, between two ru
 
 Guarantees:
 - it never blocks a prompt: the exit code is always 0, and any error only makes it silent;
+- it reads the hook's JSON as UTF-8, whatever the code page of a Windows console is;
 - it reads nothing but skill names and timestamps from the transcript (plus a hash of its
   first line, to tell transcripts apart), and it writes only a small cache (transcript
   offset, those timestamps, and hashes of the kit's own skill texts) under the system temp
@@ -33,14 +34,16 @@ Guarantees:
 
 Hook configuration, in `.claude/settings.json` of the kit folder (the kit ships it) or in
 the user's own settings. Claude Code runs the command in sh, or in Git Bash on Windows;
-`py -3` is the fallback where `python3` is not on the path:
+`py -3` is the fallback where `python3` is not on the path. A hook that ends with code 2 blocks
+the prompt, and any other error shows on every prompt, so the command does nothing when this
+script is not there, is silent when there is no Python, and always ends with 0:
 
     {
       "hooks": {
         "UserPromptSubmit": [{"hooks": [{"type": "command", "timeout": 10,
-          "command": "python3 \\"$CLAUDE_PROJECT_DIR/.claude/skills/career-kit-share/scripts/kit_freshness.py\\" || py -3 \\"$CLAUDE_PROJECT_DIR/.claude/skills/career-kit-share/scripts/kit_freshness.py\\""}]}],
+          "command": "f=\\"$CLAUDE_PROJECT_DIR/.claude/skills/career-kit-share/scripts/kit_freshness.py\\"; [ -n \\"$KIT_FRESHNESS_DEBUG\\" ] || exec 2>/dev/null; [ -f \\"$f\\" ] && { python3 \\"$f\\" || py -3 \\"$f\\"; }; exit 0"}]}],
         "SessionStart": [{"matcher": "compact|resume", "hooks": [{"type": "command", "timeout": 10,
-          "command": "python3 \\"$CLAUDE_PROJECT_DIR/.claude/skills/career-kit-share/scripts/kit_freshness.py\\" || py -3 \\"$CLAUDE_PROJECT_DIR/.claude/skills/career-kit-share/scripts/kit_freshness.py\\""}]}]
+          "command": "f=\\"$CLAUDE_PROJECT_DIR/.claude/skills/career-kit-share/scripts/kit_freshness.py\\"; [ -n \\"$KIT_FRESHNESS_DEBUG\\" ] || exec 2>/dev/null; [ -f \\"$f\\" ] && { python3 \\"$f\\" || py -3 \\"$f\\"; }; exit 0"}]}]
       }
     }
 
@@ -54,11 +57,18 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+
+for _stream in (sys.stdout, sys.stderr):          # Windows consoles are often cp1252/cp866
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    except (AttributeError, ValueError):
+        pass
 
 COMMAND_RE = re.compile(r"<command-name>/?([A-Za-z0-9_.:-]+)</command-name>")
 SLACK_SECONDS = 1.0     # the transcript clock and file mtimes are not the same clock
@@ -90,14 +100,18 @@ def log(args, message):
 
 
 def read_hook_input():
-    """The JSON Claude Code pipes into a hook; {} when there is none or it is not JSON."""
+    """The JSON Claude Code pipes into a hook; {} when there is none or it is not JSON. It is UTF-8;
+    read as text it would be decoded with the console's code page, and a path with Cyrillic or
+    accented letters would name no file."""
     stream = sys.stdin
     if stream is None or stream.closed:
         return {}
     try:
         if stream.isatty():
             return {}
-        raw = stream.read()
+        raw = getattr(stream, "buffer", stream).read()
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8-sig", "replace")
     except (OSError, ValueError):
         return {}
     if not raw or not raw.strip():
@@ -269,6 +283,19 @@ def cache_file(args, session_id, transcript: Path):
     return folder / f"{key}.json"
 
 
+def own_folder(folder: Path):
+    """True when the cache folder is there and no other account can write to it. In a temp folder that several people
+    share, somebody else may have made a folder of this name first, and what stands in it would reach the notice."""
+    try:
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if not hasattr(os, "getuid"):             # Windows: every user has a temp folder of their own
+            return True
+        info = os.lstat(folder)
+    except OSError:
+        return False
+    return stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o022
+
+
 def load_cache(path: Path, transcript: Path, head: str):
     """What earlier runs of this session found, or None when the cache is missing, foreign or damaged."""
     try:
@@ -294,7 +321,8 @@ def load_cache(path: Path, transcript: Path, head: str):
             pending = record.get("pending")
             if (isinstance(pending, dict) and isinstance(pending.get("files"), list)
                     and isinstance(pending.get("invoked"), (int, float))):
-                seen[name]["pending"] = {"files": [f for f in pending["files"] if isinstance(f, str)],
+                seen[name]["pending"] = {"files": [f if re.fullmatch(r"[\w./-]+", f) else "another file"
+                                                   for f in pending["files"] if isinstance(f, str)],
                                          "invoked": float(pending["invoked"])}
     return {"offset": offset, "texts": seen,
             "last": {k: float(v) for k, v in last.items() if isinstance(k, str) and isinstance(v, (int, float))}}
@@ -396,6 +424,9 @@ def run(args):
     now = time.time()
     head = transcript_head(transcript)
     cache_path = None if args.no_cache else cache_file(args, data.get("session_id"), transcript)
+    if cache_path and not own_folder(cache_path.parent):
+        log(args, f"{cache_path.parent} cannot be used, or another account can write to it; working without a cache")
+        cache_path = None
     cache = load_cache(cache_path, transcript, head) if cache_path else None
     seen = cache["texts"] if cache else {}
     offset, last = (cache["offset"], dict(cache["last"])) if cache else (0, {})

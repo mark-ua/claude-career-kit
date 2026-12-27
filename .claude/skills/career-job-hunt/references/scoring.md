@@ -25,6 +25,9 @@ Exclude, with a short reason, when the posting clearly states any of:
   country from the card, its company page on the board, or one quick lookup, and
   exclude when it is on the list. If the country cannot be established, show the
   vacancy under "Needs checking" and say so;
+- the employer the candidate works for now (a job in `master-resume.json` that still runs),
+  under any spelling, or an agency's posting that names it: `excluded: current employer`, and
+  a line in the run notes, since the user may want to know that it is hiring;
 - a required language the candidate does not have at the needed level;
 - seniority far from target (internship/junior for a senior, or the reverse);
 - pay stated and clearly below the candidate's floor;
@@ -67,7 +70,8 @@ the request named) and "Eligible to work in / as":
   allows relocation there;
 - the vacancy's **Region** is the first entry of the list it is open in; open everywhere:
   the entry "Worldwide remote" when the list has one, otherwise `worldwide`;
-- open only outside the list: `excluded: outside the regions: <where>`, one line under
+- open only outside the list (in a scheduled run: outside every entry of "Search regions", not
+  only of this run's): `excluded: outside the regions: <where>`, one line under
   "Screened out"; three or more cards sharing a place are counted in the run notes so that
   the user can add it;
 - a country both inside an entry and under "Exclusions - countries / markets": the

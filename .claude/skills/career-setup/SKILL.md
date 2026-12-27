@@ -85,7 +85,8 @@ runs, such as a scheduled job search, use it.
    rules, other spellings of the person's name (for example in Cyrillic) and the surname
    alone in each spelling, nicknames and handles. If the name is written surname first,
    list the surname too. The export tool uses this list and stops on a line that is not
-   a list item.
+   a list item; a note
+   behind another sign than " # " is named by its line number.
 7. **Confirm.** Show a compact summary of both files and ask for corrections. Nothing
    is a fact until the user has seen it; anything you inferred is written with
    "(unconfirmed)" after it until they confirm. Name the bullets of the two latest jobs
@@ -198,9 +199,13 @@ user has read it, with its source and date. One story is not the answer to every
    the user's words, and which skill wrote it) and set `meta.updated` in
    `master-resume.json` to today. When the edit adds or removes a job, or changes the
    employer, the title or the dates of one, set the LinkedIn line of "Profile state" in
-   `candidate.md` (the one the resume rules read) to "no - <the job> changed, profile not
-   compared yet", with today's date. A "yes" comes back only from a new comparison: a run
-   of `career-profile-upgrade`, or the user's "yes" when a resume is built (resume rules).
+   `candidate.md` (the one the resume rules read) to "no - <the job> added (removed, changed),
+   profile not compared yet", with today's date, and tell the user that the link stays off new
+   resumes until then. A known difference that the line named stays in it, behind the "no": it
+   is decided and is not asked about again. A "yes" comes back only from a new comparison: a run
+   of `career-profile-upgrade`, or the user's "yes" when a resume is built (resume rules). A job
+   that has not begun yet goes into the file with `"include": false` and changes nothing else
+   before its first day.
 5. **Newer wins, visibly.** If a statement contradicts an older one, keep the newer
    and say what was replaced.
 6. **Only confirmed facts.** Write what the user said, not what would look good.

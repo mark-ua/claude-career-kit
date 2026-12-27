@@ -14,7 +14,8 @@
 // Stops on SIGINT/SIGTERM, when <dir>/stop appears, or after --seconds. While running it
 // writes <dir>/status.json every 5 s (elapsed, peak levels) and <dir>/recorder.pid; on exit
 // <dir>/meta.json. Exit codes: 0 fine, 3 no permission or no device, 4 bad arguments or a
-// folder that already holds a recording.
+// folder that already holds a recording, 5 a file could not be written (the disk is full): the
+// recording stopped there, its files are closed and status.json and meta.json say why ("error").
 //
 // A recording cannot be repeated, so the files are protected: a folder with a finished
 // recording (meta.json) or with audio in mic.wav / system.wav is refused, two recorders
@@ -45,7 +46,8 @@ func hostSeconds(_ t: UInt64) -> Double { Double(t) * hostTimebase }
 
 func log(_ s: String) {
     let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
-    FileHandle.standardError.write("\(f.string(from: Date())) \(s)\n".data(using: .utf8)!)
+    // The log lies on the same disk as the recording: a line that cannot be written must not end it.
+    try? FileHandle.standardError.write(contentsOf: "\(f.string(from: Date())) \(s)\n".data(using: .utf8)!)
 }
 
 func iso(_ d: Date) -> String { ISO8601DateFormatter().string(from: d) }
@@ -67,12 +69,17 @@ struct RecorderError: Error, CustomStringConvertible {
 /// 16-bit mono PCM WAV. The header is valid from the first byte and is brought up to date by
 /// checkpoint() and close(), so a recorder that is killed still leaves a file that opens.
 /// The file is never taken from another recorder and never written over a recording.
+/// A write that fails (the disk is full) is kept in <failure>; nothing is written after it, and
+/// close() still leaves a file that opens.
 final class WavWriter {
     static let headerBytes = 44
+    static let spareBytes = 32000                                // one second, given up when the disk is full
     private let handle: FileHandle
     private let url: URL
     private let rate: Int
     private(set) var frames = 0
+    private(set) var failure: String?
+    private var diskFull = false
 
     init(url: URL, rate: Int) throws {
         let fd = open(url.path, O_WRONLY | O_CREAT, 0o644)       // no truncation: it may hold a recording
@@ -83,11 +90,17 @@ final class WavWriter {
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {           // held until this process ends
             throw RecorderError("\(url.path) is being written by another recorder - stop that one first")
         }
-        guard handle.seekToEndOfFile() <= UInt64(WavWriter.headerBytes) else {
-            throw RecorderError("\(url.path) already holds a recording - use a new folder")
+        do {
+            guard try handle.seekToEnd() <= UInt64(WavWriter.headerBytes) else {
+                throw RecorderError("\(url.path) already holds a recording - use a new folder")
+            }
+            try handle.truncate(atOffset: 0)                     // what a failed start left: a header, no audio
+            try handle.write(contentsOf: header())
+        } catch let error as RecorderError {
+            throw error
+        } catch {
+            throw RecorderError("cannot write \(url.path): \(error.localizedDescription)")
         }
-        handle.truncateFile(atOffset: 0)                         // what a failed start left: a header, no audio
-        handle.write(header())
     }
 
     private func header() -> Data {
@@ -102,19 +115,40 @@ final class WavWriter {
         return h
     }
 
-    func write(_ d: Data) { handle.write(d); frames += d.count / 2 }
+    /// Does <work> unless a write failed before; the first error stays in <failure>. FileHandle's
+    /// older calls (write, seek(toFileOffset:)) end the process instead of throwing.
+    private func attempt(_ work: () throws -> Void) {
+        guard failure == nil else { return }
+        do {
+            try work()
+        } catch {
+            failure = "\(url.lastPathComponent): \(error.localizedDescription)"
+            diskFull = (error as? CocoaError)?.code == .fileWriteOutOfSpace
+        }
+    }
+
+    private func putHeader() throws {
+        try handle.seek(toOffset: 0)
+        try handle.write(contentsOf: header())
+    }
+
+    func write(_ d: Data) { attempt { try handle.write(contentsOf: d); frames += d.count / 2 } }
     func silence(frames n: Int) { if n > 0 { write(Data(count: n * 2)) } }
 
     /// Writes the length so far into the header and goes back to the end of the file.
     func checkpoint() {
-        handle.seek(toFileOffset: 0)
-        handle.write(header())
-        handle.seekToEndOfFile()
+        attempt { try putHeader(); try handle.seekToEnd() }
     }
 
     func close() {
-        handle.seek(toFileOffset: 0)
-        handle.write(header())
+        if failure != nil, let end = try? handle.seekToEnd() {   // a part of the last buffer may be on the disk
+            var bytes = max(0, Int(end) - WavWriter.headerBytes)
+            if diskFull && bytes > 2 * WavWriter.spareBytes { bytes -= WavWriter.spareBytes }   // room for meta.json
+            frames = bytes / 2
+            try? handle.truncate(atOffset: UInt64(WavWriter.headerBytes + frames * 2))
+            try? putHeader()                      // if even that fails, the header of the last checkpoint stands
+        }
+        attempt { try putHeader() }
         try? handle.close()
     }
 
@@ -141,14 +175,22 @@ final class Track {
     private(set) var inputDescription = ""
     private(set) var firstPTS: Double?
     private var closed = false
+    private var channel = 0                       // the channel in use of an input that has several
 
     init(name: String, url: URL) throws {
         self.name = name
         writer = try WavWriter(url: url, rate: Int(targetRate))
     }
 
+    /// Why the file could not be written any further, or nil. The recorder stops then.
+    var failure: String? { lock.lock(); defer { lock.unlock() }; return writer.failure }
+
     /// Brings the file's header up to date between two buffers.
-    func checkpoint() { lock.lock(); if !closed { writer.checkpoint() }; lock.unlock() }
+    func checkpoint() {
+        lock.lock(); defer { lock.unlock() }
+        if !closed { writer.checkpoint() }
+        if writer.failure != nil { requestStop() }
+    }
 
     /// Closes the file; a buffer that still arrives afterwards is dropped.
     func finish() { lock.lock(); if !closed { writer.close(); closed = true }; lock.unlock() }
@@ -163,19 +205,50 @@ final class Track {
     /// line up even when one source takes longer to start than the other.
     func setOrigin(_ t: Double) { lock.lock(); if nextPTS == nil { nextPTS = t }; lock.unlock() }
 
+    /// The channel that carries the voice, for an input with several (a microphone on the second
+    /// input of an audio interface). The converter would keep the first one, and give silence for
+    /// more than two. The loudest channel of each buffer is taken, not a mix: a mix loses level with
+    /// every empty input and cancels channels of opposite polarity. Nil when the samples are not Float.
+    private func voice(_ pcm: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        let count = Int(pcm.format.channelCount), n = Int(pcm.frameLength), step = pcm.stride
+        guard let data = pcm.floatChannelData,
+              let mono = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: pcm.format.sampleRate,
+                                       channels: 1, interleaved: false),
+              let out = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: AVAudioFrameCount(n)),
+              let target = out.floatChannelData?[0] else { return nil }
+        func first(_ c: Int) -> UnsafeMutablePointer<Float> { pcm.format.isInterleaved ? data[0] + c : data[c] }
+        let energy: [Double] = (0..<count).map { c in
+            let p = first(c)
+            var sum = 0.0
+            for i in 0..<n { let v = Double(p[i * step]); sum += v * v }
+            return sum.isFinite ? sum : 0
+        }
+        if channel >= count { channel = 0 }
+        for c in 0..<count where energy[c] > 4 * energy[channel] { channel = c }       // 6 dB louder, or it stays
+        let p = first(channel)
+        for i in 0..<n { target[i] = p[i * step] }
+        out.frameLength = AVAudioFrameCount(n)
+        return out
+    }
+
     func append(_ pcmIn: AVAudioPCMBuffer, pts: Double) {
         lock.lock(); defer { lock.unlock() }
         let fmt = pcmIn.format
         let n = Int(pcmIn.frameLength)
-        guard !closed, n > 0, fmt.sampleRate > 0 else { return }
+        guard !closed, writer.failure == nil, n > 0, fmt.sampleRate > 0 else { return }
         if firstPTS == nil, let next = nextPTS, pts.isFinite, pts + Double(n) / fmt.sampleRate <= next { return }   // before the common start
 
         if inFormat == nil || inFormat!.sampleRate != fmt.sampleRate || inFormat!.channelCount != fmt.channelCount
             || inFormat!.commonFormat != fmt.commonFormat || inFormat!.isInterleaved != fmt.isInterleaved {
             inFormat = fmt
-            converter = AVAudioConverter(from: fmt, to: outFormat)
+            converter = nil
             inputDescription = "\(Int(fmt.sampleRate)) Hz, \(fmt.channelCount) ch"
             log("\(name): input \(inputDescription)")
+        }
+        let source = fmt.channelCount > 1 ? voice(pcmIn) ?? pcmIn : pcmIn
+        if converter == nil {
+            converter = AVAudioConverter(from: source.format, to: outFormat)
+            converter?.downmix = source.format.channelCount > 1
         }
         guard let converter else { return }
 
@@ -198,7 +271,7 @@ final class Track {
             if given { outStatus.pointee = .noDataNow; return nil }
             given = true
             outStatus.pointee = .haveData
-            return pcmIn
+            return source
         }
         if let error { log("\(name): convert failed \(error.localizedDescription)"); return }
 
@@ -209,6 +282,7 @@ final class Track {
         let level = Float(maxAbs) / 32767
         if level > peak { peak = level }
         writer.write(Data(bytes: p, count: frames * 2))
+        if writer.failure != nil { requestStop(); return }       // no room left: stop while the files can be closed
         buffers += 1
     }
 }
@@ -476,6 +550,7 @@ struct Main {
         log("recording: mic = \(mic.deviceName); system audio of \(tap.outputName); writing to \(out.path)")
         try? "\(getpid())".write(to: out.appendingPathComponent("recorder.pid"), atomically: true, encoding: .utf8)
 
+        signal(SIGPIPE, SIG_IGN)                       // the log may go to a Terminal window that is closed
         for sig in [SIGINT, SIGTERM, SIGHUP] {
             signal(sig, SIG_IGN)
             let src = DispatchSource.makeSignalSource(signal: sig, queue: .global())
@@ -512,10 +587,13 @@ struct Main {
         tap.stop()
         mic.stop()
         queue.sync { }                                  // drain pending system buffers
+        if sysTrack.failure != nil { sysTrack.finish() }     // first the one that gives room back on a full disk
         micTrack.finish(); sysTrack.finish()
         let ended = Date()
+        let failures = [micTrack.failure, sysTrack.failure].compactMap { $0 }
+        if !failures.isEmpty { stoppedBy = "write error" }
         let micOffset = (micTrack.firstPTS ?? 0) - (sysTrack.firstPTS ?? 0)
-        writeJSON([
+        var meta: [String: Any] = [
             "started": iso(started), "ended": iso(ended),
             "seconds": Int(ended.timeIntervalSince(started)),
             "sample_rate": Int(targetRate), "channels": 1,
@@ -523,11 +601,22 @@ struct Main {
             "system": ["file": "system.wav", "output_device": tap.outputName, "input": sysTrack.inputDescription, "frames": sysTrack.writer.frames, "gap_frames_filled": sysTrack.gapFrames],
             "mic_starts_after_system_seconds": Double(String(format: "%.3f", micOffset)) ?? 0,
             "stopped_by": stoppedBy,
-        ], to: out.appendingPathComponent("meta.json"))
+        ]
+        if !failures.isEmpty {
+            meta["error"] = failures.joined(separator: "; ")
+            writeJSON([
+                "elapsed_seconds": Int(ended.timeIntervalSince(started)), "updated": iso(ended),
+                "mic_peak": Double(String(format: "%.3f", lastPeaks.0)) ?? 0,
+                "system_peak": Double(String(format: "%.3f", lastPeaks.1)) ?? 0,
+                "error": failures.joined(separator: "; "),
+            ], to: out.appendingPathComponent("status.json"))
+        }
+        writeJSON(meta, to: out.appendingPathComponent("meta.json"))
         try? FileManager.default.removeItem(at: out.appendingPathComponent("recorder.pid"))
         try? FileManager.default.removeItem(at: stopFile)
-        log("stopped after \(Int(ended.timeIntervalSince(started))) s: mic \(micTrack.writer.frames / Int(targetRate)) s, system \(sysTrack.writer.frames / Int(targetRate)) s")
-        exit(0)
+        log("stopped after \(Int(ended.timeIntervalSince(started))) s: mic \(micTrack.writer.frames / Int(targetRate)) s, system \(sysTrack.writer.frames / Int(targetRate)) s"
+            + (failures.isEmpty ? "" : " - the recording could not be written any further (\(failures.joined(separator: "; ")))"))
+        exit(failures.isEmpty ? 0 : 5)
     }
 
     static func usage() -> Never {
